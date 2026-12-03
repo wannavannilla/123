@@ -1,0 +1,124 @@
+export type Direction = 'down' | 'up' | 'left' | 'right';
+
+export type TimeOfDay = 'morning' | 'afternoon' | 'sunset' | 'night';
+
+export type WeatherType = 'sunny' | 'breezy' | 'rainy';
+
+export type TvChannel = 'off' | 'weather' | 'cooking' | 'tips';
+
+export type FurnitureId =
+  | 'window_left'
+  | 'window_right'
+  | 'fireplace'
+  | 'clock'
+  | 'painting'
+  | 'bed'
+  | 'lamp'
+  | 'tv'
+  | 'gramophone'
+  | 'bookshelf'
+  | 'stove'
+  | 'armchair'
+  | 'tea_table'
+  | 'cat'
+  | 'dining_table'
+  | 'plant_sunflower'
+  | 'plant_fern'
+  | 'chest'
+  | 'door';
+
+export interface ColliderRect {
+  x: number; // in tile units
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface FurnitureItem {
+  id: FurnitureId;
+  name: string;
+  actionHint: string;
+  // Visual bounding box in tile units
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  // Sort baseline Y (in tile units) for 2.5D depth sorting
+  sortY: number;
+  // Solid collision box (optional for wall items / floor items)
+  collider?: ColliderRect;
+  // Interaction zone center & radius in tile units
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export interface PlayerState {
+  x: number; // tile units (center of feet)
+  y: number;
+  dir: Direction;
+  walkFrame: number; // continuous animation phase
+  isMoving: boolean;
+  isSitting: boolean;
+  sitTargetId: FurnitureId | null;
+  targetX: number | null;
+  targetY: number | null;
+  pendingInteractId: FurnitureId | null;
+  hatOn: boolean;
+}
+
+export interface NpcState {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  dir: Direction;
+  walkFrame: number;
+  isMoving: boolean;
+  dialogueIndex: number;
+  portrait?: string;
+}
+
+export interface CabinState {
+  timeOfDay: TimeOfDay;
+  dayProgress: number; // 0..1 continuous daily cycle
+  weather: WeatherType;
+  windowOpen: boolean;
+  fireplaceLit: boolean;
+  lampOn: boolean;
+  tvChannel: TvChannel;
+  musicPlaying: boolean;
+  stoveCooking: boolean;
+  chestOpen: boolean;
+  sunflowerWatered: number; // timestamp / stage
+  fernWatered: number;
+  catHappyUntil: number;
+  bookPage: number;
+  sleepFade: number; // 0..1 for cozy nap transition
+}
+
+export interface Particle {
+  id: number;
+  x: number; // virtual pixel coords
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  kind: 'ember' | 'steam' | 'heart' | 'note' | 'water' | 'dust' | 'zzz' | 'sparkle';
+  color?: string;
+}
+
+export type SceneId = 'cabin' | 'courtyard' | 'valley' | 'tea_cabin' | 'tea_cabin_2f';
+
+export interface DialogueState {
+  speaker: string;
+  text: string;
+  subtext?: string;
+  npcId?: string;
+  npcPortrait?: string;
+  playerPortrait?: string;
+  isNarration?: boolean;
+  shockEffect?: boolean;
+  unlockDoorOnClose?: boolean;
+}

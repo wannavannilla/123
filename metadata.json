@@ -1,0 +1,6 @@
+{
+  "name": "暖木小屋 · 星露谷风室内漫游",
+  "description": "俯瞰视角星露谷物语像素风格木屋房间，自由操控角色漫游并与温馨家具互动。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
