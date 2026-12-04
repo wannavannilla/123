@@ -78,6 +78,8 @@ const WEATHER_MIN_INTERVAL_SEC = 420; // 天气至少持续 7 分钟（约半个
 const WEATHER_MAX_INTERVAL_SEC = 840; // 最长持续 14 分钟（一整天）
 const TEA_HOT_LIMIT = 5;
 const TEA_COOLDOWN_MS = 5 * 60 * 1000; // 5 分钟冷却时间
+const CAT_INTERACT_LIMIT = 3;
+const CAT_COOLDOWN_MS = 20 * 60 * 1000; // 20 分钟冷却时间
 
 function nextWeatherDurationSec(): number {
   return (
@@ -310,6 +312,8 @@ export default function App() {
   const catWasNearRef = useRef(false);
   const catLastSoundTimeRef = useRef(-10);
   const catPetCountRef = useRef(0);
+  const catInteractCountRef = useRef(0);
+  const catCooldownUntilRef = useRef(0);
   const dressingCurtainProgressRef = useRef(0);
   const mirrorGlintTimerRef = useRef(0);
   const pendingPlantRef = useRef<TeaCabinPlantId | null>(null);
@@ -1218,6 +1222,10 @@ export default function App() {
   }, [spawnParticle]);
 
   const interactTeaCabin2FCat = useCallback(() => {
+    const now = performance.now();
+    if (now < catCooldownUntilRef.current) {
+      return;
+    }
     const player = playerRef.current;
     player.dir = directionToward(
       player.x,
@@ -1225,7 +1233,20 @@ export default function App() {
       TEA_CABIN_2F_CAT.cx / TILE_SIZE,
       TEA_CABIN_2F_CAT.baseY / TILE_SIZE
     );
-    const nowSec = performance.now() / 1000;
+    if (catInteractCountRef.current >= CAT_INTERACT_LIMIT) {
+      catInteractCountRef.current = 0;
+      catCooldownUntilRef.current = now + CAT_COOLDOWN_MS;
+      soundEngine.playClick();
+      setDialogue({
+        speaker: '旁白',
+        text: '小猫舒服地缩成一团，不再理会你的挑逗，似乎有些困意。让它休息吧。',
+        playerPortrait: PLAYER_PORTRAIT_PATH,
+        isNarration: true,
+      });
+      return;
+    }
+    catInteractCountRef.current += 1;
+    const nowSec = now / 1000;
     cabinRef.current.catHappyUntil = nowSec + 2.8;
     catLastSoundTimeRef.current = nowSec;
     soundEngine.playCatPetPurr();
@@ -2303,7 +2324,10 @@ export default function App() {
         if (readingNookDist <= TEA_CABIN_2F_READING_NOOK.interactRadius) {
           inRange.push({ id: 'nook', d: readingNookDist });
         }
-        if (catDist <= TEA_CABIN_2F_CAT.interactRadius) {
+        if (
+          catDist <= TEA_CABIN_2F_CAT.interactRadius &&
+          performance.now() >= catCooldownUntilRef.current
+        ) {
           inRange.push({ id: 'cat', d: catDist });
         }
         if (clothesRackDist <= TEA_CABIN_2F_CLOTHES_RACK.interactRadius) {
