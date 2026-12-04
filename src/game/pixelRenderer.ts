@@ -5,7 +5,9 @@ import {
   MAP_ROWS,
   TEA_CABIN_CLOCK,
   TEA_CABIN_FIREPLACE,
+  TEA_CABIN_SCREEN,
   TEA_CABIN_STAIRS,
+  TEA_CABIN_TEA_SET,
   TEA_CABIN_WINDOW,
   TILE_SIZE,
   VIRTUAL_HEIGHT,
@@ -2129,6 +2131,347 @@ function drawStardewCornerClock(
   }
 }
 
+function drawStardewChineseScreen(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  nearScreen = false
+) {
+  const cx = TEA_CABIN_SCREEN.cx; // 128
+  const baseY = TEA_CABIN_SCREEN.baseY; // 128
+
+  // 4-panel folding screen: 4 panels of 12px each + 1px overlap/hinge = 50px total width
+  const panelW = 12;
+  const panelH = 38;
+  const totalW = 50;
+  const startX = cx - Math.floor(totalW / 2); // 103
+
+  // Soft floor shadow under the folding screen
+  ctx.fillStyle = 'rgba(20, 10, 6, 0.30)';
+  ctx.fillRect(startX + 1, baseY - 2, totalW - 2, 4);
+  ctx.fillStyle = 'rgba(20, 10, 6, 0.16)';
+  ctx.fillRect(startX - 1, baseY - 1, totalW + 2, 3);
+
+  // Subtle zigzag fold offsets for 2.5D perspective: outer panels slightly higher/angled
+  const panelOffsets = [
+    { dx: 0, dy: -1 },
+    { dx: 12, dy: 0 },
+    { dx: 25, dy: 0 },
+    { dx: 38, dy: -1 },
+  ];
+
+  // Draw each of the 4 rosewood panels
+  for (let i = 0; i < 4; i++) {
+    const pxX = startX + panelOffsets[i].dx;
+    const pyY = baseY - panelH - 4 + panelOffsets[i].dy;
+
+    // Outer dark pixel outline (Stardew style)
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(pxX, pyY, panelW, panelH);
+
+    // Rosewood frame body
+    ctx.fillStyle = '#562c1e';
+    ctx.fillRect(pxX + 1, pyY + 1, panelW - 2, panelH - 2);
+
+    // Warm mahogany top/left highlight
+    ctx.fillStyle = '#8b4931';
+    ctx.fillRect(pxX + 1, pyY + 1, panelW - 3, 1);
+    ctx.fillRect(pxX + 1, pyY + 1, 1, panelH - 3);
+
+    // Inner mid-tone wood bevel
+    ctx.fillStyle = '#723a25';
+    ctx.fillRect(pxX + 2, pyY + 2, panelW - 4, 1);
+
+    // Carved bottom apron & twin legs
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(pxX + 1, pyY + panelH, 3, 4);
+    ctx.fillRect(pxX + panelW - 4, pyY + panelH, 3, 4);
+    ctx.fillStyle = '#562c1e';
+    ctx.fillRect(pxX + 2, pyY + panelH, 1, 3);
+    ctx.fillRect(pxX + panelW - 3, pyY + panelH, 1, 3);
+    // Brass foot caps
+    ctx.fillStyle = '#d4a24c';
+    ctx.fillRect(pxX + 2, pyY + panelH + 2, 1, 1);
+    ctx.fillRect(pxX + panelW - 3, pyY + panelH + 2, 1, 1);
+
+    // Carved fretwork cutout in lower wood rail
+    ctx.fillStyle = '#3b1c12';
+    ctx.fillRect(pxX + 3, pyY + panelH - 4, panelW - 6, 2);
+    ctx.fillStyle = '#9c5638';
+    ctx.fillRect(pxX + 4, pyY + panelH - 4, 1, 1);
+    ctx.fillRect(pxX + panelW - 5, pyY + panelH - 4, 1, 1);
+
+    // Silk / rice-paper inner panel
+    const silkX = pxX + 2;
+    const silkY = pyY + 3;
+    const silkW = panelW - 4; // 8px
+    const silkH = panelH - 9; // 29px
+
+    // Aged brocade border
+    ctx.fillStyle = '#c89b54';
+    ctx.fillRect(silkX, silkY, silkW, silkH);
+
+    // Warm ivory silk surface
+    ctx.fillStyle = '#f2e4c6';
+    ctx.fillRect(silkX + 1, silkY + 1, silkW - 2, silkH - 2);
+
+    // Subtle vertical silk sheen
+    ctx.fillStyle = '#f8eed8';
+    ctx.fillRect(silkX + 2, silkY + 2, 2, silkH - 4);
+
+    // --- Continuous Classical Chinese Landscape & Plum Blossom Painting ---
+    if (i === 0) {
+      // Panel 1 (Left): Bamboo shoots, mist, and red artist seal
+      ctx.fillStyle = '#9aa8aa'; // distant mist
+      ctx.fillRect(silkX + 1, silkY + 9, 6, 2);
+      ctx.fillStyle = '#4c7c44'; // bamboo stalks
+      ctx.fillRect(silkX + 2, silkY + 14, 1, 12);
+      ctx.fillRect(silkX + 4, silkY + 16, 1, 10);
+      ctx.fillStyle = '#6ca358'; // bamboo leaves
+      ctx.fillRect(silkX + 1, silkY + 14, 2, 1);
+      ctx.fillRect(silkX + 3, silkY + 15, 3, 1);
+      ctx.fillRect(silkX + 4, silkY + 18, 2, 1);
+      // Red artist seal stamp (朱文印章)
+      ctx.fillStyle = '#c83e37';
+      ctx.fillRect(silkX + 2, silkY + silkH - 4, 2, 2);
+    } else if (i === 1) {
+      // Panel 2 (Center-Left): Ink-wash mountain peak & plum branch tip
+      ctx.fillStyle = '#8b9aa0';
+      ctx.fillRect(silkX + 1, silkY + 8, 6, 4);
+      ctx.fillStyle = '#687a82';
+      ctx.fillRect(silkX + 2, silkY + 6, 4, 3);
+      ctx.fillRect(silkX + 3, silkY + 5, 2, 2);
+      // Extending plum twig
+      ctx.fillStyle = '#4a3228';
+      ctx.fillRect(silkX + 4, silkY + 14, 3, 1);
+      ctx.fillRect(silkX + 2, silkY + 15, 3, 1);
+      // Plum blossoms
+      ctx.fillStyle = '#d94e5a';
+      ctx.fillRect(silkX + 2, silkY + 13, 2, 2);
+      ctx.fillStyle = '#f5a3ab';
+      ctx.fillRect(silkX + 2, silkY + 13, 1, 1);
+      ctx.fillStyle = '#d94e5a';
+      ctx.fillRect(silkX + 5, silkY + 12, 1, 2);
+    } else if (i === 2) {
+      // Panel 3 (Center-Right): Main mountain & gnarled plum trunk
+      ctx.fillStyle = '#7f9096';
+      ctx.fillRect(silkX + 1, silkY + 7, 6, 5);
+      ctx.fillStyle = '#5e7078';
+      ctx.fillRect(silkX + 1, silkY + 5, 3, 3);
+      // Gnarled plum branch
+      ctx.fillStyle = '#4a3228';
+      ctx.fillRect(silkX + 1, silkY + 13, 4, 1);
+      ctx.fillRect(silkX + 3, silkY + 12, 4, 2);
+      ctx.fillRect(silkX + 5, silkY + 10, 2, 3);
+      // Blossoms
+      ctx.fillStyle = '#d94e5a';
+      ctx.fillRect(silkX + 2, silkY + 11, 2, 2);
+      ctx.fillRect(silkX + 4, silkY + 9, 2, 2);
+      ctx.fillStyle = '#fff0f2';
+      ctx.fillRect(silkX + 4, silkY + 9, 1, 1);
+    } else {
+      // Panel 4 (Right): Pine/plum base & tranquil rock
+      ctx.fillStyle = '#4a3228';
+      ctx.fillRect(silkX + 1, silkY + 11, 2, 4);
+      ctx.fillRect(silkX + 2, silkY + 14, 3, 11);
+      ctx.fillStyle = '#3b6e4c'; // pine needles
+      ctx.fillRect(silkX + 1, silkY + 8, 5, 2);
+      ctx.fillStyle = '#589462';
+      ctx.fillRect(silkX + 2, silkY + 7, 3, 1);
+      // Scholar's rock at base
+      ctx.fillStyle = '#7a8488';
+      ctx.fillRect(silkX + 1, silkY + 23, 5, 3);
+      ctx.fillStyle = '#5a6368';
+      ctx.fillRect(silkX + 2, silkY + 22, 3, 2);
+    }
+  }
+
+  // Brass hinges connecting adjacent panels
+  const hingeXs = [startX + 11, startX + 24, startX + 37];
+  const hingeY1 = baseY - panelH + 4;
+  const hingeY2 = baseY - 12;
+  ctx.fillStyle = '#e8b84b';
+  for (const hx of hingeXs) {
+    ctx.fillRect(hx, hingeY1, 2, 2);
+    ctx.fillRect(hx, hingeY2, 2, 2);
+  }
+
+  if (nearScreen) {
+    drawPromptBubble(ctx, cx, baseY - panelH - 12, timeSec);
+  }
+}
+
+function drawStardewWoodenChair(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  facing: 'down' | 'left' | 'right',
+  timeSec = 0,
+  nearChair = false
+) {
+  // Soft floor shadow
+  ctx.fillStyle = 'rgba(20, 10, 6, 0.28)';
+  ctx.fillRect(cx - 5, baseY - 2, 10, 3);
+
+  if (facing === 'down') {
+    // Master's armchair (主人椅 / 太师椅): wider, taller carved backrest, armrests & crimson cushion
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.30)';
+    ctx.fillRect(cx - 6, baseY - 2, 12, 3);
+
+    // Tall carved backrest with flared crown rail (搭脑)
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(cx - 6, baseY - 20, 12, 13);
+    ctx.fillRect(cx - 7, baseY - 19, 14, 2);
+    ctx.fillStyle = '#683422';
+    ctx.fillRect(cx - 5, baseY - 19, 10, 11);
+    ctx.fillStyle = '#8b4931';
+    ctx.fillRect(cx - 6, baseY - 19, 12, 1);
+    // Gold/brass medallion inlay on backrest
+    ctx.fillStyle = '#d4a24c';
+    ctx.fillRect(cx - 1, baseY - 16, 2, 2);
+    // Carved vertical splats
+    ctx.fillStyle = '#4a2417';
+    ctx.fillRect(cx - 3, baseY - 16, 1, 7);
+    ctx.fillRect(cx + 2, baseY - 16, 1, 7);
+
+    // Seat frame
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(cx - 6, baseY - 9, 12, 6);
+    ctx.fillStyle = '#7a3f29';
+    ctx.fillRect(cx - 5, baseY - 8, 10, 4);
+
+    // Plush crimson brocade cushion with gold trim
+    ctx.fillStyle = '#a83232';
+    ctx.fillRect(cx - 4, baseY - 9, 8, 3);
+    ctx.fillStyle = '#c94a4a';
+    ctx.fillRect(cx - 3, baseY - 9, 6, 2);
+    ctx.fillStyle = '#d4a24c';
+    ctx.fillRect(cx - 4, baseY - 7, 8, 1);
+
+    // Curved wooden armrests on both sides
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(cx - 7, baseY - 12, 2, 6);
+    ctx.fillRect(cx + 5, baseY - 12, 2, 6);
+    ctx.fillStyle = '#9c5638';
+    ctx.fillRect(cx - 6, baseY - 12, 1, 4);
+    ctx.fillRect(cx + 5, baseY - 12, 1, 4);
+
+    // Front legs with brass foot caps
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(cx - 6, baseY - 4, 2, 4);
+    ctx.fillRect(cx + 4, baseY - 4, 2, 4);
+    ctx.fillStyle = '#562c1e';
+    ctx.fillRect(cx - 5, baseY - 4, 1, 3);
+    ctx.fillRect(cx + 4, baseY - 4, 1, 3);
+    ctx.fillStyle = '#d4a24c';
+    ctx.fillRect(cx - 5, baseY - 1, 1, 1);
+    ctx.fillRect(cx + 4, baseY - 1, 1, 1);
+
+    if (nearChair) {
+      drawPromptBubble(ctx, cx, baseY - 26, timeSec);
+    }
+  } else {
+    // Side-facing chair ('right' or 'left')
+    const backX = facing === 'right' ? cx - 5 : cx + 2;
+    const frontX = facing === 'right' ? cx + 3 : cx - 5;
+
+    // Backrest post
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(backX, baseY - 16, 3, 16);
+    ctx.fillStyle = '#723a25';
+    ctx.fillRect(backX + 1, baseY - 15, 1, 14);
+    ctx.fillStyle = '#9c5638';
+    ctx.fillRect(backX + 1, baseY - 15, 1, 2);
+
+    // Seat
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(cx - 5, baseY - 8, 10, 4);
+    ctx.fillStyle = '#9c5638';
+    ctx.fillRect(cx - 4, baseY - 7, 8, 2);
+    ctx.fillStyle = '#b86c49';
+    ctx.fillRect(cx - 4, baseY - 7, 8, 1);
+
+    // Front leg & stretcher
+    ctx.fillStyle = '#2d1610';
+    ctx.fillRect(frontX, baseY - 5, 2, 5);
+    ctx.fillStyle = '#562c1e';
+    ctx.fillRect(frontX + (facing === 'right' ? 0 : 1), baseY - 5, 1, 4);
+    ctx.fillStyle = '#3d1e14';
+    ctx.fillRect(cx - 3, baseY - 3, 6, 1);
+  }
+}
+
+function drawStardewTeaTable(
+  ctx: CanvasRenderingContext2D,
+  timeSec = 0,
+  nearTable = false
+) {
+  const { cx, baseY } = TEA_CABIN_TEA_SET.table; // 204, 146
+  const w = 26;
+  const h = 15;
+  const left = cx - Math.floor(w / 2); // 191
+  const top = baseY - h - 4; // 127
+
+  // Floor shadow
+  ctx.fillStyle = 'rgba(20, 10, 6, 0.30)';
+  ctx.fillRect(left + 1, baseY - 2, w - 2, 4);
+
+  // Four carved legs
+  ctx.fillStyle = '#2d1610';
+  ctx.fillRect(left + 1, baseY - 7, 3, 7);
+  ctx.fillRect(left + w - 4, baseY - 7, 3, 7);
+  ctx.fillStyle = '#562c1e';
+  ctx.fillRect(left + 2, baseY - 7, 1, 6);
+  ctx.fillRect(left + w - 3, baseY - 7, 1, 6);
+
+  // Table apron
+  ctx.fillStyle = '#2d1610';
+  ctx.fillRect(left + 2, baseY - 9, w - 4, 4);
+  ctx.fillStyle = '#562c1e';
+  ctx.fillRect(left + 3, baseY - 8, w - 6, 2);
+
+  // Tabletop outer outline
+  ctx.fillStyle = '#2d1610';
+  ctx.fillRect(left, top, w, 11);
+
+  // Mahogany tabletop surface
+  ctx.fillStyle = '#7a3f29';
+  ctx.fillRect(left + 1, top + 1, w - 2, 9);
+  // Top bevel highlight
+  ctx.fillStyle = '#9c5638';
+  ctx.fillRect(left + 1, top + 1, w - 2, 2);
+  ctx.fillStyle = '#b46948';
+  ctx.fillRect(left + 2, top + 1, w - 4, 1);
+
+  // Woven linen tea runner in center
+  ctx.fillStyle = '#d9c398';
+  ctx.fillRect(cx - 6, top + 2, 12, 7);
+  ctx.fillStyle = '#efe0be';
+  ctx.fillRect(cx - 5, top + 3, 10, 5);
+
+  // Celadon porcelain teapot
+  ctx.fillStyle = '#2f4b4b';
+  ctx.fillRect(cx - 4, top + 2, 5, 5);
+  ctx.fillStyle = '#5b8a8a';
+  ctx.fillRect(cx - 3, top + 3, 3, 3);
+  ctx.fillStyle = '#8cbab6'; // lid & highlight
+  ctx.fillRect(cx - 3, top + 2, 2, 1);
+  // Teapot spout
+  ctx.fillStyle = '#5b8a8a';
+  ctx.fillRect(cx - 5, top + 4, 1, 1);
+
+  // Two tiny porcelain teacups with warm tea
+  ctx.fillStyle = '#e8f0ec';
+  ctx.fillRect(cx + 2, top + 3, 2, 2);
+  ctx.fillRect(cx + 1, top + 6, 2, 2);
+  ctx.fillStyle = '#8a5a36';
+  ctx.fillRect(cx + 2, top + 3, 1, 1);
+  ctx.fillRect(cx + 1, top + 6, 1, 1);
+
+  if (nearTable) {
+    drawPromptBubble(ctx, cx, top - 8, timeSec);
+  }
+}
+
 function drawCabinAmbientLight(ctx: CanvasRenderingContext2D, cabin: CabinState) {
   ctx.save();
   const ambientGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
@@ -2172,7 +2515,10 @@ export function renderTeaCabinScene(
   nearStairs = false,
   nearClock = false,
   clockChimeTimer = 0,
-  nearFireplace = false
+  nearFireplace = false,
+  nearScreen = false,
+  nearTeaTable = false,
+  nearMasterChair = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -2184,21 +2530,67 @@ export function renderTeaCabinScene(
   drawDoubleCasementWindow(ctx, cabin, timeSec, nearWindow);
   drawSouthExitDoorMat(ctx, 1, timeSec);
 
-  if (player.y < 2.72) {
-    drawPlayer(ctx, player, timeSec, 0);
-    drawStardewFireplace(ctx, cabin, timeSec, nearFireplace);
-    drawStardewCornerClock(ctx, cabin, timeSec, nearClock, clockChimeTimer);
-    drawStardewUpstairsStaircase(ctx, timeSec, nearStairs);
-  } else if (player.y < 7.15) {
-    drawStardewFireplace(ctx, cabin, timeSec, nearFireplace);
-    drawStardewCornerClock(ctx, cabin, timeSec, nearClock, clockChimeTimer);
-    drawPlayer(ctx, player, timeSec, 0);
-    drawStardewUpstairsStaircase(ctx, timeSec, nearStairs);
-  } else {
-    drawStardewFireplace(ctx, cabin, timeSec, nearFireplace);
-    drawStardewCornerClock(ctx, cabin, timeSec, nearClock, clockChimeTimer);
-    drawStardewUpstairsStaircase(ctx, timeSec, nearStairs);
-    drawPlayer(ctx, player, timeSec, 0);
+  const depthDrawables: Array<{ y: number; draw: () => void }> = [
+    {
+      y: 2.69,
+      draw: () => drawStardewCornerClock(ctx, cabin, timeSec, nearClock, clockChimeTimer),
+    },
+    {
+      y: 2.81,
+      draw: () => drawStardewFireplace(ctx, cabin, timeSec, nearFireplace),
+    },
+    {
+      y: 7.15,
+      draw: () => drawStardewUpstairsStaircase(ctx, timeSec, nearStairs),
+    },
+    {
+      y: TEA_CABIN_SCREEN.sortY,
+      draw: () => drawStardewChineseScreen(ctx, timeSec, nearScreen),
+    },
+    {
+      y: TEA_CABIN_TEA_SET.chairTop.sortY,
+      draw: () =>
+        drawStardewWoodenChair(
+          ctx,
+          TEA_CABIN_TEA_SET.chairTop.cx,
+          TEA_CABIN_TEA_SET.chairTop.baseY,
+          'down',
+          timeSec,
+          nearMasterChair
+        ),
+    },
+    {
+      y: TEA_CABIN_TEA_SET.chairLeft.sortY,
+      draw: () =>
+        drawStardewWoodenChair(
+          ctx,
+          TEA_CABIN_TEA_SET.chairLeft.cx,
+          TEA_CABIN_TEA_SET.chairLeft.baseY,
+          'right'
+        ),
+    },
+    {
+      y: TEA_CABIN_TEA_SET.table.sortY,
+      draw: () => drawStardewTeaTable(ctx, timeSec, nearTeaTable),
+    },
+    {
+      y: TEA_CABIN_TEA_SET.chairRight.sortY,
+      draw: () =>
+        drawStardewWoodenChair(
+          ctx,
+          TEA_CABIN_TEA_SET.chairRight.cx,
+          TEA_CABIN_TEA_SET.chairRight.baseY,
+          'left'
+        ),
+    },
+    {
+      y: player.y,
+      draw: () => drawPlayer(ctx, player, timeSec, 0),
+    },
+  ];
+  depthDrawables.sort((a, b) => a.y - b.y);
+  for (const item of depthDrawables) {
+    item.draw();
   }
 
   drawSouthExitDoorFrame(ctx, 1, timeSec, false);

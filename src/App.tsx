@@ -18,7 +18,9 @@ import {
   TEA_CABIN_CLOCK,
   TEA_CABIN_COLLIDERS,
   TEA_CABIN_FIREPLACE,
+  TEA_CABIN_SCREEN,
   TEA_CABIN_STAIRS,
+  TEA_CABIN_TEA_SET,
   TEA_CABIN_WINDOW,
   TILE_SIZE,
   TIME_ORDER,
@@ -868,6 +870,39 @@ export default function App() {
     });
   }, []);
 
+  const inspectTeaCabinScreen = useCallback(() => {
+    playerRef.current.dir = 'up';
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: '匠心制作的紫檀红木屏风，从左往右依次为——通景山水、苍松红梅、翠竹太湖石、朱文印章',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
+  const inspectTeaCabinTable = useCallback(() => {
+    playerRef.current.dir = 'up';
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: '红木茶桌上铺着素雅茶巾，青瓷茶壶与两盏热茶正散发着淡淡茶香。',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
+  const inspectTeaCabinMasterChair = useCallback(() => {
+    playerRef.current.dir = 'down';
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: '雕花紫檀太师椅，铺着绛红织锦软垫，坐上去一定十分舒坦。',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
   const triggerInteraction = useCallback(() => {
     if (isTransitioningRef.current) return;
     if (dialogueRef.current) {
@@ -923,6 +958,31 @@ export default function App() {
         TEA_CABIN_WINDOW.interactRadius
       ) {
         toggleTeaCabinWindow();
+        return;
+      }
+      if (
+        Math.hypot(player.x - TEA_CABIN_SCREEN.interactX, player.y - TEA_CABIN_SCREEN.interactY) <=
+        TEA_CABIN_SCREEN.interactRadius
+      ) {
+        inspectTeaCabinScreen();
+        return;
+      }
+      if (
+        Math.hypot(
+          player.x - TEA_CABIN_TEA_SET.table.interactX,
+          player.y - TEA_CABIN_TEA_SET.table.interactY
+        ) <= TEA_CABIN_TEA_SET.table.interactRadius
+      ) {
+        inspectTeaCabinTable();
+        return;
+      }
+      if (
+        Math.hypot(
+          player.x - TEA_CABIN_TEA_SET.chairTop.interactX,
+          player.y - TEA_CABIN_TEA_SET.chairTop.interactY
+        ) <= TEA_CABIN_TEA_SET.chairTop.interactRadius
+      ) {
+        inspectTeaCabinMasterChair();
       }
     } else if (sceneRef.current === 'tea_cabin_2f') {
       if (
@@ -936,6 +996,9 @@ export default function App() {
     advanceDialogue,
     enterScene,
     inspectTeaCabinClock,
+    inspectTeaCabinMasterChair,
+    inspectTeaCabinScreen,
+    inspectTeaCabinTable,
     interactCourtyard,
     talkToNpc,
     toggleTeaCabinFireplace,
@@ -1445,6 +1508,30 @@ export default function App() {
           player.y - TEA_CABIN_FIREPLACE.interactY
         ) <= TEA_CABIN_FIREPLACE.interactRadius;
 
+      const nearTeaCabinScreen =
+        sceneRef.current === 'tea_cabin' &&
+        !dialogueRef.current &&
+        Math.hypot(
+          player.x - TEA_CABIN_SCREEN.interactX,
+          player.y - TEA_CABIN_SCREEN.interactY
+        ) <= TEA_CABIN_SCREEN.interactRadius;
+
+      const nearTeaCabinTable =
+        sceneRef.current === 'tea_cabin' &&
+        !dialogueRef.current &&
+        Math.hypot(
+          player.x - TEA_CABIN_TEA_SET.table.interactX,
+          player.y - TEA_CABIN_TEA_SET.table.interactY
+        ) <= TEA_CABIN_TEA_SET.table.interactRadius;
+
+      const nearTeaCabinMasterChair =
+        sceneRef.current === 'tea_cabin' &&
+        !dialogueRef.current &&
+        Math.hypot(
+          player.x - TEA_CABIN_TEA_SET.chairTop.interactX,
+          player.y - TEA_CABIN_TEA_SET.chairTop.interactY
+        ) <= TEA_CABIN_TEA_SET.chairTop.interactRadius;
+
       if (sceneRef.current === 'valley' && valleyFlyoverStartedRef.current) {
         valleyFlyoverTimeRef.current += dt;
         if (valleyFlyoverTimeRef.current < 4.15) {
@@ -1506,7 +1593,10 @@ export default function App() {
               nearTeaCabinStairs,
               nearTeaCabinClock,
               clockChimeTimerRef.current,
-              nearTeaCabinFireplace
+              nearTeaCabinFireplace,
+              nearTeaCabinScreen,
+              nearTeaCabinTable,
+              nearTeaCabinMasterChair
             );
           } else if (sceneRef.current === 'tea_cabin_2f') {
             renderTeaCabin2FScene(
@@ -1538,6 +1628,9 @@ export default function App() {
     closeDialogue,
     enterScene,
     inspectTeaCabinClock,
+    inspectTeaCabinMasterChair,
+    inspectTeaCabinScreen,
+    inspectTeaCabinTable,
     interactCourtyard,
     spawnParticle,
     talkToNpc,
@@ -1802,6 +1895,37 @@ export default function App() {
   return (
     <div className="h-screen w-screen flex flex-col bg-[#2b180e] overflow-hidden">
       <main className="relative flex-1 flex items-center justify-center p-2 sm:p-3 overflow-hidden">
+        {/* 临时场景传送编辑器 */}
+        <div className="absolute top-2 left-2 z-50 flex flex-col gap-1 bg-[#1e110a]/90 border-2 border-[#8b5228] rounded px-2.5 py-2 text-[#f7e7c8] shadow-lg backdrop-blur-sm">
+          <div className="text-[11px] font-bold tracking-wider text-[#f3c669]">
+            场景传送编辑器 (临时)
+          </div>
+          <div className="flex flex-wrap gap-1 max-w-[260px]">
+            {(
+              [
+                { id: 'cabin', label: '初遇木屋' },
+                { id: 'courtyard', label: '庭院' },
+                { id: 'valley', label: '山谷' },
+                { id: 'tea_cabin', label: '茶室 1F' },
+                { id: 'tea_cabin_2f', label: '茶室 2F' },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => enterScene(s.id)}
+                className={`px-2 py-0.5 text-[11px] rounded border transition-colors cursor-pointer ${
+                  activeSceneState === s.id
+                    ? 'bg-[#b86b2b] border-[#f3c669] text-white font-semibold'
+                    : 'bg-[#361e12] border-[#6b3d1e] text-[#e8d2b0] hover:bg-[#4d2b1a]'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div
           ref={stageRef}
           className="relative flex items-center justify-center w-full"

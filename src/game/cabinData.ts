@@ -110,6 +110,36 @@ export const TEA_CABIN_FIREPLACE = {
   interactRadius: 1.55,
 } as const;
 
+export const TEA_CABIN_SCREEN = {
+  cx: 128,
+  baseY: 116,
+  sortY: 7.25,
+  interactX: 8.0,
+  interactY: 7.75,
+  interactRadius: 1.5,
+} as const;
+
+export const TEA_CABIN_TEA_SET = {
+  table: {
+    cx: 204,
+    baseY: 146,
+    sortY: 9.12,
+    interactX: 12.75,
+    interactY: 9.65,
+    interactRadius: 1.35,
+  },
+  chairLeft: { cx: 182, baseY: 146, sortY: 9.12 },
+  chairRight: { cx: 226, baseY: 146, sortY: 9.12 },
+  chairTop: {
+    cx: 204,
+    baseY: 132,
+    sortY: 8.25,
+    interactX: 12.75,
+    interactY: 7.45,
+    interactRadius: 1.2,
+  },
+} as const;
+
 export interface GameClockInfo {
   hour24: number;
   minute: number;
@@ -182,6 +212,13 @@ export const TEA_CABIN_COLLIDERS: ColliderRect[] = [
   { x: 9.75, y: 2.05, w: 2.95, h: 0.78 },
   // Top-right corner mantel/pedestal clock
   { x: 13.35, y: 2.05, w: 1.5, h: 0.72 },
+  // Center Chinese classical folding screen (horizontal, facing entrance)
+  { x: 6.45, y: 6.7, w: 3.1, h: 0.6 },
+  // Lower-right tea table & three wooden chairs
+  { x: 11.95, y: 8.45, w: 1.6, h: 0.75 },
+  { x: 11.0, y: 8.65, w: 0.75, h: 0.55 },
+  { x: 13.75, y: 8.65, w: 0.75, h: 0.55 },
+  { x: 12.35, y: 7.75, w: 0.8, h: 0.55 },
 ];
 
 export const COURTYARD_COLLIDERS: ColliderRect[] = [
