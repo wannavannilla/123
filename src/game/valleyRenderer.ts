@@ -1544,6 +1544,7 @@ function drawUnifiedWorldContent(
           targetY: null,
           pendingInteractId: null,
           hatOn: true,
+          outfitId: 'teal',
         };
         ctx.save();
         ctx.translate(pxX, playerWorldY);

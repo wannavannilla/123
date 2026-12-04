@@ -6,6 +6,10 @@ export type WeatherType = 'sunny' | 'breezy' | 'rainy';
 
 export type TvChannel = 'off' | 'weather' | 'cooking' | 'tips';
 
+export type OutfitId = 'teal' | 'crimson' | 'ivory' | 'indigo';
+
+export type CatPose = 'sitting' | 'stretching' | 'loafing' | 'grooming';
+
 export type FurnitureId =
   | 'window_left'
   | 'window_right'
@@ -65,6 +69,7 @@ export interface PlayerState {
   targetY: number | null;
   pendingInteractId: FurnitureId | null;
   hatOn: boolean;
+  outfitId: OutfitId;
 }
 
 export interface NpcState {
@@ -95,6 +100,7 @@ export interface CabinState {
   catHappyUntil: number;
   bookPage: number;
   sleepFade: number; // 0..1 for cozy nap transition
+  dressingCurtainClosed: boolean;
 }
 
 export interface Particle {
@@ -121,4 +127,15 @@ export interface DialogueState {
   isNarration?: boolean;
   shockEffect?: boolean;
   unlockDoorOnClose?: boolean;
+  position?: 'bottom' | 'top';
 }
+
+export interface ShelfStorageItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  quantity: number;
+  icon: string;
+}
+

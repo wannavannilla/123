@@ -3,17 +3,32 @@ import {
   getGameClockInfo,
   MAP_COLS,
   MAP_ROWS,
+  TEA_CABIN_2F_BED,
+  TEA_CABIN_2F_BED_RUG,
+  TEA_CABIN_2F_CAT,
+  TEA_CABIN_2F_CLOTHES_RACK,
+  TEA_CABIN_2F_CURTAIN,
+  TEA_CABIN_2F_DRESSING_RUG,
+  TEA_CABIN_2F_FLOOR_LAMP,
+  TEA_CABIN_2F_MIRROR,
+  TEA_CABIN_2F_NIGHTSTAND,
+  TEA_CABIN_2F_READING_NOOK,
+  TEA_CABIN_2F_WARDROBE,
   TEA_CABIN_CLOCK,
   TEA_CABIN_FIREPLACE,
+  TEA_CABIN_PLANTS,
   TEA_CABIN_SCREEN,
+  TEA_CABIN_SHELF,
   TEA_CABIN_STAIRS,
   TEA_CABIN_TEA_SET,
   TEA_CABIN_WINDOW,
+  TeaCabinPlantId,
+  TeaCabinPlantItem,
   TILE_SIZE,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './cabinData';
-import { CabinState, NpcState, Particle, PlayerState } from './types';
+import { CabinState, CatPose, NpcState, OutfitId, Particle, PlayerState } from './types';
 
 export function px(
   ctx: CanvasRenderingContext2D,
@@ -470,15 +485,66 @@ export function drawPlayer(
   const upperY = baseY - pose.bob - pose.breath;
   const bodyX = cx - 7;
 
+  const outfitPalettes: Record<
+    OutfitId,
+    {
+      bow: string;
+      bowLight: string;
+      bowDark: string;
+      dress: string;
+      dressLight: string;
+      dressDark: string;
+      shoeTrim: string;
+    }
+  > = {
+    teal: {
+      bow: '#146973',
+      bowLight: '#208892',
+      bowDark: '#0B434A',
+      dress: '#0E5861',
+      dressLight: '#1A7680',
+      dressDark: '#083940',
+      shoeTrim: '#1A7680',
+    },
+    crimson: {
+      bow: '#9C242B',
+      bowLight: '#C94248',
+      bowDark: '#611318',
+      dress: '#8F2127',
+      dressLight: '#BA3A3F',
+      dressDark: '#591217',
+      shoeTrim: '#D9A74A',
+    },
+    ivory: {
+      bow: '#6E8C72',
+      bowLight: '#90B394',
+      bowDark: '#455C48',
+      dress: '#D8CEB8',
+      dressLight: '#EFE8D8',
+      dressDark: '#AA9D84',
+      shoeTrim: '#6E8C72',
+    },
+    indigo: {
+      bow: '#3C547D',
+      bowLight: '#5A79AB',
+      bowDark: '#23324D',
+      dress: '#2E4366',
+      dressLight: '#476594',
+      dressDark: '#1D2B42',
+      shoeTrim: '#C99B49',
+    },
+  };
+  const pal = outfitPalettes[player.outfitId ?? 'teal'];
+
   const HAIR = '#2F1D21';
   const HAIR_LIGHT = '#4E3338';
   const HAIR_DARK = '#1A0E11';
-  const BOW = '#146973';
-  const BOW_LIGHT = '#208892';
-  const BOW_DARK = '#0B434A';
-  const DRESS = '#0E5861';
-  const DRESS_LIGHT = '#1A7680';
-  const DRESS_DARK = '#083940';
+  const BOW = pal.bow;
+  const BOW_LIGHT = pal.bowLight;
+  const BOW_DARK = pal.bowDark;
+  const DRESS = pal.dress;
+  const DRESS_LIGHT = pal.dressLight;
+  const DRESS_DARK = pal.dressDark;
   const OUTLINE = '#1E1114';
   const SKIN = '#FFD2A6';
   const SKIN_SHADE = '#E3A474';
@@ -486,7 +552,7 @@ export function drawPlayer(
   const SILVER_DIM = '#9BA6B2';
   const SHOE_MAIN = '#26171A';
   const SHOE_BACK = '#170D10';
-  const SHOE_TRIM = '#1A7680';
+  const SHOE_TRIM = pal.shoeTrim;
 
   const blink = Math.floor(timeSec * 1.4) % 7 === 0 && (timeSec * 1.4) % 1 < 0.14;
   const lockSway = player.isMoving ? pose.hairSway : 0;
@@ -893,9 +959,29 @@ function drawPlayerShockEmote(
 export function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]) {
   for (const p of particles) {
     const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+    const rx = Math.round(p.x);
+    const ry = Math.round(p.y);
     ctx.save();
     ctx.globalAlpha = alpha;
-    px(ctx, Math.round(p.x), Math.round(p.y), 2, 1, p.color || '#E6C295');
+    if (p.kind === 'heart') {
+      const fill = p.color || '#F46A84';
+      px(ctx, rx - 2, ry - 1, 2, 2, fill);
+      px(ctx, rx + 1, ry - 1, 2, 2, fill);
+      px(ctx, rx - 1, ry, 3, 2, fill);
+      px(ctx, rx, ry + 2, 1, 1, fill);
+    } else if (p.kind === 'note') {
+      const fill = p.color || '#FFE58F';
+      px(ctx, rx, ry - 2, 1, 3, fill);
+      px(ctx, rx + 1, ry - 2, 2, 1, fill);
+      px(ctx, rx - 1, ry + 1, 2, 1, fill);
+    } else if (p.kind === 'zzz') {
+      const fill = p.color || '#FFF5D8';
+      px(ctx, rx - 1, ry - 1, 3, 1, fill);
+      px(ctx, rx, ry, 1, 1, fill);
+      px(ctx, rx - 1, ry + 1, 3, 1, fill);
+    } else {
+      px(ctx, rx, ry, 2, 1, p.color || '#E6C295');
+    }
     ctx.restore();
   }
 }
@@ -1852,6 +1938,186 @@ function drawFireplaceFloorGlow(
   ctx.restore();
 }
 
+function drawStardewMoonDisplayShelf(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  nearShelf: boolean
+) {
+  const cx = TEA_CABIN_SHELF.cx; // 123
+  const baseY = TEA_CABIN_SHELF.baseY; // 44
+  const circCy = baseY - 21.5; // 22.5
+  const rx = 19.5;
+  const ry = 16.5;
+
+  // Floor & right-side wall contact shadows
+  px(ctx, cx - 18, baseY - 2, 36, 4, 'rgba(54, 24, 10, 0.28)');
+  px(ctx, cx + 19, 14, 2, 26, 'rgba(42, 18, 8, 0.20)');
+
+  // 1. Subtle recessed ambient backdrop & interior compartments inside moon circle
+  for (let dy = -17; dy <= 16; dy++) {
+    for (let dx = -20; dx <= 20; dx++) {
+      const d = Math.hypot(dx / rx, dy / ry);
+      if (d < 0.87) {
+        px(ctx, cx + dx, Math.round(circCy + dy), 1, 1, 'rgba(46, 22, 10, 0.22)');
+      }
+    }
+  }
+
+  // 2. Stepped Bogu interior shelves (dark underside + warm rosewood top highlight)
+  const drawShelfBar = (x: number, y: number, w: number) => {
+    px(ctx, x, y, w, 2, '#2D140A');
+    px(ctx, x, y, w, 1, '#AE6439');
+  };
+  const drawShelfPost = (x: number, y: number, h: number) => {
+    px(ctx, x, y, 2, h, '#2D140A');
+    px(ctx, x, y, 1, h, '#874626');
+  };
+
+  // Upper half stepped geometry
+  drawShelfPost(cx - 11, 12, 5);
+  drawShelfPost(cx + 10, 12, 5);
+  drawShelfPost(cx - 6, 9, 8);
+  drawShelfPost(cx + 5, 9, 8);
+  drawShelfBar(cx - 11, 11, 5);
+  drawShelfBar(cx + 6, 11, 5);
+  drawShelfBar(cx - 6, 15, 12);
+  drawShelfBar(cx - 15, 16, 10);
+  drawShelfBar(cx + 5, 16, 10);
+
+  // Main horizontal central bar
+  drawShelfBar(cx - 17, 22, 34);
+
+  // Lower half stepped geometry
+  drawShelfPost(cx - 10, 24, 8);
+  drawShelfPost(cx + 9, 24, 8);
+  drawShelfPost(cx - 6, 29, 9);
+  drawShelfPost(cx + 5, 29, 9);
+  drawShelfBar(cx - 6, 29, 12);
+  drawShelfBar(cx - 14, 31, 8);
+  drawShelfBar(cx + 6, 31, 8);
+
+  // Central vertical divider spine spanning top to bottom
+  px(ctx, cx - 1, 8, 2, 29, '#2D140A');
+  px(ctx, cx, 8, 1, 29, '#94502D');
+
+  // 3. Curated Pixel-Art Tea Ware displayed across the stepped niches
+  // Top-center left niche: celadon lidded tea caddy
+  px(ctx, cx - 5, 12, 3, 3, '#4E8780');
+  px(ctx, cx - 4, 11, 2, 1, '#9FD9CE');
+  px(ctx, cx - 5, 13, 1, 2, '#7BB8AF');
+
+  // Top-center right niche: crimson-glaze clay tea jar
+  px(ctx, cx + 2, 12, 3, 3, '#963129');
+  px(ctx, cx + 2, 12, 2, 2, '#CF584C');
+  px(ctx, cx + 3, 11, 1, 1, '#E89B74');
+
+  // Upper-left shelf (above y=16): pair of ivory porcelain tasting cups
+  px(ctx, cx - 10, 14, 2, 2, '#EAE2D0');
+  px(ctx, cx - 7, 14, 2, 2, '#FFF9EB');
+
+  // Upper-right shelf (above y=16): small dark clay tea canister
+  px(ctx, cx + 7, 13, 3, 3, '#543526');
+  px(ctx, cx + 7, 13, 2, 1, '#916044');
+
+  // Main middle shelf far-left: Yixing purple-clay teapot (紫砂壶)
+  px(ctx, cx - 15, 19, 4, 3, '#7C3222');
+  px(ctx, cx - 14, 19, 2, 2, '#B3533C');
+  px(ctx, cx - 14, 18, 2, 1, '#D17456'); // lid knob
+  px(ctx, cx - 16, 20, 1, 1, '#9E4632'); // spout
+  px(ctx, cx - 11, 20, 1, 1, '#5E2418'); // handle
+
+  // Main middle shelf inner-left: cream porcelain gaiwan (盖碗) & saucer
+  px(ctx, cx - 8, 21, 5, 1, '#B39F82');
+  px(ctx, cx - 7, 19, 3, 2, '#F7F0DF');
+  px(ctx, cx - 6, 18, 2, 1, '#FFFFFF');
+
+  // Main middle shelf inner-right: twin jade celadon teacups (青瓷对杯)
+  px(ctx, cx + 2, 20, 2, 2, '#5F9974');
+  px(ctx, cx + 2, 20, 1, 1, '#9ED6B2');
+  px(ctx, cx + 5, 20, 2, 2, '#5F9974');
+  px(ctx, cx + 5, 20, 1, 1, '#9ED6B2');
+
+  // Main middle shelf far-right: slate stoneware tea pitcher (公道杯) & cup
+  px(ctx, cx + 10, 18, 3, 4, '#465159');
+  px(ctx, cx + 10, 19, 2, 2, '#788894');
+  px(ctx, cx + 14, 20, 2, 2, '#D9C08C');
+
+  // Lower-left outer bay (above y=31): bamboo tea tray & tiny cup
+  px(ctx, cx - 13, 30, 5, 1, '#B0743B');
+  px(ctx, cx - 12, 28, 2, 2, '#F4EAD2');
+
+  // Lower-left inner alcove (above y=29): warm ochre chawan tea bowl
+  px(ctx, cx - 5, 27, 3, 2, '#B87639');
+  px(ctx, cx - 4, 27, 2, 1, '#E6B373');
+
+  // Lower-right inner alcove (above y=29): blue-and-white porcelain tea vase
+  px(ctx, cx + 2, 25, 3, 4, '#E6EDF2');
+  px(ctx, cx + 2, 26, 3, 1, '#3B66A8');
+  px(ctx, cx + 3, 28, 2, 1, '#4D7DC2');
+
+  // Lower-right outer bay (above y=31): glazed terracotta kyusu teapot
+  px(ctx, cx + 7, 29, 3, 2, '#A6462E');
+  px(ctx, cx + 8, 28, 2, 1, '#DB6C4B');
+  px(ctx, cx + 10, 29, 1, 1, '#7C3222');
+
+  // Bottom deck left & right (resting on plinth top y=37): stacked porcelain teacups & tea caddy
+  px(ctx, cx - 9, 35, 3, 2, '#E8DFCC');
+  px(ctx, cx - 8, 34, 2, 1, '#FFFDF7');
+  px(ctx, cx - 5, 35, 3, 2, '#5E8A6E');
+  px(ctx, cx + 3, 34, 3, 3, '#7C4326');
+  px(ctx, cx + 3, 34, 2, 1, '#B8744B');
+  px(ctx, cx + 7, 35, 3, 2, '#F2E7CF');
+
+  // 4. Sculpted circular outer double-bevel rosewood frame
+  for (let dy = -17; dy <= 16; dy++) {
+    for (let dx = -20; dx <= 20; dx++) {
+      const pyPos = Math.round(circCy + dy);
+      if (pyPos > 37) continue; // bottom arc transitions cleanly into drawer plinth
+      const d = Math.hypot(dx / rx, dy / ry);
+      if (d >= 0.87 && d <= 1.0) {
+        if (d >= 0.945 || d <= 0.895) {
+          px(ctx, cx + dx, pyPos, 1, 1, '#2D140A');
+        } else {
+          const light = dx + dy < -5 ? '#BA6E3E' : dx + dy > 8 ? '#522613' : '#7D4023';
+          px(ctx, cx + dx, pyPos, 1, 1, light);
+        }
+      }
+    }
+  }
+
+  // 5. Carved openwork corner spandrels (角花牙板) bridging outer curve to plinth
+  // Left spandrel
+  px(ctx, cx - 16, 33, 4, 4, '#2D140A');
+  px(ctx, cx - 15, 34, 2, 2, '#7D4023');
+  px(ctx, cx - 15, 35, 1, 1, '#4A2111');
+  // Right spandrel
+  px(ctx, cx + 12, 33, 4, 4, '#2D140A');
+  px(ctx, cx + 13, 34, 2, 2, '#7D4023');
+  px(ctx, cx + 14, 35, 1, 1, '#4A2111');
+
+  // 6. Low 4-drawer walnut plinth cabinet & carved bracket feet (y: 37..44)
+  // Top plinth ledge
+  px(ctx, cx - 17, 37, 34, 2, '#2D140A');
+  px(ctx, cx - 16, 37, 32, 1, '#B3693D');
+  // Cabinet body
+  drawOutlinedRect(ctx, cx - 16, 38, 32, 5, '#6E361E', '#2D140A');
+  // Four recessed drawer fronts with brass ring pulls
+  const drawerXs = [cx - 14, cx - 7, cx + 1, cx + 8];
+  for (const dxPos of drawerXs) {
+    px(ctx, dxPos, 39, 6, 3, '#4A2111');
+    px(ctx, dxPos, 39, 6, 2, '#874626');
+    px(ctx, dxPos + 2, 40, 2, 1, '#E2B23E'); // brass pull
+  }
+  // Short carved cabinet feet
+  px(ctx, cx - 15, 43, 3, 1, '#2D140A');
+  px(ctx, cx - 1, 43, 2, 1, '#2D140A');
+  px(ctx, cx + 12, 43, 3, 1, '#2D140A');
+
+  if (nearShelf) {
+    drawPromptBubble(ctx, cx, 11, timeSec);
+  }
+}
+
 function drawStardewFireplace(
   ctx: CanvasRenderingContext2D,
   cabin: CabinState,
@@ -2406,16 +2672,16 @@ function drawStardewTeaTable(
   nearTable = false
 ) {
   const { cx, baseY } = TEA_CABIN_TEA_SET.table; // 204, 146
-  const w = 26;
+  const w = 28;
   const h = 15;
-  const left = cx - Math.floor(w / 2); // 191
+  const left = cx - Math.floor(w / 2); // 190
   const top = baseY - h - 4; // 127
 
-  // Floor shadow
+  // Soft floor contact shadow
   ctx.fillStyle = 'rgba(20, 10, 6, 0.30)';
   ctx.fillRect(left + 1, baseY - 2, w - 2, 4);
 
-  // Four carved legs
+  // Four carved mahogany legs
   ctx.fillStyle = '#2d1610';
   ctx.fillRect(left + 1, baseY - 7, 3, 7);
   ctx.fillRect(left + w - 4, baseY - 7, 3, 7);
@@ -2442,33 +2708,234 @@ function drawStardewTeaTable(
   ctx.fillStyle = '#b46948';
   ctx.fillRect(left + 2, top + 1, w - 4, 1);
 
-  // Woven linen tea runner in center
-  ctx.fillStyle = '#d9c398';
-  ctx.fillRect(cx - 6, top + 2, 12, 7);
-  ctx.fillStyle = '#efe0be';
-  ctx.fillRect(cx - 5, top + 3, 10, 5);
+  // Woven silk-linen tea runner with gold brocade border (x: cx-11..cx+11, y: top+2..top+8)
+  px(ctx, cx - 11, top + 2, 22, 7, '#c7a46c');
+  px(ctx, cx - 10, top + 2, 20, 6, '#e6d3ad');
+  px(ctx, cx - 9, top + 3, 18, 5, '#f2e4c4');
+  // Delicate fringe accents on runner edges
+  px(ctx, cx - 11, top + 3, 1, 1, '#9c7846');
+  px(ctx, cx - 11, top + 6, 1, 1, '#9c7846');
+  px(ctx, cx + 10, top + 3, 1, 1, '#9c7846');
+  px(ctx, cx + 10, top + 6, 1, 1, '#9c7846');
 
-  // Celadon porcelain teapot
-  ctx.fillStyle = '#2f4b4b';
-  ctx.fillRect(cx - 4, top + 2, 5, 5);
-  ctx.fillStyle = '#5b8a8a';
-  ctx.fillRect(cx - 3, top + 3, 3, 3);
-  ctx.fillStyle = '#8cbab6'; // lid & highlight
-  ctx.fillRect(cx - 3, top + 2, 2, 1);
-  // Teapot spout
-  ctx.fillStyle = '#5b8a8a';
-  ctx.fillRect(cx - 5, top + 4, 1, 1);
+  // Slotted bamboo gongfu tea tray (竹制茶盘) on center-left
+  px(ctx, cx - 7, top + 2, 13, 6, '#5c3318');
+  px(ctx, cx - 6, top + 3, 11, 4, '#c28844');
+  px(ctx, cx - 5, top + 3, 9, 4, '#dba358');
+  // Bamboo slat grooves
+  px(ctx, cx - 4, top + 4, 7, 1, '#99622a');
+  px(ctx, cx - 4, top + 6, 7, 1, '#99622a');
 
-  // Two tiny porcelain teacups with warm tea
-  ctx.fillStyle = '#e8f0ec';
-  ctx.fillRect(cx + 2, top + 3, 2, 2);
-  ctx.fillRect(cx + 1, top + 6, 2, 2);
-  ctx.fillStyle = '#8a5a36';
-  ctx.fillRect(cx + 2, top + 3, 1, 1);
-  ctx.fillRect(cx + 1, top + 6, 1, 1);
+  // Small celadon tea canister (青釉茶叶罐) on far-left corner of table
+  px(ctx, cx - 11, top + 1, 3, 4, '#2a4239');
+  px(ctx, cx - 10, top + 2, 2, 2, '#5a8f7a');
+  px(ctx, cx - 10, top + 1, 2, 1, '#d8b467'); // brass lid
+
+  // Sculpted Yixing purple-clay teapot (紫砂西施壶) on tea tray
+  px(ctx, cx - 6, top + 1, 5, 5, '#3b1912');
+  px(ctx, cx - 5, top + 2, 3, 3, '#96422e');
+  px(ctx, cx - 5, top + 2, 2, 2, '#bf5e43');
+  px(ctx, cx - 4, top + 1, 2, 1, '#de8262'); // domed lid highlight
+  px(ctx, cx - 7, top + 3, 1, 1, '#ad4d36'); // teapot spout
+  px(ctx, cx - 1, top + 3, 1, 2, '#5c2418'); // ear handle
+
+  // Celadon fairness pitcher / gongdaobei (青瓷公道杯) holding amber tea
+  px(ctx, cx + 1, top + 1, 4, 4, '#2c4a46');
+  px(ctx, cx + 2, top + 2, 2, 3, '#7bb0a6');
+  px(ctx, cx + 2, top + 1, 2, 1, '#bde6de'); // rim gleam
+  px(ctx, cx + 2, top + 3, 2, 1, '#d99838'); // amber oolong tea inside
+
+  // Three delicate white-jade porcelain tasting cups (品茗对杯) on right side
+  const cups = [
+    { x: cx + 6, y: top + 2 },
+    { x: cx + 9, y: top + 3 },
+    { x: cx + 6, y: top + 5 },
+  ];
+  for (const cup of cups) {
+    px(ctx, cup.x, cup.y + 1, 3, 2, '#735a40'); // wooden cup coaster shadow
+    px(ctx, cup.x, cup.y, 3, 2, '#fffcf2'); // porcelain rim
+    px(ctx, cup.x + 1, cup.y, 1, 1, '#cf882b'); // warm amber tea
+    px(ctx, cup.x, cup.y + 2, 3, 1, '#cfc3ab'); // cup base shade
+  }
+
+  // Subtle rising aromatic tea steam wisps above teapot & cups
+  const s1 = Math.floor(timeSec * 2.2) % 3;
+  const s2 = Math.floor(timeSec * 2.2 + 1.3) % 3;
+  ctx.fillStyle = 'rgba(255, 250, 238, 0.48)';
+  ctx.fillRect(cx - 4 + (s1 === 1 ? 1 : 0), top - 1 - s1, 1, 1);
+  ctx.fillRect(cx + 7 + (s2 === 2 ? -1 : 0), top - s2, 1, 1);
 
   if (nearTable) {
     drawPromptBubble(ctx, cx, top - 8, timeSec);
+  }
+}
+
+function drawStardewTeaPlant(
+  ctx: CanvasRenderingContext2D,
+  plant: TeaCabinPlantItem,
+  cabin: CabinState,
+  timeSec: number,
+  nearPlant: boolean
+) {
+  const { cx, baseY, id } = plant;
+  const breezeActive = cabin.windowOpen || cabin.weather === 'breezy';
+  const sway = breezeActive
+    ? Math.round(Math.sin(timeSec * 2.4 + cx * 0.15) * 0.7)
+    : 0;
+
+  if (id === 'bamboo') {
+    // Soft floor contact shadow
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.28)';
+    ctx.fillRect(cx - 5, baseY - 2, 10, 3);
+
+    // Carved rosewood stand
+    px(ctx, cx - 4, baseY - 3, 8, 3, '#2D1610');
+    px(ctx, cx - 3, baseY - 3, 6, 2, '#6E3820');
+    px(ctx, cx - 4, baseY - 1, 2, 1, '#4A2416');
+    px(ctx, cx + 2, baseY - 1, 2, 1, '#4A2416');
+
+    // Tall blue-and-white porcelain pot (青花瓷高盆)
+    drawOutlinedRect(ctx, cx - 4, baseY - 12, 8, 10, '#E3EBF2', '#262F42');
+    px(ctx, cx + 1, baseY - 11, 2, 8, '#B8C7D9');
+    px(ctx, cx - 5, baseY - 13, 10, 2, '#262F42');
+    px(ctx, cx - 4, baseY - 13, 8, 1, '#F7FAFC');
+    // Cobalt-blue classical scroll pattern
+    px(ctx, cx - 3, baseY - 10, 2, 1, '#3B66A8');
+    px(ctx, cx + 0, baseY - 10, 2, 1, '#3B66A8');
+    px(ctx, cx - 2, baseY - 8, 3, 1, '#4D7DC2');
+    px(ctx, cx - 3, baseY - 6, 5, 1, '#3B66A8');
+    // Soil surface
+    px(ctx, cx - 3, baseY - 12, 6, 1, '#3D2618');
+
+    // Three slender jade bamboo culms with pale node rings
+    // Left culm
+    px(ctx, cx - 2, baseY - 26, 1, 14, '#366933');
+    px(ctx, cx - 2, baseY - 22, 1, 1, '#A6D97C');
+    px(ctx, cx - 2, baseY - 17, 1, 1, '#A6D97C');
+    // Center tall culm
+    px(ctx, cx, baseY - 31, 2, 19, '#2B4D2B');
+    px(ctx, cx, baseY - 31, 1, 19, '#55964B');
+    px(ctx, cx, baseY - 27, 2, 1, '#B4E687');
+    px(ctx, cx, baseY - 21, 2, 1, '#B4E687');
+    px(ctx, cx, baseY - 16, 2, 1, '#A6D97C');
+    // Right culm
+    px(ctx, cx + 2, baseY - 24, 1, 12, '#437A3D');
+    px(ctx, cx + 2, baseY - 20, 1, 1, '#A6D97C');
+    px(ctx, cx + 2, baseY - 15, 1, 1, '#A6D97C');
+
+    // Delicate tiered bamboo leaf clusters
+    // Upper crown spray
+    px(ctx, cx - 3 + sway, baseY - 33, 3, 1, '#4D8C46');
+    px(ctx, cx + 1 + sway, baseY - 33, 3, 1, '#71B55B');
+    px(ctx, cx - 2 + sway, baseY - 32, 5, 1, '#63A350');
+    px(ctx, cx - 5 + sway, baseY - 29, 3, 1, '#3C7338');
+    px(ctx, cx - 4 + sway, baseY - 28, 3, 1, '#79BD62');
+    px(ctx, cx + 2 + sway, baseY - 29, 3, 1, '#4B8744');
+    px(ctx, cx + 3 + sway, baseY - 28, 2, 1, '#84C96B');
+    // Mid-level side leaves
+    px(ctx, cx - 5 + sway, baseY - 24, 3, 1, '#326330');
+    px(ctx, cx - 4 + sway, baseY - 23, 2, 1, '#58994E');
+    px(ctx, cx + 3 + sway, baseY - 23, 3, 1, '#458040');
+    px(ctx, cx + 4 + sway, baseY - 22, 2, 1, '#74B85E');
+    px(ctx, cx - 4, baseY - 19, 2, 1, '#458040');
+    px(ctx, cx + 3, baseY - 18, 2, 1, '#3A6E36');
+
+    if (nearPlant) {
+      drawPromptBubble(ctx, cx - 2, baseY - 39, timeSec);
+    }
+  } else if (id === 'camellia') {
+    // Soft floor contact shadow
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.30)';
+    ctx.fillRect(cx - 6, baseY - 2, 12, 3);
+
+    // Yixing purple-clay hexagonal pot (紫砂六方盆)
+    px(ctx, cx - 4, baseY - 1, 2, 1, '#4A1F17');
+    px(ctx, cx + 2, baseY - 1, 2, 1, '#4A1F17');
+    drawOutlinedRect(ctx, cx - 5, baseY - 7, 10, 6, '#8E4433', '#2D1610');
+    px(ctx, cx - 4, baseY - 6, 3, 4, '#B55D45');
+    px(ctx, cx + 2, baseY - 6, 2, 4, '#682D21');
+    // Flared pot lip
+    px(ctx, cx - 6, baseY - 8, 12, 2, '#2D1610');
+    px(ctx, cx - 5, baseY - 8, 10, 1, '#CA7458');
+    // Dark soil
+    px(ctx, cx - 4, baseY - 8, 8, 1, '#361D12');
+
+    // Woody bonsai trunk
+    px(ctx, cx - 1, baseY - 12, 2, 4, '#5E3420');
+    px(ctx, cx, baseY - 12, 1, 3, '#824C30');
+
+    // Lush glossy evergreen camellia foliage dome
+    px(ctx, cx - 6, baseY - 17, 12, 7, '#193D22');
+    px(ctx, cx - 5, baseY - 20, 10, 9, '#193D22');
+    px(ctx, cx - 3, baseY - 21, 6, 2, '#193D22');
+
+    px(ctx, cx - 5, baseY - 17, 10, 6, '#2A5E32');
+    px(ctx, cx - 4, baseY - 19, 8, 7, '#2E6637');
+    px(ctx, cx - 2, baseY - 20, 5, 2, '#438544');
+    // Sunlit leaf highlights
+    px(ctx, cx - 5, baseY - 16, 3, 2, '#4B8F48');
+    px(ctx, cx - 3, baseY - 19, 3, 2, '#5CA355');
+    px(ctx, cx + 2, baseY - 17, 3, 2, '#438544');
+    px(ctx, cx - 1, baseY - 14, 3, 2, '#4B8F48');
+
+    // Three double-petaled crimson camellia blossoms
+    const drawCamelliaBloom = (bx: number, by: number) => {
+      px(ctx, bx - 1, by - 1, 3, 3, '#A62432');
+      px(ctx, bx - 1, by, 3, 2, '#D93D4C');
+      px(ctx, bx, by - 1, 2, 1, '#F78891');
+      px(ctx, bx, by, 1, 1, '#F5CE56');
+    };
+    drawCamelliaBloom(cx - 4 + sway, baseY - 15);
+    drawCamelliaBloom(cx + sway, baseY - 19);
+    drawCamelliaBloom(cx + 3 + sway, baseY - 14);
+
+    if (nearPlant) {
+      drawPromptBubble(ctx, cx, baseY - 27, timeSec);
+    }
+  } else {
+    // Low matte celadon-stoneware shallow basin (素烧浅盆 · 素心春兰)
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.28)';
+    ctx.fillRect(cx - 7, baseY - 2, 14, 3);
+
+    drawOutlinedRect(ctx, cx - 6, baseY - 5, 12, 5, '#7F8578', '#282A24');
+    px(ctx, cx - 5, baseY - 4, 4, 3, '#9BA294');
+    px(ctx, cx + 2, baseY - 4, 3, 3, '#5B6155');
+    // Shallow basin rim & mossy soil mound
+    px(ctx, cx - 7, baseY - 6, 14, 2, '#282A24');
+    px(ctx, cx - 6, baseY - 6, 12, 1, '#B3BAA9');
+    px(ctx, cx - 4, baseY - 6, 8, 1, '#425C36');
+    px(ctx, cx - 2, baseY - 7, 4, 1, '#587846');
+
+    // Graceful arching ribbon orchid blades
+    // Left sweeping leaves
+    px(ctx, cx - 2, baseY - 12, 2, 5, '#265432');
+    px(ctx, cx - 4, baseY - 14, 2, 3, '#3D7A47');
+    px(ctx, cx - 6, baseY - 13, 2, 2, '#5DA35B');
+    px(ctx, cx - 7, baseY - 11, 2, 1, '#79BF70');
+    px(ctx, cx - 5, baseY - 9, 3, 2, '#356E3F');
+    // Right sweeping leaves
+    px(ctx, cx + 1, baseY - 13, 2, 6, '#265432');
+    px(ctx, cx + 3, baseY - 14, 2, 3, '#3D7A47');
+    px(ctx, cx + 5, baseY - 12, 2, 2, '#5DA35B');
+    px(ctx, cx + 6, baseY - 10, 1, 1, '#79BF70');
+    px(ctx, cx + 3, baseY - 9, 3, 2, '#356E3F');
+    // Center upright leaf
+    px(ctx, cx - 1, baseY - 15, 2, 8, '#357342');
+    px(ctx, cx - 1, baseY - 15, 1, 6, '#5DA35B');
+
+    // Slender orchid flower spike & pale cream-jade blooms
+    px(ctx, cx + 1 + sway, baseY - 18, 1, 11, '#5D914E');
+    // Lower orchid blossom
+    px(ctx, cx + 1 + sway, baseY - 15, 3, 2, '#E8ECD5');
+    px(ctx, cx + 2 + sway, baseY - 15, 1, 1, '#C9687B');
+    // Upper orchid blossom
+    px(ctx, cx + sway, baseY - 19, 3, 2, '#FFFDF5');
+    px(ctx, cx + 1 + sway, baseY - 18, 1, 1, '#C9687B');
+    px(ctx, cx + 1 + sway, baseY - 20, 1, 1, '#F2F5E1');
+
+    if (nearPlant) {
+      drawPromptBubble(ctx, cx, baseY - 26, timeSec);
+    }
   }
 }
 
@@ -2518,7 +2985,9 @@ export function renderTeaCabinScene(
   nearFireplace = false,
   nearScreen = false,
   nearTeaTable = false,
-  nearMasterChair = false
+  nearMasterChair = false,
+  nearPlantId: TeaCabinPlantId | null = null,
+  nearShelf = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -2534,6 +3003,10 @@ export function renderTeaCabinScene(
     {
       y: 2.69,
       draw: () => drawStardewCornerClock(ctx, cabin, timeSec, nearClock, clockChimeTimer),
+    },
+    {
+      y: TEA_CABIN_SHELF.sortY,
+      draw: () => drawStardewMoonDisplayShelf(ctx, timeSec, nearShelf),
     },
     {
       y: 2.81,
@@ -2583,6 +3056,10 @@ export function renderTeaCabinScene(
           'left'
         ),
     },
+    ...TEA_CABIN_PLANTS.map((plant) => ({
+      y: plant.sortY,
+      draw: () => drawStardewTeaPlant(ctx, plant, cabin, timeSec, nearPlantId === plant.id),
+    })),
     {
       y: player.y,
       draw: () => drawPlayer(ctx, player, timeSec, 0),
@@ -2598,13 +3075,1061 @@ export function renderTeaCabinScene(
   drawCabinAmbientLight(ctx, cabin);
 }
 
+function drawStardewReadingNookMat(ctx: CanvasRenderingContext2D) {
+  const mx = TEA_CABIN_2F_READING_NOOK.matX; // 188
+  const my = TEA_CABIN_2F_READING_NOOK.matY; // 48
+  const mw = TEA_CABIN_2F_READING_NOOK.matW; // 48
+  const mh = TEA_CABIN_2F_READING_NOOK.matH; // 28
+
+  // Soft woven floor mat shadow & linen base
+  px(ctx, mx - 1, my + 1, mw + 2, mh + 1, 'rgba(54, 24, 10, 0.18)');
+  drawOutlinedRect(ctx, mx, my, mw, mh, '#E6D2AE', '#6B3D1D');
+  px(ctx, mx + 2, my + 2, mw - 4, mh - 4, '#EFE0C2');
+
+  // Woven inner border stripes (warm muted sage & amber tea-house palette)
+  px(ctx, mx + 3, my + 3, mw - 6, 2, '#6A835C');
+  px(ctx, mx + 3, my + mh - 5, mw - 6, 2, '#6A835C');
+  px(ctx, mx + 3, my + 3, 2, mh - 6, '#B86A3B');
+  px(ctx, mx + mw - 5, my + 3, 2, mh - 6, '#B86A3B');
+
+  // Subtle woven diamond flecks across the mat
+  for (let row = my + 7; row <= my + mh - 8; row += 5) {
+    for (let col = mx + 8; col <= mx + mw - 10; col += 8) {
+      px(ctx, col, row, 2, 1, '#D6BA8E');
+      px(ctx, col + 4, row + 2, 2, 1, '#D6BA8E');
+    }
+  }
+
+  // Left & right braided linen fringes
+  for (let fy = my + 2; fy < my + mh - 2; fy += 3) {
+    px(ctx, mx - 2, fy, 2, 1, '#DFC89E');
+    px(ctx, mx + mw, fy, 2, 1, '#DFC89E');
+  }
+
+  // Cozy plump tufted floor cushion (坐垫/软垫) resting on the right half of the mat
+  const cushX = mx + 21;
+  const cushY = my + 7;
+  px(ctx, cushX + 1, cushY + 13, 18, 3, 'rgba(48, 20, 8, 0.24)');
+  px(ctx, cushX + 2, cushY, 16, 14, '#3B190C');
+  px(ctx, cushX, cushY + 2, 20, 10, '#3B190C');
+  px(ctx, cushX + 1, cushY + 2, 18, 10, '#9E3D2E');
+  px(ctx, cushX + 3, cushY + 1, 14, 12, '#B64937');
+  px(ctx, cushX + 4, cushY + 2, 12, 4, '#D36A53'); // warm top plump highlight
+  // Cushion piping & central button tuft dimple
+  px(ctx, cushX + 3, cushY + 11, 14, 1, '#75291D');
+  px(ctx, cushX + 9, cushY + 6, 3, 2, '#6A2319');
+  px(ctx, cushX + 10, cushY + 5, 1, 1, '#E6B86C');
+
+  // Small neat stack of ancient thread-bound books beside the cushion
+  const bx = mx + 7;
+  const by = my + 10;
+  px(ctx, bx - 1, by + 8, 12, 2, 'rgba(48, 20, 8, 0.24)');
+  // Bottom indigo ancient tome
+  drawOutlinedRect(ctx, bx, by + 4, 10, 5, '#3E5775', '#2A140B');
+  px(ctx, bx + 1, by + 5, 8, 1, '#5F80A8');
+  px(ctx, bx + 2, by + 6, 1, 2, '#E9DFC4'); // thread-stitch binding
+  // Top slanted ochre/cream ancient book
+  drawOutlinedRect(ctx, bx + 1, by, 9, 5, '#C49A56', '#2A140B');
+  px(ctx, bx + 2, by + 1, 7, 1, '#E8C988');
+  px(ctx, bx + 3, by + 2, 4, 2, '#F4E8C8');
+}
+
+function drawStardewReadingBookshelf(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  nearReadingNook: boolean
+) {
+  const cx = TEA_CABIN_2F_READING_NOOK.cx; // 220
+  const baseY = TEA_CABIN_2F_READING_NOOK.baseY; // 45
+  const left = cx - 16; // 204
+  const top = baseY - 32; // 13
+
+  // Wall & floor contact shadow
+  px(ctx, left - 1, baseY - 1, 34, 3, 'rgba(48, 20, 8, 0.28)');
+  px(ctx, left + 32, top + 2, 2, 30, 'rgba(42, 18, 8, 0.18)');
+
+  // Simple warm oak bookcase frame
+  drawOutlinedRect(ctx, left, top, 32, 31, '#7D421F', '#3A190A');
+  px(ctx, left + 1, top + 1, 30, 2, '#C78046'); // top sunlit plank
+  px(ctx, left + 1, top + 28, 30, 2, '#5E2E14'); // lower plinth trim
+  px(ctx, left + 2, baseY - 2, 4, 2, '#3A190A');
+  px(ctx, left + 26, baseY - 2, 4, 2, '#3A190A');
+
+  // Dark recessed interior shelves (3 tidy rows)
+  const shelfYs = [top + 4, top + 12, top + 20];
+  for (const sy of shelfYs) {
+    px(ctx, left + 2, sy, 28, 6, '#33160A');
+    px(ctx, left + 2, sy + 6, 28, 2, '#4A2110');
+    px(ctx, left + 2, sy + 6, 28, 1, '#AE6838');
+  }
+
+  // Row 1 books (ancient scrolls & tall volumes)
+  px(ctx, left + 4, top + 5, 3, 5, '#3D5978');
+  px(ctx, left + 7, top + 6, 2, 4, '#8F382F');
+  px(ctx, left + 9, top + 5, 3, 5, '#C49547');
+  px(ctx, left + 12, top + 6, 2, 4, '#4F774B');
+  // Horizontal ancient scroll & stacked books on right side of row 1
+  px(ctx, left + 18, top + 8, 10, 2, '#DFC896');
+  px(ctx, left + 19, top + 6, 8, 2, '#6A4C38');
+
+  // Row 2 books
+  px(ctx, left + 3, top + 13, 3, 5, '#7A352D');
+  px(ctx, left + 6, top + 14, 3, 4, '#D2B47C');
+  px(ctx, left + 10, top + 13, 2, 5, '#415E7D');
+  px(ctx, left + 12, top + 13, 3, 5, '#597D4F');
+  px(ctx, left + 16, top + 14, 2, 4, '#9B6532');
+  px(ctx, left + 22, top + 13, 3, 5, '#3A516B');
+  px(ctx, left + 25, top + 14, 3, 4, '#A44637');
+
+  // Row 3 books (chunkier ancient folios)
+  px(ctx, left + 4, top + 21, 4, 5, '#5C3C2A');
+  px(ctx, left + 8, top + 22, 3, 4, '#C89E54');
+  px(ctx, left + 11, top + 21, 3, 5, '#4A6E4E');
+  px(ctx, left + 17, top + 23, 9, 3, '#3D5675');
+  px(ctx, left + 18, top + 21, 7, 2, '#DFD2B0');
+
+  // Small stack of ancient books & warm brass reading candle on top of the bookcase
+  drawOutlinedRect(ctx, left + 4, top - 3, 9, 4, '#5A7654', '#2A140B');
+  px(ctx, left + 5, top - 2, 7, 1, '#84A47A');
+  px(ctx, left + 23, top - 3, 3, 3, '#FFF0CA');
+  px(ctx, left + 22, top - 1, 5, 2, '#B67B35');
+  const flicker = Math.sin(timeSec * 8) > 0 ? 1 : 0;
+  px(ctx, left + 24, top - 5 - flicker, 1, 2, '#FFE885');
+
+  if (nearReadingNook) {
+    drawPromptBubble(ctx, cx, top - 10, timeSec);
+  }
+}
+
+function drawStardewDressingRug(ctx: CanvasRenderingContext2D) {
+  const { x, y, w, h } = TEA_CABIN_2F_DRESSING_RUG; // 148, 112, 90, 60
+
+  // Soft floor contact shadow & warm woven cream border
+  px(ctx, x - 1, y + 1, w + 2, h + 1, 'rgba(48, 20, 8, 0.16)');
+  drawOutlinedRect(ctx, x, y, w, h, '#E9D7B6', '#5E3219');
+  px(ctx, x + 2, y + 2, w - 4, h - 4, '#F1E4C8');
+
+  // Deep plum-burgundy woven inner field with golden-ochre piping
+  px(ctx, x + 4, y + 4, w - 8, h - 8, '#D29B44');
+  px(ctx, x + 5, y + 5, w - 10, h - 10, '#8A3835');
+  px(ctx, x + 6, y + 6, w - 12, h - 12, '#99433E');
+
+  // Subtle woven diamond trellis texture across rug body
+  for (let ry = y + 9; ry <= y + h - 10; ry += 6) {
+    for (let rx = x + 9; rx <= x + w - 12; rx += 10) {
+      px(ctx, rx, ry, 2, 1, '#7D2E2C');
+      px(ctx, rx + 5, ry + 3, 2, 1, '#B35B4D');
+    }
+  }
+
+  // Four corner golden-sage floral medallions
+  for (const [mx, my] of [
+    [x + 8, y + 8],
+    [x + w - 12, y + 8],
+    [x + 8, y + h - 12],
+    [x + w - 12, y + h - 12],
+  ]) {
+    px(ctx, mx, my + 1, 4, 2, '#E5B756');
+    px(ctx, mx + 1, my, 2, 4, '#E5B756');
+    px(ctx, mx + 1, my + 1, 2, 2, '#6A8759');
+  }
+
+  // Braided cream side fringes along left & right edges
+  for (let fy = y + 3; fy < y + h - 3; fy += 3) {
+    px(ctx, x - 2, fy, 2, 1, '#DFC89E');
+    px(ctx, x + w, fy, 2, 1, '#DFC89E');
+  }
+
+  // Cozy embroidered indoor slippers resting neatly near bottom-center of rug
+  const sx = x + 28;
+  const sy = y + h - 9;
+  px(ctx, sx, sy, 3, 4, '#3B190C');
+  px(ctx, sx + 1, sy, 2, 3, '#D8A24A');
+  px(ctx, sx + 1, sy + 1, 1, 1, '#FFF3D4');
+  px(ctx, sx + 5, sy, 3, 4, '#3B190C');
+  px(ctx, sx + 5, sy, 2, 3, '#D8A24A');
+  px(ctx, sx + 6, sy + 1, 1, 1, '#FFF3D4');
+}
+
+function drawStardewClothesRack(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  fanHanging: boolean,
+  nearRack: boolean
+) {
+  const cx = TEA_CABIN_2F_CLOTHES_RACK.cx; // 158
+  const baseY = TEA_CABIN_2F_CLOTHES_RACK.baseY; // 118
+  const topY = baseY - 33; // 85
+
+  // Floor contact shadow
+  px(ctx, cx - 10, baseY - 2, 20, 4, 'rgba(46, 18, 8, 0.28)');
+
+  // Splayed carved walnut legs & lower shoe rack shelf
+  px(ctx, cx - 9, baseY - 4, 3, 4, '#3B190C');
+  px(ctx, cx + 6, baseY - 4, 3, 4, '#3B190C');
+  px(ctx, cx - 8, baseY - 4, 2, 3, '#7C4221');
+  px(ctx, cx + 6, baseY - 4, 2, 3, '#7C4221');
+
+  // Vertical side uprights
+  px(ctx, cx - 8, topY + 2, 2, 28, '#3B190C');
+  px(ctx, cx + 6, topY + 2, 2, 28, '#3B190C');
+  px(ctx, cx - 7, topY + 2, 1, 27, '#9C572E');
+  px(ctx, cx + 6, topY + 2, 1, 27, '#7D421F');
+
+  // Lower slatted shoe shelf & two neat pairs of shoes
+  drawOutlinedRect(ctx, cx - 8, baseY - 7, 16, 3, '#8B4921', '#3B190C');
+  px(ctx, cx - 7, baseY - 7, 14, 1, '#C47E44');
+  // Pair 1 (brown leather ankle boots)
+  px(ctx, cx - 6, baseY - 9, 2, 2, '#4A2512');
+  px(ctx, cx - 3, baseY - 9, 2, 2, '#4A2512');
+  // Pair 2 (cream-teal cloth shoes)
+  px(ctx, cx + 1, baseY - 9, 2, 2, '#1E6F78');
+  px(ctx, cx + 4, baseY - 9, 2, 2, '#1E6F78');
+
+  // Top hanging rail & turned brass end finials
+  px(ctx, cx - 10, topY + 2, 20, 2, '#3B190C');
+  px(ctx, cx - 9, topY + 2, 18, 1, '#D29A45');
+  px(ctx, cx - 10, topY + 1, 2, 2, '#E5B952');
+  px(ctx, cx + 8, topY + 1, 2, 2, '#E5B952');
+
+  // Three wooden hangers & hanging garments
+  // 1) Cream linen cape/cloak on left
+  px(ctx, cx - 6, topY + 4, 3, 1, '#B3733E'); // hanger
+  drawOutlinedRect(ctx, cx - 7, topY + 5, 5, 16, '#E8DEC3', '#422618');
+  px(ctx, cx - 6, topY + 6, 2, 13, '#F6EFE0');
+  px(ctx, cx - 5, topY + 6, 1, 5, '#CBB896');
+
+  // 2) Warm crimson embroidered short tunic in center
+  px(ctx, cx - 1, topY + 4, 3, 1, '#B3733E');
+  drawOutlinedRect(ctx, cx - 2, topY + 5, 5, 13, '#9E3134', '#3D1517');
+  px(ctx, cx - 1, topY + 6, 2, 10, '#C7494B');
+  px(ctx, cx - 1, topY + 11, 3, 1, '#E6B756'); // golden sash
+
+  // 3) Pale sage-jade flowing silk shawl on right
+  px(ctx, cx + 3, topY + 4, 3, 1, '#B3733E');
+  drawOutlinedRect(ctx, cx + 3, topY + 5, 4, 15, '#5E8A6E', '#253D2D');
+  px(ctx, cx + 4, topY + 6, 1, 12, '#85B595');
+
+  // Side peg woven bamboo hat / linen satchel on right post
+  px(ctx, cx + 8, topY + 6, 3, 4, '#C9984C');
+  px(ctx, cx + 9, topY + 7, 2, 2, '#E8C57B');
+
+  // When protagonist hung up her silk fan, show it suspended neatly on left peg!
+  if (fanHanging) {
+    px(ctx, cx - 10, topY + 5, 1, 2, '#E5B952');
+    drawSilkFan(ctx, cx - 11, topY + 7);
+  }
+
+  if (nearRack) {
+    drawPromptBubble(ctx, cx, topY - 7, timeSec);
+  }
+}
+
+function drawStardewWardrobe(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  outfitId: OutfitId,
+  nearWardrobe: boolean
+) {
+  const cx = TEA_CABIN_2F_WARDROBE.cx; // 187
+  const baseY = TEA_CABIN_2F_WARDROBE.baseY; // 116
+  const left = cx - 14; // 173
+  const top = baseY - 37; // 79
+
+  // Floor & right-side contact shadows
+  px(ctx, left - 1, baseY - 2, 30, 4, 'rgba(46, 18, 8, 0.30)');
+  px(ctx, left + 28, top + 3, 2, 34, 'rgba(38, 16, 8, 0.22)');
+
+  // Carved walnut feet
+  px(ctx, left + 1, baseY - 2, 4, 2, '#2D140A');
+  px(ctx, left + 23, baseY - 2, 4, 2, '#2D140A');
+
+  // Main rosewood cabinet frame
+  drawOutlinedRect(ctx, left, top + 2, 28, 34, '#6E341D', '#2D140A');
+  // Stepped top crown cornice
+  drawOutlinedRect(ctx, left - 1, top, 30, 4, '#8A4726', '#2D140A');
+  px(ctx, left, top + 1, 28, 1, '#CA824A');
+
+  // Twin recessed carved cabinet doors (y: top+5 .. top+25)
+  drawOutlinedRect(ctx, left + 2, top + 5, 11, 21, '#552513', '#2D140A');
+  drawOutlinedRect(ctx, left + 15, top + 5, 11, 21, '#552513', '#2D140A');
+  px(ctx, left + 3, top + 6, 9, 19, '#7D3E23');
+  px(ctx, left + 16, top + 6, 9, 19, '#7D3E23');
+  // Subtle wood highlight bevels on doors
+  px(ctx, left + 3, top + 6, 1, 18, '#A55B37');
+  px(ctx, left + 16, top + 6, 1, 18, '#A55B37');
+  // Inner recessed panel borders
+  px(ctx, left + 5, top + 8, 5, 15, '#662F18');
+  px(ctx, left + 18, top + 8, 5, 15, '#662F18');
+
+  // Center circular brass Chinese lock escutcheon & twin ring pulls
+  px(ctx, cx - 2, top + 14, 4, 4, '#D6A13C');
+  px(ctx, cx - 1, top + 15, 2, 2, '#FFE88A');
+  px(ctx, cx - 3, top + 15, 1, 2, '#8F631B');
+  px(ctx, cx + 2, top + 15, 1, 2, '#8F631B');
+
+  // Bottom storage drawer with twin brass bail pulls
+  drawOutlinedRect(ctx, left + 2, top + 27, 24, 6, '#5A2815', '#2D140A');
+  px(ctx, left + 3, top + 28, 22, 4, '#854326');
+  px(ctx, left + 3, top + 28, 22, 1, '#AC5F3B');
+  px(ctx, left + 7, top + 30, 3, 1, '#E5B94C');
+  px(ctx, left + 18, top + 30, 3, 1, '#E5B94C');
+
+  // Ornaments atop wardrobe: celadon incense jar + folded silk bundle reflecting current outfit
+  const clothAccent =
+    outfitId === 'crimson'
+      ? '#C7494B'
+      : outfitId === 'ivory'
+      ? '#EFE6D2'
+      : outfitId === 'indigo'
+      ? '#4B6B9E'
+      : '#1D7C87';
+  drawOutlinedRect(ctx, left + 3, top - 3, 9, 4, clothAccent, '#2D140A');
+  px(ctx, left + 4, top - 2, 7, 1, '#FFF6E0');
+  // Tiny blue-and-white porcelain vase on top right
+  drawOutlinedRect(ctx, left + 20, top - 4, 4, 5, '#E8EFF4', '#283347');
+  px(ctx, left + 21, top - 2, 2, 1, '#3D6BB0');
+
+  if (nearWardrobe) {
+    drawPromptBubble(ctx, cx, top - 10, timeSec);
+  }
+}
+
+function drawStardewChevalMirror(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  player: PlayerState,
+  nearMirror: boolean,
+  mirrorGlintTimer: number
+) {
+  const cx = TEA_CABIN_2F_MIRROR.cx; // 160
+  const baseY = TEA_CABIN_2F_MIRROR.baseY; // 156
+  const topY = baseY - 32; // 124
+
+  // Floor contact shadow
+  px(ctx, cx - 7, baseY - 2, 14, 3, 'rgba(46, 18, 8, 0.28)');
+
+  // Walnut trestle stand feet & side posts
+  px(ctx, cx - 6, baseY - 3, 3, 3, '#3B190C');
+  px(ctx, cx + 3, baseY - 3, 3, 3, '#3B190C');
+  px(ctx, cx - 6, baseY - 17, 2, 15, '#3B190C');
+  px(ctx, cx + 4, baseY - 17, 2, 15, '#3B190C');
+  px(ctx, cx - 5, baseY - 16, 1, 14, '#8A4826');
+  px(ctx, cx + 4, baseY - 16, 1, 14, '#6A3319');
+  // Brass swivel pins
+  px(ctx, cx - 6, baseY - 16, 1, 2, '#E5B94C');
+  px(ctx, cx + 5, baseY - 16, 1, 2, '#E5B94C');
+
+  // Arched carved walnut mirror frame
+  px(ctx, cx - 4, topY, 8, 1, '#3B190C');
+  drawOutlinedRect(ctx, cx - 5, topY + 1, 10, 26, '#7C3E20', '#3B190C');
+  px(ctx, cx - 4, topY + 2, 8, 1, '#C47D44');
+
+  // Silvered glass surface
+  px(ctx, cx - 3, topY + 3, 6, 22, '#B6CFD9');
+  px(ctx, cx - 3, topY + 3, 5, 18, '#CDE2EB');
+  // Diagonal specular mirror reflection sheen
+  px(ctx, cx - 2, topY + 5, 2, 1, '#F5FCFF');
+  px(ctx, cx - 1, topY + 6, 2, 2, '#F5FCFF');
+  px(ctx, cx, topY + 8, 2, 1, '#F5FCFF');
+  px(ctx, cx - 2, topY + 15, 2, 1, '#E6F5FA');
+  px(ctx, cx - 1, topY + 16, 2, 1, '#E6F5FA');
+
+  // Subtle silhouette tint reflected in mirror when player stands nearby
+  if (nearMirror) {
+    const reflectColor =
+      player.outfitId === 'crimson'
+        ? '#B83A3E'
+        : player.outfitId === 'ivory'
+        ? '#F2EBDC'
+        : player.outfitId === 'indigo'
+        ? '#39527D'
+        : '#187580';
+    px(ctx, cx - 1, topY + 10, 2, 3, '#2F1D21'); // hair reflection
+    px(ctx, cx - 1, topY + 13, 2, 2, '#FFD2A6'); // face reflection
+    px(ctx, cx - 2, topY + 15, 4, 6, reflectColor); // dress reflection
+  }
+
+  // Sparkle glint animation when admiring reflection
+  if (mirrorGlintTimer > 0) {
+    const phase = Math.floor(timeSec * 12) % 2;
+    px(ctx, cx + 1 - phase * 2, topY + 5 + phase * 3, 2, 1, '#FFFFFF');
+    px(ctx, cx + 1 - phase * 2, topY + 4 + phase * 3, 1, 3, '#FFF6B8');
+  }
+
+  if (nearMirror) {
+    drawPromptBubble(ctx, cx + 2, topY - 6, timeSec);
+  }
+}
+
+function drawStardewCurtainBoothInterior(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number
+) {
+  const { x, topY, baseY, w } = TEA_CABIN_2F_CURTAIN; // 205, 118, 156, 33
+
+  // Warm interior floor rug/mat inside changing alcove (x: 209..235, y: 137..155)
+  px(ctx, x + 4, topY + 19, w - 7, baseY - (topY + 19), '#6B341E');
+  px(ctx, x + 5, topY + 20, w - 9, baseY - (topY + 21), '#DFCCA8');
+  px(ctx, x + 7, topY + 22, w - 13, baseY - (topY + 25), '#9E4641');
+  px(ctx, x + 8, topY + 23, w - 15, baseY - (topY + 27), '#B35750');
+
+  // Back timber partition wall behind changing booth (y: 122..137)
+  drawOutlinedRect(ctx, x + 2, topY + 4, w - 3, 14, '#7A3E20', '#3B190C');
+  px(ctx, x + 3, topY + 5, w - 5, 2, '#B66F3E');
+  px(ctx, x + 3, topY + 14, w - 5, 3, '#5C2C15');
+
+  // Wooden garment pegs on back wall with hanging cream towel & soft sash
+  px(ctx, x + 7, topY + 8, 2, 1, '#E5B94C');
+  drawOutlinedRect(ctx, x + 6, topY + 9, 5, 6, '#F2E7CF', '#4A2B18');
+  px(ctx, x + 7, topY + 12, 3, 1, '#D8A24A');
+
+  // Warm brass wall sconce inside right side of changing booth casting cozy glow
+  px(ctx, x + w - 9, topY + 7, 3, 4, '#5E3818');
+  px(ctx, x + w - 8, topY + 7, 2, 3, '#FFE084');
+  const flicker = 0.14 + Math.sin(timeSec * 4.5) * 0.025;
+  ctx.fillStyle = `rgba(255, 212, 130, ${flicker.toFixed(3)})`;
+  ctx.fillRect(x + 6, topY + 6, w - 10, 26);
+
+  // Dainty cloth slippers tucked neatly inside booth floor
+  px(ctx, x + w - 11, baseY - 7, 2, 3, '#3B190C');
+  px(ctx, x + w - 8, baseY - 7, 2, 3, '#3B190C');
+  px(ctx, x + w - 11, baseY - 7, 2, 2, '#E9D2A8');
+  px(ctx, x + w - 8, baseY - 7, 2, 2, '#E9D2A8');
+}
+
+function drawStardewCurtainBoothFront(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  curtainProgress: number, // 0 = fully open, 1 = fully closed
+  nearCurtain: boolean,
+  breezeActive: boolean
+) {
+  const { x, topY, baseY, w } = TEA_CABIN_2F_CURTAIN; // 205, 118, 156, 33
+  const frameH = baseY - topY; // 38
+  const innerLeft = x + 3; // 208
+  const innerRight = x + w - 3; // 235
+  const spanW = innerRight - innerLeft; // 27
+  const drapeTop = topY + 5; // 123
+  const drapeH = baseY - drapeTop - 1; // 32
+
+  // Left & right carved wooden frame posts
+  px(ctx, x, baseY - 2, 4, 3, 'rgba(46, 18, 8, 0.25)');
+  drawOutlinedRect(ctx, x, topY + 2, 3, frameH - 2, '#7D4020', '#3B190C');
+  px(ctx, x + 1, topY + 3, 1, frameH - 4, '#BA7240');
+
+  drawOutlinedRect(ctx, x + w - 3, topY + 2, 3, frameH - 2, '#7D4020', '#3B190C');
+  px(ctx, x + w - 2, topY + 3, 1, frameH - 4, '#BA7240');
+
+  // Subtle floor shadow under closed curtain hem
+  if (curtainProgress > 0.15) {
+    ctx.fillStyle = `rgba(46, 18, 8, ${(0.22 * curtainProgress).toFixed(2)})`;
+    ctx.fillRect(innerLeft, baseY - 2, spanW, 3);
+  }
+
+  // Animated left & right pleated curtains
+  const leftW = Math.round(5 + curtainProgress * 9); // 5px open -> 14px closed
+  const rightW = Math.round(5 + curtainProgress * 9); // 5px open -> 14px closed
+  const sway = breezeActive && curtainProgress > 0.25 ? Math.round(Math.sin(timeSec * 2.6) * 0.6) : 0;
+
+  const drawDrapePanel = (pxStart: number, pw: number, isLeft: boolean) => {
+    px(ctx, pxStart, drapeTop, pw, drapeH, '#3E1C16'); // crisp outline
+    if (pw <= 2) return;
+    px(ctx, pxStart + 1, drapeTop + 1, pw - 2, drapeH - 2, '#E9DAC0');
+
+    // Vertical fabric pleat folds
+    for (let ox = 2; ox < pw - 2; ox += 3) {
+      px(ctx, pxStart + ox, drapeTop + 1, 1, drapeH - 4, '#C6AE87');
+      if (ox + 1 < pw - 1) {
+        px(ctx, pxStart + ox + 1, drapeTop + 1, 1, drapeH - 4, '#F7EFE0');
+      }
+    }
+
+    // Inner vertical plum-burgundy brocade trim & gold piping
+    const innerTrimX = isLeft ? pxStart + pw - 2 : pxStart + 1;
+    px(ctx, innerTrimX, drapeTop + 1, 1, drapeH - 2, '#8F3234');
+    // Bottom decorative crimson & gold hem
+    px(ctx, pxStart + 1, drapeTop + drapeH - 4, pw - 2, 3, '#8F3234');
+    px(ctx, pxStart + 1, drapeTop + drapeH - 5, pw - 2, 1, '#DFB154');
+
+    // Golden tie-back cord accent when gathered open
+    if (curtainProgress < 0.65) {
+      const tieX = isLeft ? pxStart + 1 : pxStart + pw - 3;
+      px(ctx, tieX, drapeTop + Math.floor(drapeH * 0.56), 2, 2, '#E5B94C');
+    }
+  };
+
+  drawDrapePanel(innerLeft, leftW + (curtainProgress > 0.6 ? sway : 0), true);
+  drawDrapePanel(innerRight - rightW + (curtainProgress > 0.6 ? sway : 0), rightW, false);
+
+  // Brass rings along top rod above curtains
+  for (let rx = innerLeft + 1; rx <= innerLeft + leftW - 1; rx += 3) {
+    px(ctx, rx, topY + 4, 1, 2, '#F2C94C');
+  }
+  for (let rx = innerRight - rightW; rx <= innerRight - 2; rx += 3) {
+    px(ctx, rx, topY + 4, 1, 2, '#F2C94C');
+  }
+
+  // Carved wooden valance cornice & brass curtain rod spanning top
+  drawOutlinedRect(ctx, x - 1, topY, w + 2, 5, '#8A4726', '#3B190C');
+  px(ctx, x, topY + 1, w, 1, '#D38B50');
+  // Brass rod bar underneath cornice
+  px(ctx, x + 1, topY + 4, w - 2, 1, '#D8A23C');
+  px(ctx, x - 1, topY + 3, 2, 2, '#F2C94C');
+  px(ctx, x + w - 1, topY + 3, 2, 2, '#F2C94C');
+
+  if (nearCurtain) {
+    drawPromptBubble(ctx, Math.round(x + w / 2), topY - 7, timeSec);
+  }
+}
+
+function drawStardewBedRug(ctx: CanvasRenderingContext2D) {
+  const { x, y, w, h } = TEA_CABIN_2F_BED_RUG; // 161, 38, 76, 37
+
+  // Soft floor contact shadow & braided ivory outer frame
+  px(ctx, x - 1, y + 1, w + 2, h + 1, 'rgba(48, 20, 8, 0.16)');
+  drawOutlinedRect(ctx, x, y, w, h, '#EBD8B4', '#5A2F17');
+  px(ctx, x + 2, y + 2, w - 4, h - 4, '#F4E6C9');
+
+  // Warm terracotta border piping & sage-moss woven center field
+  px(ctx, x + 3, y + 3, w - 6, h - 6, '#B54B3C');
+  px(ctx, x + 5, y + 5, w - 10, h - 10, '#D6A246');
+  px(ctx, x + 6, y + 6, w - 12, h - 12, '#5F774B');
+  px(ctx, x + 7, y + 7, w - 14, h - 14, '#6C8755');
+
+  // Delicate Stardew cross-stitch diamonds across the sage center
+  for (let ry = y + 9; ry <= y + h - 10; ry += 5) {
+    for (let rx = x + 9; rx <= x + w - 12; rx += 8) {
+      px(ctx, rx, ry, 2, 1, '#E8D5A8');
+      px(ctx, rx + 4, ry + 2, 2, 1, '#50663E');
+    }
+  }
+
+  // Braided cream fringes along left & bottom edges
+  for (let fy = y + 2; fy < y + h - 2; fy += 3) {
+    px(ctx, x - 2, fy, 2, 1, '#E2CA9E');
+  }
+  for (let fx = x + 3; fx < x + w - 3; fx += 4) {
+    px(ctx, fx, y + h, 2, 1, '#E2CA9E');
+  }
+}
+
+function drawStardewBedLampGlow(
+  ctx: CanvasRenderingContext2D,
+  cabin: CabinState,
+  timeSec: number
+) {
+  if (!cabin.lampOn) return;
+  const cx = TEA_CABIN_2F_FLOOR_LAMP.cx;
+  const cy = 22;
+  const shimmer = 0.94 + Math.sin(timeSec * 3.4) * 0.04;
+  const timeMult =
+    cabin.timeOfDay === 'night' ? 1.45 : cabin.timeOfDay === 'sunset' ? 1.2 : 0.85;
+  const alpha = Math.min(0.42, 0.24 * shimmer * timeMult);
+
+  ctx.save();
+  const grad = ctx.createRadialGradient(cx, cy + 8, 4, cx + 10, cy + 24, 52);
+  grad.addColorStop(0, `rgba(255, 224, 138, ${alpha.toFixed(3)})`);
+  grad.addColorStop(0.5, `rgba(255, 184, 88, ${(alpha * 0.45).toFixed(3)})`);
+  grad.addColorStop(1, 'rgba(255, 150, 60, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(cx - 32, 6, 88, 74);
+  ctx.restore();
+}
+
+function drawStardewFloorLamp(
+  ctx: CanvasRenderingContext2D,
+  cabin: CabinState,
+  timeSec: number,
+  nearLamp: boolean
+) {
+  const cx = TEA_CABIN_2F_FLOOR_LAMP.cx; // 167
+  const baseY = TEA_CABIN_2F_FLOOR_LAMP.baseY; // 46
+  const lit = cabin.lampOn;
+
+  // Floor contact shadow & turned rosewood stepped base
+  px(ctx, cx - 5, baseY - 2, 10, 3, 'rgba(46, 18, 8, 0.28)');
+  px(ctx, cx - 5, baseY - 3, 10, 3, '#3B190C');
+  px(ctx, cx - 4, baseY - 3, 8, 2, '#7C3E20');
+  px(ctx, cx - 3, baseY - 4, 6, 2, '#B66F3E');
+  px(ctx, cx - 1, baseY - 5, 2, 2, '#D8A23C'); // brass collar at base
+
+  // Slender turned walnut upright stem (y: 22..41)
+  px(ctx, cx - 1, 22, 3, 20, '#3B190C');
+  px(ctx, cx, 22, 1, 19, '#9C572E');
+  // Mid-shaft decorative brass ring
+  px(ctx, cx - 1, 31, 3, 2, '#E5B94C');
+
+  // Brass spire finial above lampshade
+  px(ctx, cx, 10, 1, 2, '#FFE88A');
+  px(ctx, cx - 1, 11, 3, 1, '#D8A23C');
+
+  // Flared pleated fabric lampshade (y: 12..22)
+  const shadeOutline = lit ? '#6B3D1A' : '#3B190C';
+  const shadeBody = lit ? '#FFF1C4' : '#CFC0A3';
+  const shadeHi = lit ? '#FFFDF0' : '#E3D7BD';
+  const shadePleat = lit ? '#F2CE74' : '#AA997B';
+  const shadeRim = lit ? '#E8A83E' : '#8C7A5E';
+
+  px(ctx, cx - 4, 12, 9, 2, shadeOutline);
+  px(ctx, cx - 5, 14, 11, 4, shadeOutline);
+  px(ctx, cx - 6, 18, 13, 5, shadeOutline);
+
+  px(ctx, cx - 3, 13, 7, 2, shadeBody);
+  px(ctx, cx - 4, 15, 9, 3, shadeBody);
+  px(ctx, cx - 5, 18, 11, 4, shadeBody);
+
+  // Pleat shading & sunlit cream glow
+  px(ctx, cx - 3, 14, 2, 7, shadeHi);
+  px(ctx, cx - 1, 14, 1, 7, shadePleat);
+  px(ctx, cx + 2, 15, 1, 6, shadePleat);
+  px(ctx, cx - 5, 21, 11, 1, shadeRim);
+
+  // Scalloped golden fringe dots along bottom of lampshade
+  for (let fx = cx - 4; fx <= cx + 4; fx += 2) {
+    px(ctx, fx, 22, 1, 1, lit ? '#FFE88A' : '#B59B6A');
+  }
+
+  // Subtle warm bulb peek underneath when lit
+  if (lit) {
+    px(ctx, cx - 1, 22, 3, 1, '#FFF8D4');
+  }
+
+  if (nearLamp) {
+    drawPromptBubble(ctx, cx, 6, timeSec);
+  }
+}
+
+function drawStardewNightstand(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  nearNightstand: boolean
+) {
+  const cx = TEA_CABIN_2F_NIGHTSTAND.cx; // 182
+  const baseY = TEA_CABIN_2F_NIGHTSTAND.baseY; // 46
+  const left = cx - 7; // 175
+  const top = baseY - 18; // 28
+
+  // Floor contact shadow
+  px(ctx, left - 1, baseY - 2, 16, 3, 'rgba(46, 18, 8, 0.28)');
+
+  // Short walnut corner feet
+  px(ctx, left + 1, baseY - 2, 3, 2, '#3B190C');
+  px(ctx, left + 10, baseY - 2, 3, 2, '#3B190C');
+
+  // Nightstand cabinet body & beveled overhanging oak tabletop
+  drawOutlinedRect(ctx, left + 1, top + 2, 12, 15, '#783C1E', '#3B190C');
+  drawOutlinedRect(ctx, left, top, 14, 4, '#9B542C', '#3B190C');
+  px(ctx, left + 1, top + 1, 12, 1, '#DF9D5E');
+
+  // Upper pull-out drawer with round brass knob
+  drawOutlinedRect(ctx, left + 2, top + 4, 10, 5, '#8C4924', '#3B190C');
+  px(ctx, left + 3, top + 5, 8, 1, '#BA7240');
+  px(ctx, cx - 1, top + 6, 2, 1, '#F2C94C');
+
+  // Open lower bedside book cubby holding stacked bedtime books
+  px(ctx, left + 2, top + 10, 10, 5, '#33160A');
+  px(ctx, left + 3, top + 12, 7, 2, '#3E5B7D');
+  px(ctx, left + 4, top + 10, 6, 2, '#D1A762');
+
+  // Bedside ornaments atop nightstand:
+  // 1) Dainty celadon teacup & saucer (left)
+  px(ctx, left + 2, top - 1, 4, 1, '#84B5A7');
+  px(ctx, left + 3, top - 3, 3, 2, '#64998A');
+  px(ctx, left + 4, top - 3, 1, 1, '#DFF5ED');
+  // Subtle steam wisp
+  const wisp = Math.floor(timeSec * 2) % 2;
+  ctx.fillStyle = 'rgba(255, 250, 236, 0.52)';
+  ctx.fillRect(left + 4, top - 5 - wisp, 1, 1);
+
+  // 2) Small brass-framed bedside clock / trinket (right)
+  drawOutlinedRect(ctx, left + 8, top - 4, 4, 4, '#F5E7C4', '#5A3616');
+  px(ctx, left + 9, top - 3, 2, 2, '#FFF9E8');
+  px(ctx, left + 10, top - 3, 1, 1, '#6E361E');
+
+  if (nearNightstand) {
+    drawPromptBubble(ctx, cx, top - 10, timeSec);
+  }
+}
+
+function drawStardewBedroomBed(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  nearBed: boolean
+) {
+  const cx = TEA_CABIN_2F_BED.cx; // 214
+  const baseY = TEA_CABIN_2F_BED.baseY; // 65
+  const w = TEA_CABIN_2F_BED.w; // 44
+  const left = cx - Math.floor(w / 2); // 192
+  const topY = TEA_CABIN_2F_BED.topY; // 16
+
+  // Floor & side contact shadows
+  px(ctx, left - 2, topY + 6, 3, baseY - topY - 5, 'rgba(46, 18, 8, 0.18)');
+  px(ctx, left + 1, baseY - 2, w - 2, 4, 'rgba(46, 18, 8, 0.30)');
+
+  // --- 1. Carved Walnut Headboard & Corner Posts (y: 13..29) ---
+  // Left & right corner headboard posts + brass acorn finials
+  px(ctx, left + 1, topY - 3, 2, 3, '#E5B94C');
+  px(ctx, left + 1, topY - 3, 1, 1, '#FFF3B0');
+  px(ctx, left + w - 3, topY - 3, 2, 3, '#E5B94C');
+  px(ctx, left + w - 3, topY - 3, 1, 1, '#FFF3B0');
+
+  drawOutlinedRect(ctx, left, topY - 1, 5, 16, '#7C4020', '#38180A');
+  px(ctx, left + 1, topY, 2, 13, '#B56E3D');
+  drawOutlinedRect(ctx, left + w - 5, topY - 1, 5, 16, '#7C4020', '#38180A');
+  px(ctx, left + w - 4, topY, 2, 13, '#B56E3D');
+
+  // Arched paneled wooden headboard center
+  drawOutlinedRect(ctx, left + 4, topY + 1, w - 8, 13, '#6B3419', '#38180A');
+  px(ctx, left + 6, topY, w - 12, 2, '#96512B');
+  px(ctx, left + 7, topY + 1, w - 14, 1, '#D38B50');
+  // Recessed carved wood panels & center gold-leaf medallion
+  px(ctx, left + 7, topY + 4, 12, 7, '#542611');
+  px(ctx, left + 8, topY + 5, 10, 5, '#7D3E20');
+  px(ctx, left + w - 19, topY + 4, 12, 7, '#542611');
+  px(ctx, left + w - 18, topY + 5, 10, 5, '#7D3E20');
+  px(ctx, cx - 1, topY + 5, 2, 3, '#DFB154');
+
+  // --- 2. Outer Bed Frame Side Rails & Mattress Base ---
+  drawOutlinedRect(ctx, left + 1, topY + 11, w - 2, baseY - (topY + 11) - 4, '#5A2B14', '#38180A');
+  px(ctx, left + 2, topY + 12, 2, baseY - (topY + 12) - 6, '#96512B');
+  px(ctx, left + w - 4, topY + 12, 2, baseY - (topY + 12) - 6, '#7C4020');
+
+  // --- 3. Twin Plump Cream-Linen Pillows (y: 25..33) ---
+  const drawPillow = (pxPos: number, pw: number) => {
+    drawOutlinedRect(ctx, pxPos, topY + 9, pw, 8, '#EDE0C2', '#5A3A28');
+    px(ctx, pxPos + 1, topY + 10, pw - 2, 4, '#FFFDF5');
+    px(ctx, pxPos + 2, topY + 14, pw - 4, 2, '#D9C7A1');
+    // Center soft dimple & sage piped trim
+    px(ctx, pxPos + Math.floor(pw / 2) - 1, topY + 12, 2, 1, '#CEBA93');
+    px(ctx, pxPos + 1, topY + 10, 1, 6, '#7A9C74');
+  };
+  drawPillow(left + 5, 15);
+  drawPillow(left + 23, 15);
+
+  // --- 4. Crisp Turned-Down Ivory Top Sheet Cuff (y: 32..36) ---
+  px(ctx, left + 3, topY + 16, w - 6, 5, '#FFF8E8');
+  px(ctx, left + 3, topY + 16, w - 6, 1, '#E6D6B3');
+  px(ctx, left + 3, topY + 20, w - 6, 1, '#CBB890');
+  // Subtle embroidered sage leaf ticks on sheet cuff
+  for (let sx = left + 6; sx <= left + w - 8; sx += 5) {
+    px(ctx, sx, topY + 18, 2, 1, '#789E72');
+  }
+
+  // --- 5. Plush Sage-Celadon Quilted Comforter (y: 36..58) ---
+  const quiltTop = topY + 21; // 37
+  const quiltH = 22;
+  drawOutlinedRect(ctx, left + 2, quiltTop, w - 4, quiltH, '#517A5A', '#2B4230');
+  px(ctx, left + 3, quiltTop + 1, w - 6, quiltH - 4, '#628F6B');
+  // Puffy vertical & quilted top highlights
+  px(ctx, left + 5, quiltTop + 2, w - 10, 4, '#79A880');
+  px(ctx, left + 5, quiltTop + 8, w - 10, 3, '#6F9E77');
+  // Subtle diamond quilt stitch dots
+  for (let qy = quiltTop + 3; qy < quiltTop + quiltH - 8; qy += 4) {
+    for (let qx = left + 6; qx < left + w - 7; qx += 6) {
+      px(ctx, qx, qy, 1, 1, '#98C49B');
+      px(ctx, qx + 3, qy + 2, 1, 1, '#3E6146');
+    }
+  }
+  // Shaded blanket side tuck
+  px(ctx, left + 3, quiltTop + 1, 2, quiltH - 2, '#3C5E44');
+  px(ctx, left + w - 5, quiltTop + 1, 2, quiltH - 2, '#3C5E44');
+
+  // --- 6. Folded Terracotta-Crimson Throw Blanket Across Foot (y: 49..58) ---
+  const throwY = topY + 34; // 50
+  drawOutlinedRect(ctx, left + 2, throwY, w - 4, 9, '#A33B36', '#4A1816');
+  px(ctx, left + 3, throwY + 1, w - 6, 3, '#C7524A');
+  px(ctx, left + 3, throwY + 2, w - 6, 1, '#DE7166');
+  // Woven golden border stripe along throw blanket
+  px(ctx, left + 3, throwY + 6, w - 6, 1, '#E5B756');
+  // Delicate cream fringe along bottom edge of throw
+  for (let tx = left + 4; tx <= left + w - 6; tx += 3) {
+    px(ctx, tx, throwY + 8, 1, 1, '#F2E4C2');
+  }
+
+  // --- 7. Carved Walnut Footboard & Turned Bed Legs (y: 57..65) ---
+  drawOutlinedRect(ctx, left, baseY - 8, w, 6, '#7C4020', '#38180A');
+  px(ctx, left + 1, baseY - 7, w - 2, 1, '#C98249');
+  px(ctx, left + 5, baseY - 5, w - 10, 2, '#592913');
+  // Footboard corner posts + brass finials
+  drawOutlinedRect(ctx, left, baseY - 10, 5, 10, '#7C4020', '#38180A');
+  px(ctx, left + 1, baseY - 9, 2, 7, '#B56E3D');
+  px(ctx, left + 1, baseY - 11, 2, 2, '#E5B94C');
+
+  drawOutlinedRect(ctx, left + w - 5, baseY - 10, 5, 10, '#7C4020', '#38180A');
+  px(ctx, left + w - 4, baseY - 9, 2, 7, '#B56E3D');
+  px(ctx, left + w - 3, baseY - 11, 2, 2, '#E5B94C');
+
+  // Dark gap beneath bed frame between sturdy legs
+  px(ctx, left + 5, baseY - 2, w - 10, 2, '#2B1308');
+
+  if (nearBed) {
+    drawPromptBubble(ctx, cx, topY - 8, timeSec);
+  }
+}
+
+function drawStardewReadingCat(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  pose: CatPose,
+  poseProgress: number,
+  happy: boolean,
+  nearCat: boolean,
+  playerX: number
+) {
+  const cx = TEA_CABIN_2F_CAT.cx; // 76
+  const baseY = TEA_CABIN_2F_CAT.baseY; // 60
+  const outline = '#2E140B';
+  const fur = '#DC7F32';
+  const furLight = '#F4AE5B';
+  const furDark = '#B3581B';
+  const stripe = '#8F4112';
+  const cream = '#FFF4DC';
+  const creamShade = '#DFCAA6';
+  const pink = '#EE8B97';
+  const collar = '#C23B32';
+  const bell = '#F6D65A';
+
+  const lookDx =
+    nearCat && Math.abs(playerX * TILE_SIZE - cx) > 8
+      ? playerX * TILE_SIZE < cx
+        ? -1
+        : 1
+      : 0;
+  const earTwitch = Math.sin(timeSec * 3.1) > 0.91 || happy ? 1 : 0;
+  const blink = !happy && timeSec % 3.6 > 3.44;
+  let promptAnchorY = baseY - 19;
+
+  if (pose === 'stretching') {
+    // Classic feline front-bow stretch: extended cream forepaws, dipped chest, arched high rump & tail
+    const stretchAmt =
+      poseProgress < 0.22
+        ? poseProgress / 0.22
+        : poseProgress < 0.78
+        ? 1
+        : Math.max(0, (1 - poseProgress) / 0.22);
+    const dip = Math.round(stretchAmt * 3);
+    const ext = Math.round(stretchAmt * 4);
+    const rumpLift = Math.round(stretchAmt * 2);
+    const quiver = stretchAmt > 0.85 && Math.sin(timeSec * 22) > 0.6 ? 1 : 0;
+
+    // Ground shadow
+    px(ctx, cx - 8 - ext, baseY - 2, 17 + ext, 3, 'rgba(46, 18, 8, 0.25)');
+
+    // High raised curling tail at hindquarters
+    const tailSway = Math.round(Math.sin(timeSec * 5.2) * 0.8);
+    const tx = cx + 6 + tailSway;
+    const ty = baseY - 12 - rumpLift;
+    px(ctx, tx - 1, ty - 5, 3, 6, outline);
+    px(ctx, tx, ty - 6, 3, 3, outline);
+    px(ctx, tx, ty - 4, 1, 5, fur);
+    px(ctx, tx + 1, ty - 5, 1, 2, furLight);
+    px(ctx, tx + 1, ty - 6, 1, 1, cream);
+
+    // Hindquarters & back legs planted neatly on the floor
+    px(ctx, cx + 1, baseY - 10 - rumpLift, 6, 9 + rumpLift, outline);
+    px(ctx, cx + 2, baseY - 9 - rumpLift, 4, 8 + rumpLift, fur);
+    px(ctx, cx + 2, baseY - 9 - rumpLift, 3, 2, furLight);
+    px(ctx, cx + 4, baseY - 7 - rumpLift, 2, 2, stripe);
+    px(ctx, cx + 2, baseY - 2, 2, 1, cream);
+    px(ctx, cx + 4, baseY - 2, 2, 1, cream);
+
+    // Sloping mid-back connecting lifted rump to lowered shoulders
+    const midY = baseY - 8 + Math.round(dip * 0.45) - Math.round(rumpLift * 0.4);
+    px(ctx, cx - 3, midY, 6, 6, outline);
+    px(ctx, cx - 2, midY + 1, 5, 4, fur);
+    px(ctx, cx - 2, midY + 1, 4, 1, furLight);
+    px(ctx, cx, midY + 2, 1, 2, stripe);
+
+    // Extended creamy forelegs reaching forward along the floor
+    const pawLeft = cx - 7 - ext;
+    px(ctx, pawLeft, baseY - 3, 6 + ext, 3, outline);
+    px(ctx, pawLeft + 1, baseY - 2, 5 + ext, 1, cream);
+    px(ctx, pawLeft + 1, baseY - 2, 1, 1, '#FFEAD0');
+
+    // Lowered chest & crimson collar
+    const headY = baseY - 12 + dip + quiver;
+    px(ctx, cx - 5, headY + 4, 6, 4, outline);
+    px(ctx, cx - 4, headY + 4, 4, 3, cream);
+    px(ctx, cx - 4, headY + 4, 4, 1, collar);
+    px(ctx, cx - 2, headY + 5, 1, 1, bell);
+
+    // Lowered head with blissful squinted eyes & perked ears
+    const hx = cx - 3 - Math.round(ext * 0.25);
+    px(ctx, hx - 4, headY - 3, 3, 3, outline);
+    px(ctx, hx + 1, headY - 3, 3, 3, outline);
+    px(ctx, hx - 3, headY - 2, 2, 2, fur);
+    px(ctx, hx + 1, headY - 2, 2, 2, fur);
+    px(ctx, hx - 3, headY - 1, 1, 1, pink);
+    px(ctx, hx + 2, headY - 1, 1, 1, pink);
+
+    px(ctx, hx - 4, headY, 8, 6, outline);
+    px(ctx, hx - 3, headY, 6, 5, fur);
+    px(ctx, hx - 3, headY, 5, 1, furLight);
+    px(ctx, hx - 1, headY + 1, 2, 1, stripe);
+    px(ctx, hx - 3, headY + 3, 6, 2, cream);
+    px(ctx, hx, headY + 3, 1, 1, pink);
+    // Happy stretch squint eyes ^ ^
+    px(ctx, hx - 2, headY + 2, 2, 1, outline);
+    px(ctx, hx + 1, headY + 2, 2, 1, outline);
+    promptAnchorY = Math.min(headY - 4, ty - 7);
+  } else if (pose === 'loafing') {
+    // Cozy tucked bread-loaf napping pose with gentle rhythmic breathing
+    const breath = Math.sin(timeSec * 2.1) > 0.35 ? 1 : 0;
+    px(ctx, cx - 8, baseY - 2, 16, 3, 'rgba(46, 18, 8, 0.26)');
+
+    // Wrapped tail tucked snugly on right hip
+    px(ctx, cx + 4, baseY - 5, 5, 4, outline);
+    px(ctx, cx + 5, baseY - 4, 3, 2, furDark);
+    px(ctx, cx + 6, baseY - 3, 2, 1, cream);
+
+    // Plump oval loaf body
+    px(ctx, cx - 7, baseY - 8 - breath, 14, 7 + breath, outline);
+    px(ctx, cx - 6, baseY - 9 - breath, 12, 7 + breath, outline);
+    px(ctx, cx - 6, baseY - 8 - breath, 12, 6 + breath, fur);
+    px(ctx, cx - 4, baseY - 8 - breath, 8, 2, furLight);
+    px(ctx, cx, baseY - 7 - breath, 2, 3, stripe);
+    px(ctx, cx + 3, baseY - 7 - breath, 2, 2, stripe);
+    // Tucked cream chest under chin
+    px(ctx, cx - 6, baseY - 4, 5, 2, cream);
+    px(ctx, cx - 5, baseY - 3, 4, 1, creamShade);
+
+    // Sleepy head nestled forward-left
+    const hx = cx - 3;
+    const hy = baseY - 12 - breath;
+    px(ctx, hx - 4, hy - 2 + earTwitch, 3, 3, outline);
+    px(ctx, hx + 1, hy - 2, 3, 3, outline);
+    px(ctx, hx - 3, hy - 1 + earTwitch, 2, 2, fur);
+    px(ctx, hx + 1, hy - 1, 2, 2, fur);
+    px(ctx, hx - 3, hy + earTwitch, 1, 1, pink);
+    px(ctx, hx + 2, hy, 1, 1, pink);
+
+    px(ctx, hx - 4, hy + 1, 9, 6, outline);
+    px(ctx, hx - 3, hy + 1, 7, 5, fur);
+    px(ctx, hx - 2, hy + 1, 5, 1, furLight);
+    px(ctx, hx - 3, hy + 4, 6, 2, cream);
+    px(ctx, hx, hy + 4, 1, 1, pink);
+    // Collar bell peeking at chest
+    px(ctx, hx - 1, hy + 6, 3, 1, collar);
+    px(ctx, hx, hy + 6, 1, 1, bell);
+
+    // Peaceful sleeping crescent eyes (or happy squint when petted)
+    px(ctx, hx - 2, hy + 3, 2, 1, outline);
+    px(ctx, hx + 1, hy + 3, 2, 1, outline);
+    promptAnchorY = hy - 3;
+  } else {
+    // Upright 'sitting' or 'grooming' pose
+    const isGrooming = pose === 'grooming';
+    const tailWag = Math.round(Math.sin(timeSec * (happy ? 5.2 : 2.6)) * 1.1);
+
+    // Ground shadow
+    px(ctx, cx - 6, baseY - 2, 12, 3, 'rgba(46, 18, 8, 0.25)');
+
+    // Curving striped tail on right side
+    px(ctx, cx + 4, baseY - 4, 4, 3, outline);
+    px(ctx, cx + 6 + tailWag, baseY - 8, 3, 5, outline);
+    px(ctx, cx + 5, baseY - 3, 2, 1, furDark);
+    px(ctx, cx + 7 + tailWag, baseY - 7, 1, 4, fur);
+    px(ctx, cx + 7 + tailWag, baseY - 8, 1, 2, cream);
+
+    // Plump sitting torso
+    px(ctx, cx - 4, baseY - 9, 8, 8, outline);
+    px(ctx, cx - 5, baseY - 7, 10, 6, outline);
+    px(ctx, cx - 4, baseY - 8, 8, 6, fur);
+    px(ctx, cx - 3, baseY - 9, 6, 7, fur);
+    px(ctx, cx - 4, baseY - 8, 2, 4, furLight);
+    px(ctx, cx + 2, baseY - 7, 2, 4, furDark);
+    px(ctx, cx + 3, baseY - 6, 1, 2, stripe);
+
+    // Cream chest bib & belly
+    px(ctx, cx - 2, baseY - 8, 4, 5, cream);
+    px(ctx, cx - 2, baseY - 4, 4, 1, creamShade);
+
+    // Front paws
+    if (isGrooming) {
+      const lickLift = Math.sin(timeSec * 7.5) > 0 ? 1 : 0;
+      // Right paw planted neatly
+      px(ctx, cx + 1, baseY - 3, 2, 2, cream);
+      px(ctx, cx + 1, baseY - 2, 2, 1, creamShade);
+      // Left paw lifted toward muzzle to groom whiskers
+      px(ctx, cx - 5, baseY - 12 - lickLift, 3, 3, outline);
+      px(ctx, cx - 4, baseY - 11 - lickLift, 2, 2, cream);
+      px(ctx, cx - 4, baseY - 11 - lickLift, 1, 1, pink);
+    } else {
+      px(ctx, cx - 3, baseY - 3, 2, 2, cream);
+      px(ctx, cx - 3, baseY - 2, 2, 1, creamShade);
+      px(ctx, cx + 1, baseY - 3, 2, 2, cream);
+      px(ctx, cx + 1, baseY - 2, 2, 1, creamShade);
+    }
+
+    // Crimson collar & golden bell
+    px(ctx, cx - 3, baseY - 9, 6, 1, collar);
+    px(ctx, cx, baseY - 9, 1, 2, bell);
+
+    // Head (slightly tilted when grooming)
+    const hx = cx + (isGrooming ? 1 : 0);
+    const hy = baseY - 16;
+
+    // Ears
+    px(ctx, hx - 5, hy - 3 + earTwitch, 3, 4, outline);
+    px(ctx, hx + 2, hy - 3, 3, 4, outline);
+    px(ctx, hx - 4, hy - 2 + earTwitch, 2, 3, fur);
+    px(ctx, hx + 2, hy - 2, 2, 3, fur);
+    px(ctx, hx - 4, hy - 1 + earTwitch, 1, 2, pink);
+    px(ctx, hx + 3, hy - 1, 1, 2, pink);
+
+    // Head outline & ginger fill
+    px(ctx, hx - 5, hy, 10, 6, outline);
+    px(ctx, hx - 4, hy - 1, 8, 8, outline);
+    px(ctx, hx - 4, hy, 8, 6, fur);
+    px(ctx, hx - 3, hy, 6, 1, furLight);
+    // Forehead tabby mark
+    px(ctx, hx - 1, hy, 2, 1, stripe);
+    px(ctx, hx, hy + 1, 1, 1, stripe);
+    // Cream cheeks & muzzle
+    px(ctx, hx - 3, hy + 4, 6, 2, cream);
+    px(ctx, hx + lookDx, hy + 4, 1, 1, pink);
+
+    // Eyes
+    if (happy || isGrooming || blink) {
+      px(ctx, hx - 3, hy + 2, 2, 1, outline);
+      px(ctx, hx + 1, hy + 2, 2, 1, outline);
+    } else {
+      px(ctx, hx - 3 + lookDx, hy + 2, 2, 2, outline);
+      px(ctx, hx - 3 + lookDx, hy + 2, 1, 1, '#58A852');
+      px(ctx, hx - 2 + lookDx, hy + 2, 1, 1, '#FFFDF0');
+      px(ctx, hx + 1 + lookDx, hy + 2, 2, 2, outline);
+      px(ctx, hx + 1 + lookDx, hy + 2, 1, 1, '#58A852');
+      px(ctx, hx + 2 + lookDx, hy + 2, 1, 1, '#FFFDF0');
+    }
+    promptAnchorY = hy - 4;
+  }
+
+  if (nearCat) {
+    drawPromptBubble(ctx, cx, promptAnchorY - 6, timeSec);
+  }
+}
+
 export function renderTeaCabin2FScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
   cabin: CabinState,
   particles: Particle[],
   timeSec: number,
-  nearStairs = false
+  nearStairs = false,
+  nearReadingNook = false,
+  nearClothesRack = false,
+  nearWardrobe = false,
+  nearMirror = false,
+  nearCurtain = false,
+  dressingCurtainProgress = 0,
+  mirrorGlintTimer = 0,
+  nearFloorLamp = false,
+  nearNightstand = false,
+  nearBed = false,
+  catPose: CatPose = 'sitting',
+  catPoseProgress = 0,
+  nearCat = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -2612,7 +4137,7 @@ export function renderTeaCabin2FScene(
   drawFloorAndWalls(ctx);
 
   // Subtle 2F loft timber wall beams flanking the centered attic casement window
-  for (const bx of [32, 218]) {
+  for (const bx of [92, 152]) {
     px(ctx, bx, 4, 6, 32, '#4A2411');
     px(ctx, bx + 1, 5, 4, 30, '#8B4921');
     px(ctx, bx + 1, 5, 2, 29, '#B6703B');
@@ -2622,14 +4147,96 @@ export function renderTeaCabin2FScene(
   drawWindowFloorLight(ctx, cabin, 128);
   drawDoubleCasementWindow(ctx, cabin, timeSec, false, 128);
 
-  if (player.y < 7.15) {
-    drawPlayer(ctx, player, timeSec, 0);
-    drawStardewDownstairsStairwell(ctx, timeSec, nearStairs);
-  } else {
-    drawStardewDownstairsStairwell(ctx, timeSec, nearStairs);
-    drawPlayer(ctx, player, timeSec, 0);
+  // Flat woven reading mat, plump cushion & stacked ancient books in top-left corner
+  drawStardewReadingNookMat(ctx);
+
+  // Flat woven bedside rug & warm floor-lamp glow in top-right corner
+  drawStardewBedRug(ctx);
+  drawStardewBedLampGlow(ctx, cabin, timeSec);
+
+  // Flat woven dressing area rug & indoor slippers in bottom-right corner
+  drawStardewDressingRug(ctx);
+
+  const breezeActive = cabin.windowOpen || cabin.weather === 'breezy';
+  const catHappy = timeSec < cabin.catHappyUntil;
+
+  const depthItems: Array<{ y: number; draw: () => void }> = [
+    {
+      y: TEA_CABIN_2F_READING_NOOK.sortY,
+      draw: () => drawStardewReadingBookshelf(ctx, timeSec, nearReadingNook),
+    },
+    {
+      y: TEA_CABIN_2F_CAT.sortY,
+      draw: () =>
+        drawStardewReadingCat(
+          ctx,
+          timeSec,
+          catPose,
+          catPoseProgress,
+          catHappy,
+          nearCat,
+          player.x
+        ),
+    },
+    {
+      y: TEA_CABIN_2F_FLOOR_LAMP.sortY,
+      draw: () => drawStardewFloorLamp(ctx, cabin, timeSec, nearFloorLamp),
+    },
+    {
+      y: TEA_CABIN_2F_NIGHTSTAND.sortY,
+      draw: () => drawStardewNightstand(ctx, timeSec, nearNightstand),
+    },
+    {
+      y: TEA_CABIN_2F_BED.sortY,
+      draw: () => drawStardewBedroomBed(ctx, timeSec, nearBed),
+    },
+    {
+      y: TEA_CABIN_2F_WARDROBE.sortY,
+      draw: () => drawStardewWardrobe(ctx, timeSec, player.outfitId ?? 'teal', nearWardrobe),
+    },
+    {
+      y: TEA_CABIN_2F_CLOTHES_RACK.sortY,
+      draw: () => drawStardewClothesRack(ctx, timeSec, !player.hatOn, nearClothesRack),
+    },
+    {
+      y: TEA_CABIN_2F_CURTAIN.interiorSortY,
+      draw: () => drawStardewCurtainBoothInterior(ctx, timeSec),
+    },
+    {
+      y: TEA_CABIN_2F_MIRROR.sortY,
+      draw: () =>
+        drawStardewChevalMirror(ctx, timeSec, player, nearMirror, mirrorGlintTimer),
+    },
+    {
+      y: TEA_CABIN_2F_CURTAIN.sortY,
+      draw: () =>
+        drawStardewCurtainBoothFront(
+          ctx,
+          timeSec,
+          dressingCurtainProgress,
+          nearCurtain,
+          breezeActive
+        ),
+    },
+    {
+      y: 7.15,
+      draw: () => drawStardewDownstairsStairwell(ctx, timeSec, nearStairs),
+    },
+    {
+      y: player.y,
+      draw: () => drawPlayer(ctx, player, timeSec, 0),
+    },
+  ];
+  depthItems.sort((a, b) => a.y - b.y);
+  for (const item of depthItems) {
+    item.draw();
   }
 
   drawParticles(ctx, particles);
   drawCabinAmbientLight(ctx, cabin);
+
+  if (cabin.sleepFade > 0.01) {
+    ctx.fillStyle = `rgba(12, 8, 18, ${Math.min(0.85, cabin.sleepFade).toFixed(3)})`;
+    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  }
 }

@@ -13,15 +13,31 @@ import {
   COURTYARD_INTERACTABLES,
   CourtyardInteractId,
   getGameClockInfo,
+  OUTFIT_LIST,
+  OUTFIT_META,
   PLAYER_PORTRAIT_PATH,
   resolveNpcPortrait,
+  TEA_CABIN_2F_BED,
+  TEA_CABIN_2F_CAT,
+  TEA_CABIN_2F_CLOTHES_RACK,
+  TEA_CABIN_2F_COLLIDERS,
+  TEA_CABIN_2F_CURTAIN,
+  TEA_CABIN_2F_DRESSING_CURTAIN_BARRIER,
+  TEA_CABIN_2F_FLOOR_LAMP,
+  TEA_CABIN_2F_MIRROR,
+  TEA_CABIN_2F_NIGHTSTAND,
+  TEA_CABIN_2F_READING_NOOK,
+  TEA_CABIN_2F_WARDROBE,
   TEA_CABIN_CLOCK,
   TEA_CABIN_COLLIDERS,
   TEA_CABIN_FIREPLACE,
+  TEA_CABIN_PLANTS,
   TEA_CABIN_SCREEN,
+  TEA_CABIN_SHELF,
   TEA_CABIN_STAIRS,
   TEA_CABIN_TEA_SET,
   TEA_CABIN_WINDOW,
+  TeaCabinPlantId,
   TILE_SIZE,
   TIME_ORDER,
   VALLEY_HEIGHT,
@@ -32,12 +48,14 @@ import {
   WEATHER_ORDER,
 } from './game/cabinData';
 import { MangaIntroCutscene } from './components/MangaIntroCutscene';
+import { ShelfStorageModal } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
 import { renderCourtyardScene } from './game/nextAreaRenderer';
 import { renderCabinScene, renderTeaCabin2FScene, renderTeaCabinScene } from './game/pixelRenderer';
 import { renderValleyScene } from './game/valleyRenderer';
 import {
   CabinState,
+  CatPose,
   ColliderRect,
   DialogueState,
   Direction,
@@ -45,6 +63,7 @@ import {
   Particle,
   PlayerState,
   SceneId,
+  ShelfStorageItem,
   TimeOfDay,
   WeatherType,
 } from './game/types';
@@ -57,6 +76,8 @@ const NPC_INTERACT_RADIUS = 1.45;
 const STARDEW_DAY_SECONDS = 840; // 星露谷标准日长：每10游戏分钟=7现实秒（20小时=14分钟）
 const WEATHER_MIN_INTERVAL_SEC = 420; // 天气至少持续 7 分钟（约半个星露谷日）
 const WEATHER_MAX_INTERVAL_SEC = 840; // 最长持续 14 分钟（一整天）
+const TEA_HOT_LIMIT = 5;
+const TEA_COOLDOWN_MS = 5 * 60 * 1000; // 5 分钟冷却时间
 
 function nextWeatherDurationSec(): number {
   return (
@@ -121,15 +142,23 @@ function rectsOverlap(
   return ax < b.x + b.w && ax + aw > b.x && ay < b.y + b.h && ay + ah > b.y;
 }
 
-function collidesAt(x: number, y: number, npc: NpcState, scene: SceneId): boolean {
+function collidesAt(
+  x: number,
+  y: number,
+  npc: NpcState,
+  scene: SceneId,
+  dressingCurtainClosed = false
+): boolean {
   const pxLeft = x - HITBOX_HALF_W;
   const pxTop = y - HITBOX_TOP;
   const pxW = HITBOX_HALF_W * 2;
   const pxH = HITBOX_TOP + HITBOX_BOTTOM;
 
   const colliders =
-    scene === 'tea_cabin' || scene === 'tea_cabin_2f'
+    scene === 'tea_cabin'
       ? TEA_CABIN_COLLIDERS
+      : scene === 'tea_cabin_2f'
+      ? TEA_CABIN_2F_COLLIDERS
       : scene === 'cabin'
       ? WALL_COLLIDERS
       : scene === 'courtyard'
@@ -137,6 +166,12 @@ function collidesAt(x: number, y: number, npc: NpcState, scene: SceneId): boolea
       : BLANK_MAP_COLLIDERS;
   for (const wall of colliders) {
     if (rectsOverlap(pxLeft, pxTop, pxW, pxH, wall)) return true;
+  }
+
+  if (scene === 'tea_cabin_2f' && dressingCurtainClosed) {
+    if (rectsOverlap(pxLeft, pxTop, pxW, pxH, TEA_CABIN_2F_DRESSING_CURTAIN_BARRIER)) {
+      return true;
+    }
   }
 
   if (scene === 'cabin') {
@@ -212,6 +247,7 @@ export default function App() {
     targetY: null,
     pendingInteractId: null,
     hatOn: true,
+    outfitId: 'teal',
   });
 
   const npcRef = useRef<NpcState>({
@@ -232,7 +268,7 @@ export default function App() {
     weather: pickRandomWeather(),
     windowOpen: false,
     fireplaceLit: true,
-    lampOn: false,
+    lampOn: true,
     tvChannel: 'off',
     musicPlaying: false,
     stoveCooking: false,
@@ -242,6 +278,7 @@ export default function App() {
     catHappyUntil: 0,
     bookPage: 0,
     sleepFade: 0,
+    dressingCurtainClosed: false,
   });
   const weatherTimerRef = useRef(nextWeatherDurationSec());
 
@@ -255,10 +292,36 @@ export default function App() {
   const pendingStairsRef = useRef(false);
   const pendingClockRef = useRef(false);
   const pendingFireplaceRef = useRef(false);
+  const pendingShelfRef = useRef(false);
+  const pendingTeaTableRef = useRef(false);
+  const pendingReadingNookRef = useRef(false);
+  const pendingClothesRackRef = useRef(false);
+  const pendingWardrobeRef = useRef(false);
+  const pendingMirrorRef = useRef(false);
+  const pendingCurtainRef = useRef(false);
+  const pendingFloorLampRef = useRef(false);
+  const pendingNightstandRef = useRef(false);
+  const pendingBedRef = useRef(false);
+  const pendingCatRef = useRef(false);
+  const catPoseRef = useRef<CatPose>('sitting');
+  const catPoseTimerRef = useRef(3.6);
+  const catPoseElapsedRef = useRef(0);
+  const catPoseDurationRef = useRef(3.6);
+  const catWasNearRef = useRef(false);
+  const catLastSoundTimeRef = useRef(-10);
+  const catPetCountRef = useRef(0);
+  const dressingCurtainProgressRef = useRef(0);
+  const mirrorGlintTimerRef = useRef(0);
+  const pendingPlantRef = useRef<TeaCabinPlantId | null>(null);
+  const teaInteractCountRef = useRef(0);
+  const teaCooldownUntilRef = useRef(0);
   const clockChimeTimerRef = useRef(0);
   const midnightChimedRef = useRef(false);
   const rainPlayingRef = useRef(false);
   const rainWindowOpenRef = useRef(false);
+  const teaBgmTimeRef = useRef<TimeOfDay>('morning');
+  const teaBgmWeatherRef = useRef<WeatherType>(cabinRef.current.weather);
+  const teaBgmWindowRef = useRef(false);
   const pendingCourtyardSpotRef = useRef<CourtyardInteractId | null>(null);
   const npcTurnTimerRef = useRef(0);
   const npcLookAroundTimerRef = useRef(0);
@@ -289,6 +352,10 @@ export default function App() {
   const [showValleyTitle, setShowValleyTitle] = useState(false);
   const [showIntro, setShowIntro] = useState(initialTarget === 'intro');
   const [wakeFadeOpacity, setWakeFadeOpacity] = useState(0);
+  const [slowFadeTransition, setSlowFadeTransition] = useState(false);
+  const [shelfStorageOpen, setShelfStorageOpen] = useState(false);
+  const shelfStorageOpenRef = useRef(false);
+  const [shelfItems, _setShelfItems] = useState<ShelfStorageItem[]>([]);
   const showIntroRef = useRef(initialTarget === 'intro');
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [visibleChars, setVisibleChars] = useState(0);
@@ -311,6 +378,10 @@ export default function App() {
   }, [showIntro]);
 
   useEffect(() => {
+    shelfStorageOpenRef.current = shelfStorageOpen;
+  }, [shelfStorageOpen]);
+
+  useEffect(() => {
     if (
       initialTarget === 'tea_cabin' ||
       initialTarget === 'tea_cabin_2f' ||
@@ -325,13 +396,26 @@ export default function App() {
     if (initialTarget === 'tea_cabin' || initialTarget === 'tea_cabin_2f') {
       const unlockAudio = () => {
         soundEngine.resumeAudio();
-        if (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') {
+        if (sceneRef.current === 'tea_cabin') {
+          teaBgmTimeRef.current = cabinRef.current.timeOfDay;
+          teaBgmWeatherRef.current = cabinRef.current.weather;
+          teaBgmWindowRef.current = cabinRef.current.windowOpen;
+          soundEngine.startTeaCabinMusic(
+            cabinRef.current.timeOfDay,
+            cabinRef.current.weather,
+            cabinRef.current.windowOpen,
+            1.8
+          );
+        } else if (sceneRef.current === 'tea_cabin_2f') {
           soundEngine.startMusic();
-          if (cabinRef.current.weather === 'rainy') {
-            rainPlayingRef.current = true;
-            rainWindowOpenRef.current = cabinRef.current.windowOpen;
-            soundEngine.setRainAmbience(true, cabinRef.current.windowOpen);
-          }
+        }
+        if (
+          (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') &&
+          cabinRef.current.weather === 'rainy'
+        ) {
+          rainPlayingRef.current = true;
+          rainWindowOpenRef.current = cabinRef.current.windowOpen;
+          soundEngine.setRainAmbience(true, cabinRef.current.windowOpen);
         }
         window.removeEventListener('pointerdown', unlockAudio);
         window.removeEventListener('keydown', unlockAudio);
@@ -365,6 +449,7 @@ export default function App() {
   const handleIntroComplete = useCallback(() => {
     fogIntensityRef.current = 1;
     fogClearingRef.current = false;
+    setSlowFadeTransition(false);
     setWakeFadeOpacity(1);
     setShowIntro(false);
     keysRef.current.clear();
@@ -492,7 +577,7 @@ export default function App() {
     }
   }, [spawnParticle]);
 
-  const showAreaBanner = useCallback((label: string) => {
+  const showAreaBanner = useCallback((label: string, durationMs = 2800) => {
     setAreaBanner(label);
     if (areaBannerTimerRef.current !== null) {
       clearTimeout(areaBannerTimerRef.current);
@@ -500,7 +585,7 @@ export default function App() {
     areaBannerTimerRef.current = window.setTimeout(() => {
       areaBannerTimerRef.current = null;
       setAreaBanner(null);
-    }, 2800);
+    }, durationMs);
   }, []);
 
   const unlockCabinExitDoor = useCallback(() => {
@@ -532,6 +617,7 @@ export default function App() {
       if (isTransitioningRef.current) return;
       isTransitioningRef.current = true;
       const prevScene = sceneRef.current;
+      const isValleyToTeaCabin = prevScene === 'valley' && nextScene === 'tea_cabin';
       const isStairsTransition =
         (prevScene === 'tea_cabin' && nextScene === 'tea_cabin_2f') ||
         (prevScene === 'tea_cabin_2f' && nextScene === 'tea_cabin');
@@ -548,16 +634,32 @@ export default function App() {
       pendingStairsRef.current = false;
       pendingClockRef.current = false;
       pendingFireplaceRef.current = false;
+      pendingShelfRef.current = false;
+      pendingTeaTableRef.current = false;
+      pendingReadingNookRef.current = false;
+      pendingClothesRackRef.current = false;
+      pendingWardrobeRef.current = false;
+      pendingMirrorRef.current = false;
+      pendingCurtainRef.current = false;
+      pendingFloorLampRef.current = false;
+      pendingNightstandRef.current = false;
+      pendingBedRef.current = false;
+      pendingCatRef.current = false;
+      catWasNearRef.current = false;
+      pendingPlantRef.current = null;
       pendingCourtyardSpotRef.current = null;
       playerRef.current.targetX = null;
       playerRef.current.targetY = null;
       playerRef.current.isMoving = false;
       playerRef.current.walkFrame = 0;
+      setShelfStorageOpen(false);
+      setSlowFadeTransition(isValleyToTeaCabin);
       setWakeFadeOpacity(1);
 
       if (sceneTransitionTimerRef.current !== null) {
         clearTimeout(sceneTransitionTimerRef.current);
       }
+      const blackHoldMs = isValleyToTeaCabin ? 2200 : 450;
       sceneTransitionTimerRef.current = window.setTimeout(() => {
         sceneTransitionTimerRef.current = null;
         if (canvasRef.current) {
@@ -570,11 +672,13 @@ export default function App() {
         const player = playerRef.current;
 
         if (nextScene === 'courtyard') {
+          soundEngine.stopTeaCabinMusic(0.5);
           player.x = 8.0;
           player.y = 4.05;
           player.dir = 'down';
           showAreaBanner('迷雾红枫林 · 屋外空地');
         } else if (nextScene === 'valley') {
+          soundEngine.stopTeaCabinMusic(0.5);
           player.x = 8.0;
           player.y = 8.5;
           player.dir = 'up';
@@ -593,10 +697,16 @@ export default function App() {
           setShowValleyTitle(false);
           fogIntensityRef.current = 0;
           fogClearingRef.current = false;
-          if (prevScene === 'valley') {
-            soundEngine.stopMusic();
-          }
-          soundEngine.startMusic();
+          soundEngine.stopMusic();
+          teaBgmTimeRef.current = cabinRef.current.timeOfDay;
+          teaBgmWeatherRef.current = cabinRef.current.weather;
+          teaBgmWindowRef.current = cabinRef.current.windowOpen;
+          soundEngine.startTeaCabinMusic(
+            cabinRef.current.timeOfDay,
+            cabinRef.current.weather,
+            cabinRef.current.windowOpen,
+            isValleyToTeaCabin ? 2.4 : 1.8
+          );
           if (prevScene === 'tea_cabin_2f') {
             player.x = 3.85;
             player.y = 9.8;
@@ -606,12 +716,13 @@ export default function App() {
             player.y = 6.6;
             player.dir = 'down';
           }
-          showAreaBanner('茶之屋 · 木屋');
+          showAreaBanner('茶之屋 · 木屋', isValleyToTeaCabin ? 4000 : 2800);
         } else if (nextScene === 'tea_cabin_2f') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
           fogIntensityRef.current = 0;
           fogClearingRef.current = false;
+          soundEngine.stopTeaCabinMusic(0.5);
           if (prevScene === 'valley') {
             soundEngine.stopMusic();
           }
@@ -621,6 +732,7 @@ export default function App() {
           player.dir = 'right';
           showAreaBanner('茶之屋 · 二楼');
         } else {
+          soundEngine.stopTeaCabinMusic(0.5);
           player.x = 8.0;
           player.y = 10.15;
           player.dir = 'up';
@@ -669,7 +781,7 @@ export default function App() {
             });
           }, 550);
         }
-      }, 450);
+      }, blackHoldMs);
     },
     [showAreaBanner]
   );
@@ -822,6 +934,20 @@ export default function App() {
     return best;
   };
 
+  const findNearestTeaCabinPlant = (
+    pxX: number,
+    pxY: number
+  ): { id: TeaCabinPlantId; dist: number } | null => {
+    let best: { id: TeaCabinPlantId; dist: number } | null = null;
+    for (const plant of TEA_CABIN_PLANTS) {
+      const d = Math.hypot(pxX - plant.interactX, pxY - plant.interactY);
+      if (d <= plant.interactRadius && (!best || d < best.dist)) {
+        best = { id: plant.id, dist: d };
+      }
+    }
+    return best;
+  };
+
   const toggleTeaCabinWindow = useCallback(() => {
     const cabin = cabinRef.current;
     cabin.windowOpen = !cabin.windowOpen;
@@ -882,15 +1008,37 @@ export default function App() {
   }, []);
 
   const inspectTeaCabinTable = useCallback(() => {
+    const now = performance.now();
+    if (now < teaCooldownUntilRef.current) {
+      return;
+    }
     playerRef.current.dir = 'up';
-    soundEngine.playClick();
-    setDialogue({
-      speaker: '旁白',
-      text: '红木茶桌上铺着素雅茶巾，青瓷茶壶与两盏热茶正散发着淡淡茶香。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
-      isNarration: true,
-    });
-  }, []);
+    if (teaInteractCountRef.current >= TEA_HOT_LIMIT) {
+      teaInteractCountRef.current = 0;
+      teaCooldownUntilRef.current = now + TEA_COOLDOWN_MS;
+      soundEngine.playClick();
+      setDialogue({
+        speaker: '旁白',
+        text: '你感觉盖碗有点烫手，休息一下吧。',
+        playerPortrait: PLAYER_PORTRAIT_PATH,
+        isNarration: true,
+      });
+      return;
+    }
+    teaInteractCountRef.current += 1;
+    soundEngine.playTeaPour();
+    for (let i = 0; i < 6; i++) {
+      spawnParticle(
+        TEA_CABIN_TEA_SET.table.cx + (Math.random() - 0.5) * 14,
+        127 - Math.random() * 4,
+        'steam',
+        (Math.random() - 0.5) * 5,
+        -10 - Math.random() * 7,
+        0.95 + Math.random() * 0.4,
+        '#FFF8E8'
+      );
+    }
+  }, [spawnParticle]);
 
   const inspectTeaCabinMasterChair = useCallback(() => {
     playerRef.current.dir = 'down';
@@ -903,8 +1051,225 @@ export default function App() {
     });
   }, []);
 
+  const inspectTeaCabinPlant = useCallback((plantId: TeaCabinPlantId) => {
+    const plant = TEA_CABIN_PLANTS.find((p) => p.id === plantId);
+    if (!plant) return;
+    playerRef.current.dir = directionToward(
+      playerRef.current.x,
+      playerRef.current.y,
+      plant.cx / TILE_SIZE,
+      plant.baseY / TILE_SIZE
+    );
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: plant.description,
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
+  const openTeaCabinShelf = useCallback(() => {
+    playerRef.current.dir = 'up';
+    keysRef.current.clear();
+    soundEngine.playChestToggle(true);
+    setShelfStorageOpen(true);
+  }, []);
+
+  const closeTeaCabinShelf = useCallback(() => {
+    soundEngine.playChestToggle(false);
+    setShelfStorageOpen(false);
+  }, []);
+
+  const inspectTeaCabin2FReadingNook = useCallback(() => {
+    playerRef.current.dir = 'up';
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: '堆放着几本古籍的静谧角落，在这里读会儿书或许不错。',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
+  const toggleTeaCabin2FCurtain = useCallback(() => {
+    const cabin = cabinRef.current;
+    cabin.dressingCurtainClosed = !cabin.dressingCurtainClosed;
+    playerRef.current.dir = playerRef.current.y < 9.5 ? 'down' : 'up';
+    soundEngine.playCurtainToggle(cabin.dressingCurtainClosed);
+  }, []);
+
+  const interactTeaCabin2FWardrobe = useCallback(() => {
+    const player = playerRef.current;
+    const idx = OUTFIT_LIST.indexOf(player.outfitId);
+    const nextOutfit = OUTFIT_LIST[(idx + 1) % OUTFIT_LIST.length];
+    player.outfitId = nextOutfit;
+    player.dir = 'up';
+    soundEngine.playWardrobeChange();
+
+    const originX = player.x * TILE_SIZE;
+    const originY = player.y * TILE_SIZE - 12;
+    const sparkColors = ['#FFF3D6', '#FFE066', '#D4EDE8'];
+    for (let i = 0; i < 6; i++) {
+      const angle = (Math.PI * 2 * i) / 6;
+      spawnParticle(
+        originX,
+        originY,
+        'sparkle',
+        Math.cos(angle) * 20,
+        Math.sin(angle) * 16 - 6,
+        0.52,
+        sparkColors[i % sparkColors.length]
+      );
+    }
+
+    const meta = OUTFIT_META[nextOutfit];
+    setDialogue({
+      speaker: '旁白',
+      text: `从紫檀衣柜中换上了一袭「${meta.name}」，衣料间浮动着${meta.scent}。`,
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, [spawnParticle]);
+
+  const interactTeaCabin2FClothesRack = useCallback(() => {
+    const player = playerRef.current;
+    player.hatOn = !player.hatOn;
+    player.dir = 'up';
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: player.hatOn
+        ? '从实木衣架上取回素绢团扇，架旁还整整齐齐挂着亚麻外氅与竹编斗笠。'
+        : '将素绢团扇轻轻挂回实木衣架，微风拂过挂着的织锦披帛与长衫。',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
+  const interactTeaCabin2FMirror = useCallback(() => {
+    const player = playerRef.current;
+    player.dir = 'left';
+    mirrorGlintTimerRef.current = 1.1;
+    soundEngine.playClick();
+
+    for (let i = 0; i < 4; i++) {
+      spawnParticle(
+        TEA_CABIN_2F_MIRROR.cx + (Math.random() - 0.5) * 6,
+        TEA_CABIN_2F_MIRROR.baseY - 22 + Math.random() * 12,
+        'sparkle',
+        (Math.random() - 0.5) * 8,
+        -8 - Math.random() * 6,
+        0.48,
+        '#FFF8D4'
+      );
+    }
+
+    const meta = OUTFIT_META[player.outfitId];
+    setDialogue({
+      speaker: '旁白',
+      text: `古铜穿衣镜清亮地映出此刻的身影——${meta.mirrorDesc}${
+        player.hatOn ? '手执素绢团扇，更添几分温婉风雅。' : '衣袖轻盈舒展，显得自在闲适。'
+      }`,
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, [spawnParticle]);
+
+  const toggleTeaCabin2FFloorLamp = useCallback(() => {
+    const cabin = cabinRef.current;
+    cabin.lampOn = !cabin.lampOn;
+    playerRef.current.dir = 'up';
+    soundEngine.playLampSwitch(cabin.lampOn);
+  }, []);
+
+  const inspectTeaCabin2FNightstand = useCallback(() => {
+    playerRef.current.dir = 'up';
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '旁白',
+      text: '实木床头柜上放着一只青瓷温茶杯与翻到一半的睡前闲书，柜身还带着温和的木蜡香。',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, []);
+
+  const interactTeaCabin2FBed = useCallback(() => {
+    playerRef.current.dir = 'right';
+    cabinRef.current.sleepFade = 0.72;
+    soundEngine.playNapChime();
+    for (let i = 0; i < 3; i++) {
+      spawnParticle(
+        TEA_CABIN_2F_BED.cx - 4 + (Math.random() - 0.5) * 10,
+        TEA_CABIN_2F_BED.topY + 14 - Math.random() * 4,
+        'zzz',
+        (Math.random() - 0.5) * 6,
+        -11 - Math.random() * 6,
+        1.1,
+        '#FFF5D8'
+      );
+    }
+    setDialogue({
+      speaker: '旁白',
+      text: '陷进晒过暖阳的松软被褥里小憩片刻，醒来时只觉茶香萦绕，周身轻快惬意。',
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, [spawnParticle]);
+
+  const interactTeaCabin2FCat = useCallback(() => {
+    const player = playerRef.current;
+    player.dir = directionToward(
+      player.x,
+      player.y,
+      TEA_CABIN_2F_CAT.cx / TILE_SIZE,
+      TEA_CABIN_2F_CAT.baseY / TILE_SIZE
+    );
+    const nowSec = performance.now() / 1000;
+    cabinRef.current.catHappyUntil = nowSec + 2.8;
+    catLastSoundTimeRef.current = nowSec;
+    soundEngine.playCatPetPurr();
+
+    if (catPoseRef.current === 'loafing') {
+      catPoseRef.current = 'stretching';
+      catPoseElapsedRef.current = 0;
+      catPoseDurationRef.current = 2.6;
+      catPoseTimerRef.current = 2.6;
+    }
+
+    for (let i = 0; i < 3; i++) {
+      spawnParticle(
+        TEA_CABIN_2F_CAT.cx + (Math.random() - 0.5) * 10,
+        TEA_CABIN_2F_CAT.baseY - 17 - Math.random() * 4,
+        'heart',
+        (Math.random() - 0.5) * 8,
+        -12 - Math.random() * 6,
+        0.95 + Math.random() * 0.25,
+        '#F46A84'
+      );
+    }
+
+    const lines = [
+      '橘白小猫眯起眼睛蹭了蹭你的指尖，喉咙里滚出轻柔暖融的呼噜声。',
+      '小猫慵懒地舒展前爪伸了个长长的懒腰，脖颈上的小金铃跟着清脆轻响。',
+      '它把毛茸茸的尾巴轻轻搭在你的脚边，乖巧地陪在软垫书架旁晒暖。',
+    ];
+    const line = lines[catPetCountRef.current % lines.length];
+    catPetCountRef.current += 1;
+    setDialogue({
+      speaker: '旁白',
+      text: line,
+      playerPortrait: PLAYER_PORTRAIT_PATH,
+      isNarration: true,
+    });
+  }, [spawnParticle]);
+
   const triggerInteraction = useCallback(() => {
     if (isTransitioningRef.current) return;
+    if (shelfStorageOpenRef.current) {
+      closeTeaCabinShelf();
+      return;
+    }
     if (dialogueRef.current) {
       advanceDialogue();
       return;
@@ -947,6 +1312,13 @@ export default function App() {
         return;
       }
       if (
+        Math.hypot(player.x - TEA_CABIN_SHELF.interactX, player.y - TEA_CABIN_SHELF.interactY) <=
+        TEA_CABIN_SHELF.interactRadius
+      ) {
+        openTeaCabinShelf();
+        return;
+      }
+      if (
         Math.hypot(player.x - TEA_CABIN_CLOCK.interactX, player.y - TEA_CABIN_CLOCK.interactY) <=
         TEA_CABIN_CLOCK.interactRadius
       ) {
@@ -967,12 +1339,18 @@ export default function App() {
         inspectTeaCabinScreen();
         return;
       }
-      if (
-        Math.hypot(
-          player.x - TEA_CABIN_TEA_SET.table.interactX,
-          player.y - TEA_CABIN_TEA_SET.table.interactY
-        ) <= TEA_CABIN_TEA_SET.table.interactRadius
-      ) {
+      const plantMatch = findNearestTeaCabinPlant(player.x, player.y);
+      const teaOnCooldown = performance.now() < teaCooldownUntilRef.current;
+      const tableDist = Math.hypot(
+        player.x - TEA_CABIN_TEA_SET.table.interactX,
+        player.y - TEA_CABIN_TEA_SET.table.interactY
+      );
+      const tableInRange = !teaOnCooldown && tableDist <= TEA_CABIN_TEA_SET.table.interactRadius;
+      if (plantMatch && (!tableInRange || plantMatch.dist <= tableDist)) {
+        inspectTeaCabinPlant(plantMatch.id);
+        return;
+      }
+      if (tableInRange) {
         inspectTeaCabinTable();
         return;
       }
@@ -990,17 +1368,98 @@ export default function App() {
         TEA_CABIN_STAIRS.interactRadius
       ) {
         enterScene('tea_cabin');
+        return;
+      }
+      const candidates: Array<{ dist: number; run: () => void }> = [];
+      const nookDist = Math.hypot(
+        player.x - TEA_CABIN_2F_READING_NOOK.interactX,
+        player.y - TEA_CABIN_2F_READING_NOOK.interactY
+      );
+      if (nookDist <= TEA_CABIN_2F_READING_NOOK.interactRadius) {
+        candidates.push({ dist: nookDist, run: inspectTeaCabin2FReadingNook });
+      }
+      const curtainDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CURTAIN.interactX,
+        player.y - TEA_CABIN_2F_CURTAIN.interactY
+      );
+      if (curtainDist <= TEA_CABIN_2F_CURTAIN.interactRadius) {
+        candidates.push({ dist: curtainDist, run: toggleTeaCabin2FCurtain });
+      }
+      const wardrobeDist = Math.hypot(
+        player.x - TEA_CABIN_2F_WARDROBE.interactX,
+        player.y - TEA_CABIN_2F_WARDROBE.interactY
+      );
+      if (wardrobeDist <= TEA_CABIN_2F_WARDROBE.interactRadius) {
+        candidates.push({ dist: wardrobeDist, run: interactTeaCabin2FWardrobe });
+      }
+      const rackDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CLOTHES_RACK.interactX,
+        player.y - TEA_CABIN_2F_CLOTHES_RACK.interactY
+      );
+      if (rackDist <= TEA_CABIN_2F_CLOTHES_RACK.interactRadius) {
+        candidates.push({ dist: rackDist, run: interactTeaCabin2FClothesRack });
+      }
+      const mirrorDist = Math.hypot(
+        player.x - TEA_CABIN_2F_MIRROR.interactX,
+        player.y - TEA_CABIN_2F_MIRROR.interactY
+      );
+      if (mirrorDist <= TEA_CABIN_2F_MIRROR.interactRadius) {
+        candidates.push({ dist: mirrorDist, run: interactTeaCabin2FMirror });
+      }
+      const floorLampDist = Math.hypot(
+        player.x - TEA_CABIN_2F_FLOOR_LAMP.interactX,
+        player.y - TEA_CABIN_2F_FLOOR_LAMP.interactY
+      );
+      if (floorLampDist <= TEA_CABIN_2F_FLOOR_LAMP.interactRadius) {
+        candidates.push({ dist: floorLampDist, run: toggleTeaCabin2FFloorLamp });
+      }
+      const nightstandDist = Math.hypot(
+        player.x - TEA_CABIN_2F_NIGHTSTAND.interactX,
+        player.y - TEA_CABIN_2F_NIGHTSTAND.interactY
+      );
+      if (nightstandDist <= TEA_CABIN_2F_NIGHTSTAND.interactRadius) {
+        candidates.push({ dist: nightstandDist, run: inspectTeaCabin2FNightstand });
+      }
+      const bedDist = Math.hypot(
+        player.x - TEA_CABIN_2F_BED.interactX,
+        player.y - TEA_CABIN_2F_BED.interactY
+      );
+      if (bedDist <= TEA_CABIN_2F_BED.interactRadius) {
+        candidates.push({ dist: bedDist, run: interactTeaCabin2FBed });
+      }
+      const catDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CAT.interactX,
+        player.y - TEA_CABIN_2F_CAT.interactY
+      );
+      if (catDist <= TEA_CABIN_2F_CAT.interactRadius) {
+        candidates.push({ dist: catDist, run: interactTeaCabin2FCat });
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => a.dist - b.dist);
+        candidates[0].run();
       }
     }
   }, [
     advanceDialogue,
+    closeTeaCabinShelf,
     enterScene,
+    inspectTeaCabin2FNightstand,
+    inspectTeaCabin2FReadingNook,
     inspectTeaCabinClock,
     inspectTeaCabinMasterChair,
+    inspectTeaCabinPlant,
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactTeaCabin2FBed,
+    interactTeaCabin2FCat,
+    interactTeaCabin2FClothesRack,
+    interactTeaCabin2FMirror,
+    interactTeaCabin2FWardrobe,
+    openTeaCabinShelf,
     talkToNpc,
+    toggleTeaCabin2FCurtain,
+    toggleTeaCabin2FFloorLamp,
     toggleTeaCabinFireplace,
     toggleTeaCabinWindow,
   ]);
@@ -1022,6 +1481,10 @@ export default function App() {
     };
     cabinRef.current.dayProgress = progressStarts[nextTime];
     midnightChimedRef.current = false;
+    if (sceneRef.current === 'tea_cabin') {
+      teaBgmTimeRef.current = nextTime;
+      soundEngine.updateTeaCabinMusic(nextTime, cabinRef.current.weather, cabinRef.current.windowOpen);
+    }
     soundEngine.playClick();
   }, []);
 
@@ -1049,7 +1512,14 @@ export default function App() {
         return;
       }
       if (key === 'escape') {
+        if (shelfStorageOpenRef.current) {
+          closeTeaCabinShelf();
+          return;
+        }
         closeDialogue();
+        return;
+      }
+      if (shelfStorageOpenRef.current) {
         return;
       }
       if (key === 'h' && !e.repeat) {
@@ -1083,9 +1553,10 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
       soundEngine.stopMusic();
+      soundEngine.stopTeaCabinMusic(0.15);
       soundEngine.setRainAmbience(false);
     };
-  }, [closeDialogue, cycleTimeOfDay, cycleWeather, toggleHat, triggerInteraction]);
+  }, [closeDialogue, closeTeaCabinShelf, cycleTimeOfDay, cycleWeather, toggleHat, triggerInteraction]);
 
   // Main 60fps Game & Render Loop
   useEffect(() => {
@@ -1104,7 +1575,7 @@ export default function App() {
 
       let moveX = 0;
       let moveY = 0;
-      if (!isTransitioningRef.current && sceneRef.current !== 'valley') {
+      if (!isTransitioningRef.current && !shelfStorageOpenRef.current && sceneRef.current !== 'valley') {
         if (keys.has('w') || keys.has('arrowup')) moveY -= 1;
         if (keys.has('s') || keys.has('arrowdown')) moveY += 1;
         if (keys.has('a') || keys.has('arrowleft')) moveX -= 1;
@@ -1120,11 +1591,28 @@ export default function App() {
         pendingStairsRef.current = false;
         pendingClockRef.current = false;
         pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        pendingTeaTableRef.current = false;
+        pendingReadingNookRef.current = false;
+        pendingClothesRackRef.current = false;
+        pendingWardrobeRef.current = false;
+        pendingMirrorRef.current = false;
+        pendingCurtainRef.current = false;
+        pendingFloorLampRef.current = false;
+        pendingNightstandRef.current = false;
+        pendingBedRef.current = false;
+        pendingCatRef.current = false;
+        pendingPlantRef.current = null;
         pendingCourtyardSpotRef.current = null;
         if (dialogueRef.current) {
           closeDialogue();
         }
-      } else if (!isTransitioningRef.current && player.targetX !== null && player.targetY !== null) {
+      } else if (
+        !isTransitioningRef.current &&
+        !shelfStorageOpenRef.current &&
+        player.targetX !== null &&
+        player.targetY !== null
+      ) {
         const dx = player.targetX - player.x;
         const dy = player.targetY - player.y;
         const dist = Math.hypot(dx, dy);
@@ -1149,6 +1637,43 @@ export default function App() {
           } else if (pendingFireplaceRef.current) {
             pendingFireplaceRef.current = false;
             toggleTeaCabinFireplace();
+          } else if (pendingShelfRef.current) {
+            pendingShelfRef.current = false;
+            openTeaCabinShelf();
+          } else if (pendingTeaTableRef.current) {
+            pendingTeaTableRef.current = false;
+            inspectTeaCabinTable();
+          } else if (pendingReadingNookRef.current) {
+            pendingReadingNookRef.current = false;
+            inspectTeaCabin2FReadingNook();
+          } else if (pendingClothesRackRef.current) {
+            pendingClothesRackRef.current = false;
+            interactTeaCabin2FClothesRack();
+          } else if (pendingWardrobeRef.current) {
+            pendingWardrobeRef.current = false;
+            interactTeaCabin2FWardrobe();
+          } else if (pendingMirrorRef.current) {
+            pendingMirrorRef.current = false;
+            interactTeaCabin2FMirror();
+          } else if (pendingCurtainRef.current) {
+            pendingCurtainRef.current = false;
+            toggleTeaCabin2FCurtain();
+          } else if (pendingFloorLampRef.current) {
+            pendingFloorLampRef.current = false;
+            toggleTeaCabin2FFloorLamp();
+          } else if (pendingNightstandRef.current) {
+            pendingNightstandRef.current = false;
+            inspectTeaCabin2FNightstand();
+          } else if (pendingBedRef.current) {
+            pendingBedRef.current = false;
+            interactTeaCabin2FBed();
+          } else if (pendingCatRef.current) {
+            pendingCatRef.current = false;
+            interactTeaCabin2FCat();
+          } else if (pendingPlantRef.current) {
+            const plantId = pendingPlantRef.current;
+            pendingPlantRef.current = null;
+            inspectTeaCabinPlant(plantId);
           } else if (pendingCourtyardSpotRef.current) {
             const spotId = pendingCourtyardSpotRef.current;
             pendingCourtyardSpotRef.current = null;
@@ -1176,11 +1701,11 @@ export default function App() {
         const activeScene = sceneRef.current;
 
         let moved = false;
-        if (!collidesAt(player.x + stepX, player.y, npc, activeScene)) {
+        if (!collidesAt(player.x + stepX, player.y, npc, activeScene, cabin.dressingCurtainClosed)) {
           player.x += stepX;
           moved = true;
         }
-        if (!collidesAt(player.x, player.y + stepY, npc, activeScene)) {
+        if (!collidesAt(player.x, player.y + stepY, npc, activeScene, cabin.dressingCurtainClosed)) {
           player.y += stepY;
           moved = true;
         }
@@ -1253,6 +1778,114 @@ export default function App() {
             pendingStairsRef.current = false;
             enterScene(activeScene === 'tea_cabin' ? 'tea_cabin_2f' : 'tea_cabin');
           } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingReadingNookRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_READING_NOOK.interactX,
+              player.y - TEA_CABIN_2F_READING_NOOK.interactY
+            ) <= TEA_CABIN_2F_READING_NOOK.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingReadingNookRef.current = false;
+            inspectTeaCabin2FReadingNook();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingClothesRackRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_CLOTHES_RACK.interactX,
+              player.y - TEA_CABIN_2F_CLOTHES_RACK.interactY
+            ) <= TEA_CABIN_2F_CLOTHES_RACK.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingClothesRackRef.current = false;
+            interactTeaCabin2FClothesRack();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingWardrobeRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_WARDROBE.interactX,
+              player.y - TEA_CABIN_2F_WARDROBE.interactY
+            ) <= TEA_CABIN_2F_WARDROBE.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingWardrobeRef.current = false;
+            interactTeaCabin2FWardrobe();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingMirrorRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_MIRROR.interactX,
+              player.y - TEA_CABIN_2F_MIRROR.interactY
+            ) <= TEA_CABIN_2F_MIRROR.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingMirrorRef.current = false;
+            interactTeaCabin2FMirror();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingCurtainRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_CURTAIN.interactX,
+              player.y - TEA_CABIN_2F_CURTAIN.interactY
+            ) <= TEA_CABIN_2F_CURTAIN.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingCurtainRef.current = false;
+            toggleTeaCabin2FCurtain();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingFloorLampRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_FLOOR_LAMP.interactX,
+              player.y - TEA_CABIN_2F_FLOOR_LAMP.interactY
+            ) <= TEA_CABIN_2F_FLOOR_LAMP.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingFloorLampRef.current = false;
+            toggleTeaCabin2FFloorLamp();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingNightstandRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_NIGHTSTAND.interactX,
+              player.y - TEA_CABIN_2F_NIGHTSTAND.interactY
+            ) <= TEA_CABIN_2F_NIGHTSTAND.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingNightstandRef.current = false;
+            inspectTeaCabin2FNightstand();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingBedRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_BED.interactX,
+              player.y - TEA_CABIN_2F_BED.interactY
+            ) <= TEA_CABIN_2F_BED.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingBedRef.current = false;
+            interactTeaCabin2FBed();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingCatRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_CAT.interactX,
+              player.y - TEA_CABIN_2F_CAT.interactY
+            ) <= TEA_CABIN_2F_CAT.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingCatRef.current = false;
+            interactTeaCabin2FCat();
+          } else if (
             activeScene === 'tea_cabin' &&
             pendingClockRef.current &&
             Math.hypot(
@@ -1276,6 +1909,43 @@ export default function App() {
             player.targetY = null;
             pendingFireplaceRef.current = false;
             toggleTeaCabinFireplace();
+          } else if (
+            activeScene === 'tea_cabin' &&
+            pendingShelfRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_SHELF.interactX,
+              player.y - TEA_CABIN_SHELF.interactY
+            ) <= TEA_CABIN_SHELF.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingShelfRef.current = false;
+            openTeaCabinShelf();
+          } else if (
+            activeScene === 'tea_cabin' &&
+            pendingTeaTableRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_TEA_SET.table.interactX,
+              player.y - TEA_CABIN_TEA_SET.table.interactY
+            ) <= TEA_CABIN_TEA_SET.table.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingTeaTableRef.current = false;
+            inspectTeaCabinTable();
+          } else if (activeScene === 'tea_cabin' && pendingPlantRef.current) {
+            const plant = TEA_CABIN_PLANTS.find((p) => p.id === pendingPlantRef.current);
+            if (
+              plant &&
+              Math.hypot(player.x - plant.interactX, player.y - plant.interactY) <=
+                plant.interactRadius
+            ) {
+              const plantId = plant.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingPlantRef.current = null;
+              inspectTeaCabinPlant(plantId);
+            }
           } else if (activeScene === 'courtyard' && pendingCourtyardSpotRef.current) {
             const spot = COURTYARD_INTERACTABLES.find(
               (s) => s.id === pendingCourtyardSpotRef.current
@@ -1422,6 +2092,19 @@ export default function App() {
       }
 
       if (
+        !showIntroRef.current &&
+        sceneRef.current === 'tea_cabin' &&
+        (cabin.timeOfDay !== teaBgmTimeRef.current ||
+          cabin.weather !== teaBgmWeatherRef.current ||
+          cabin.windowOpen !== teaBgmWindowRef.current)
+      ) {
+        teaBgmTimeRef.current = cabin.timeOfDay;
+        teaBgmWeatherRef.current = cabin.weather;
+        teaBgmWindowRef.current = cabin.windowOpen;
+        soundEngine.updateTeaCabinMusic(cabin.timeOfDay, cabin.weather, cabin.windowOpen);
+      }
+
+      if (
         (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') &&
         cabin.windowOpen
       ) {
@@ -1485,44 +2168,235 @@ export default function App() {
       const nearTeaCabinWindow =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
         Math.hypot(player.x - TEA_CABIN_WINDOW.interactX, player.y - TEA_CABIN_WINDOW.interactY) <=
           TEA_CABIN_WINDOW.interactRadius;
 
       const nearTeaCabinStairs =
         (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') &&
         !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
         Math.hypot(player.x - TEA_CABIN_STAIRS.interactX, player.y - TEA_CABIN_STAIRS.interactY) <=
           TEA_CABIN_STAIRS.interactRadius;
+
+      const curtainTarget = cabin.dressingCurtainClosed ? 1 : 0;
+      if (Math.abs(dressingCurtainProgressRef.current - curtainTarget) > 0.005) {
+        const dir = curtainTarget > dressingCurtainProgressRef.current ? 1 : -1;
+        dressingCurtainProgressRef.current = Math.max(
+          0,
+          Math.min(1, dressingCurtainProgressRef.current + dir * dt * 4.2)
+        );
+      } else {
+        dressingCurtainProgressRef.current = curtainTarget;
+      }
+
+      if (mirrorGlintTimerRef.current > 0) {
+        mirrorGlintTimerRef.current = Math.max(0, mirrorGlintTimerRef.current - dt);
+      }
+
+      if (cabin.sleepFade > 0) {
+        cabin.sleepFade = Math.max(0, cabin.sleepFade - dt * 0.9);
+      }
+
+      if (sceneRef.current === 'tea_cabin_2f') {
+        catPoseElapsedRef.current += dt;
+        catPoseTimerRef.current -= dt;
+        if (catPoseTimerRef.current <= 0) {
+          const allPoses: CatPose[] = ['sitting', 'stretching', 'loafing', 'grooming'];
+          const nextPool = allPoses.filter((p) => p !== catPoseRef.current);
+          const nextPose = nextPool[Math.floor(Math.random() * nextPool.length)];
+          const durationMap: Record<CatPose, number> = {
+            sitting: 3.8 + Math.random() * 1.6,
+            stretching: 2.6,
+            loafing: 4.2 + Math.random() * 1.6,
+            grooming: 2.8 + Math.random() * 1.0,
+          };
+          catPoseRef.current = nextPose;
+          catPoseElapsedRef.current = 0;
+          catPoseDurationRef.current = durationMap[nextPose];
+          catPoseTimerRef.current = durationMap[nextPose];
+        }
+
+        const catBodyDist = Math.hypot(
+          player.x - TEA_CABIN_2F_CAT.cx / TILE_SIZE,
+          player.y - TEA_CABIN_2F_CAT.baseY / TILE_SIZE
+        );
+        const inCatProximity =
+          !isTransitioningRef.current &&
+          !showIntroRef.current &&
+          catBodyDist <= TEA_CABIN_2F_CAT.proximityRadius;
+        if (inCatProximity && !catWasNearRef.current) {
+          if (timeSec - catLastSoundTimeRef.current >= 4.0) {
+            catLastSoundTimeRef.current = timeSec;
+            soundEngine.playCatProximityChirp();
+            cabin.catHappyUntil = timeSec + 1.8;
+            spawnParticle(
+              TEA_CABIN_2F_CAT.cx + (Math.random() - 0.5) * 6,
+              TEA_CABIN_2F_CAT.baseY - 17,
+              'note',
+              (Math.random() - 0.5) * 5,
+              -10,
+              0.9,
+              '#FFE58F'
+            );
+            if (catPoseRef.current === 'loafing') {
+              catPoseRef.current = 'stretching';
+              catPoseElapsedRef.current = 0;
+              catPoseDurationRef.current = 2.6;
+              catPoseTimerRef.current = 2.6;
+            }
+          }
+        }
+        catWasNearRef.current = inCatProximity;
+      }
+
+      const readingNookDist = Math.hypot(
+        player.x - TEA_CABIN_2F_READING_NOOK.interactX,
+        player.y - TEA_CABIN_2F_READING_NOOK.interactY
+      );
+      const catDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CAT.interactX,
+        player.y - TEA_CABIN_2F_CAT.interactY
+      );
+      const clothesRackDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CLOTHES_RACK.interactX,
+        player.y - TEA_CABIN_2F_CLOTHES_RACK.interactY
+      );
+      const wardrobeDist = Math.hypot(
+        player.x - TEA_CABIN_2F_WARDROBE.interactX,
+        player.y - TEA_CABIN_2F_WARDROBE.interactY
+      );
+      const mirrorDist = Math.hypot(
+        player.x - TEA_CABIN_2F_MIRROR.interactX,
+        player.y - TEA_CABIN_2F_MIRROR.interactY
+      );
+      const curtainDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CURTAIN.interactX,
+        player.y - TEA_CABIN_2F_CURTAIN.interactY
+      );
+      const floorLampDist = Math.hypot(
+        player.x - TEA_CABIN_2F_FLOOR_LAMP.interactX,
+        player.y - TEA_CABIN_2F_FLOOR_LAMP.interactY
+      );
+      const nightstandDist = Math.hypot(
+        player.x - TEA_CABIN_2F_NIGHTSTAND.interactX,
+        player.y - TEA_CABIN_2F_NIGHTSTAND.interactY
+      );
+      const bedDist = Math.hypot(
+        player.x - TEA_CABIN_2F_BED.interactX,
+        player.y - TEA_CABIN_2F_BED.interactY
+      );
+
+      type Target2FId =
+        | 'nook'
+        | 'cat'
+        | 'rack'
+        | 'wardrobe'
+        | 'mirror'
+        | 'curtain'
+        | 'lamp'
+        | 'nightstand'
+        | 'bed';
+      let nearest2FTarget: Target2FId | null = null;
+      if (sceneRef.current === 'tea_cabin_2f' && !dialogueRef.current && !shelfStorageOpenRef.current) {
+        const inRange: Array<{ id: Target2FId; d: number }> = [];
+        if (readingNookDist <= TEA_CABIN_2F_READING_NOOK.interactRadius) {
+          inRange.push({ id: 'nook', d: readingNookDist });
+        }
+        if (catDist <= TEA_CABIN_2F_CAT.interactRadius) {
+          inRange.push({ id: 'cat', d: catDist });
+        }
+        if (clothesRackDist <= TEA_CABIN_2F_CLOTHES_RACK.interactRadius) {
+          inRange.push({ id: 'rack', d: clothesRackDist });
+        }
+        if (wardrobeDist <= TEA_CABIN_2F_WARDROBE.interactRadius) {
+          inRange.push({ id: 'wardrobe', d: wardrobeDist });
+        }
+        if (mirrorDist <= TEA_CABIN_2F_MIRROR.interactRadius) {
+          inRange.push({ id: 'mirror', d: mirrorDist });
+        }
+        if (curtainDist <= TEA_CABIN_2F_CURTAIN.interactRadius) {
+          inRange.push({ id: 'curtain', d: curtainDist });
+        }
+        if (floorLampDist <= TEA_CABIN_2F_FLOOR_LAMP.interactRadius) {
+          inRange.push({ id: 'lamp', d: floorLampDist });
+        }
+        if (nightstandDist <= TEA_CABIN_2F_NIGHTSTAND.interactRadius) {
+          inRange.push({ id: 'nightstand', d: nightstandDist });
+        }
+        if (bedDist <= TEA_CABIN_2F_BED.interactRadius) {
+          inRange.push({ id: 'bed', d: bedDist });
+        }
+        if (inRange.length > 0) {
+          inRange.sort((a, b) => a.d - b.d);
+          nearest2FTarget = inRange[0].id;
+        }
+      }
+
+      const nearTeaCabin2FReadingNook = nearest2FTarget === 'nook';
+      const nearTeaCabin2FCat = nearest2FTarget === 'cat';
+      const nearTeaCabin2FClothesRack = nearest2FTarget === 'rack';
+      const nearTeaCabin2FWardrobe = nearest2FTarget === 'wardrobe';
+      const nearTeaCabin2FMirror = nearest2FTarget === 'mirror';
+      const nearTeaCabin2FCurtain = nearest2FTarget === 'curtain';
+      const nearTeaCabin2FFloorLamp = nearest2FTarget === 'lamp';
+      const nearTeaCabin2FNightstand = nearest2FTarget === 'nightstand';
+      const nearTeaCabin2FBed = nearest2FTarget === 'bed';
 
       const nearTeaCabinClock =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
         Math.hypot(player.x - TEA_CABIN_CLOCK.interactX, player.y - TEA_CABIN_CLOCK.interactY) <=
           TEA_CABIN_CLOCK.interactRadius;
 
       const nearTeaCabinFireplace =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
         Math.hypot(
           player.x - TEA_CABIN_FIREPLACE.interactX,
           player.y - TEA_CABIN_FIREPLACE.interactY
         ) <= TEA_CABIN_FIREPLACE.interactRadius;
 
+      const nearTeaCabinShelf =
+        sceneRef.current === 'tea_cabin' &&
+        !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
+        Math.hypot(player.x - TEA_CABIN_SHELF.interactX, player.y - TEA_CABIN_SHELF.interactY) <=
+          TEA_CABIN_SHELF.interactRadius;
+
       const nearTeaCabinScreen =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
         Math.hypot(
           player.x - TEA_CABIN_SCREEN.interactX,
           player.y - TEA_CABIN_SCREEN.interactY
         ) <= TEA_CABIN_SCREEN.interactRadius;
 
+      const nearestPlantMatch =
+        sceneRef.current === 'tea_cabin' && !dialogueRef.current
+          ? findNearestTeaCabinPlant(player.x, player.y)
+          : null;
+
+      const teaOnCooldown = now < teaCooldownUntilRef.current;
+      const teaTableDist = Math.hypot(
+        player.x - TEA_CABIN_TEA_SET.table.interactX,
+        player.y - TEA_CABIN_TEA_SET.table.interactY
+      );
+      const teaTableInRange =
+        !teaOnCooldown && teaTableDist <= TEA_CABIN_TEA_SET.table.interactRadius;
+      const nearTeaCabinPlant: TeaCabinPlantId | null =
+        nearestPlantMatch && (!teaTableInRange || nearestPlantMatch.dist <= teaTableDist)
+          ? nearestPlantMatch.id
+          : null;
+
       const nearTeaCabinTable =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
-        Math.hypot(
-          player.x - TEA_CABIN_TEA_SET.table.interactX,
-          player.y - TEA_CABIN_TEA_SET.table.interactY
-        ) <= TEA_CABIN_TEA_SET.table.interactRadius;
+        nearTeaCabinPlant === null &&
+        teaTableInRange;
 
       const nearTeaCabinMasterChair =
         sceneRef.current === 'tea_cabin' &&
@@ -1596,16 +2470,35 @@ export default function App() {
               nearTeaCabinFireplace,
               nearTeaCabinScreen,
               nearTeaCabinTable,
-              nearTeaCabinMasterChair
+              nearTeaCabinMasterChair,
+              nearTeaCabinPlant,
+              nearTeaCabinShelf
             );
           } else if (sceneRef.current === 'tea_cabin_2f') {
+            const catPoseProgress =
+              catPoseDurationRef.current > 0
+                ? Math.min(1, catPoseElapsedRef.current / catPoseDurationRef.current)
+                : 0;
             renderTeaCabin2FScene(
               ctx,
               player,
               cabin,
               particlesRef.current,
               timeSec,
-              nearTeaCabinStairs
+              nearTeaCabinStairs,
+              nearTeaCabin2FReadingNook,
+              nearTeaCabin2FClothesRack,
+              nearTeaCabin2FWardrobe,
+              nearTeaCabin2FMirror,
+              nearTeaCabin2FCurtain,
+              dressingCurtainProgressRef.current,
+              mirrorGlintTimerRef.current,
+              nearTeaCabin2FFloorLamp,
+              nearTeaCabin2FNightstand,
+              nearTeaCabin2FBed,
+              catPoseRef.current,
+              catPoseProgress,
+              nearTeaCabin2FCat
             );
           } else {
             renderValleyScene(
@@ -1627,13 +2520,24 @@ export default function App() {
   }, [
     closeDialogue,
     enterScene,
+    inspectTeaCabin2FNightstand,
+    inspectTeaCabin2FReadingNook,
     inspectTeaCabinClock,
     inspectTeaCabinMasterChair,
+    inspectTeaCabinPlant,
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactTeaCabin2FBed,
+    interactTeaCabin2FCat,
+    interactTeaCabin2FClothesRack,
+    interactTeaCabin2FMirror,
+    interactTeaCabin2FWardrobe,
+    openTeaCabinShelf,
     spawnParticle,
     talkToNpc,
+    toggleTeaCabin2FCurtain,
+    toggleTeaCabin2FFloorLamp,
     toggleTeaCabinFireplace,
     toggleTeaCabinWindow,
   ]);
@@ -1678,6 +2582,70 @@ export default function App() {
     return tx >= 9.7 && tx <= 12.75 && ty >= 0.25 && ty <= 2.9;
   };
 
+  const isPointOnTeaCabinShelf = (tx: number, ty: number) => {
+    return tx >= 6.4 && tx <= 9.0 && ty >= 0.25 && ty <= 2.85;
+  };
+
+  const isPointOnTeaCabinTable = (tx: number, ty: number) => {
+    return tx >= 11.85 && tx <= 13.65 && ty >= 7.85 && ty <= 9.2;
+  };
+
+  const isPointOnTeaCabin2FReadingNook = (tx: number, ty: number) => {
+    return tx >= 1.15 && tx <= 4.18 && ty >= 0.7 && ty <= 4.8;
+  };
+
+  const isPointOnTeaCabin2FCat = (tx: number, ty: number) => {
+    return tx >= 4.18 && tx <= 5.38 && ty >= 2.55 && ty <= 4.05;
+  };
+
+  const isPointOnTeaCabin2FFloorLamp = (tx: number, ty: number) => {
+    return tx >= 10.0 && tx <= 10.85 && ty >= 0.65 && ty <= 2.95;
+  };
+
+  const isPointOnTeaCabin2FNightstand = (tx: number, ty: number) => {
+    return tx >= 10.85 && tx <= 11.88 && ty >= 1.35 && ty <= 2.95;
+  };
+
+  const isPointOnTeaCabin2FBed = (tx: number, ty: number) => {
+    return tx >= 11.95 && tx <= 14.85 && ty >= 0.8 && ty <= 4.15;
+  };
+
+  const isPointOnTeaCabin2FClothesRack = (tx: number, ty: number) => {
+    return tx >= 9.2 && tx <= 10.65 && ty >= 5.2 && ty <= 7.5;
+  };
+
+  const isPointOnTeaCabin2FWardrobe = (tx: number, ty: number) => {
+    return tx >= 10.7 && tx <= 12.65 && ty >= 4.8 && ty <= 7.45;
+  };
+
+  const isPointOnTeaCabin2FMirror = (tx: number, ty: number) => {
+    return tx >= 9.5 && tx <= 10.55 && ty >= 7.65 && ty <= 9.9;
+  };
+
+  const isPointOnTeaCabin2FCurtain = (tx: number, ty: number) => {
+    if (cabinRef.current.dressingCurtainClosed) {
+      return tx >= 12.75 && tx <= 14.95 && ty >= 7.3 && ty <= 9.85;
+    }
+    const onTopRail = tx >= 12.75 && tx <= 14.95 && ty >= 7.3 && ty <= 8.35;
+    const onLeftPanel = tx >= 12.75 && tx <= 13.35 && ty >= 7.3 && ty <= 9.85;
+    const onRightPanel = tx >= 14.35 && tx <= 14.95 && ty >= 7.3 && ty <= 9.85;
+    return onTopRail || onLeftPanel || onRightPanel;
+  };
+
+  const getTeaCabinClickedPlant = (tx: number, ty: number): TeaCabinPlantId | null => {
+    const pxX = tx * TILE_SIZE;
+    const pxY = ty * TILE_SIZE;
+    for (let i = TEA_CABIN_PLANTS.length - 1; i >= 0; i--) {
+      const p = TEA_CABIN_PLANTS[i];
+      const halfW = p.id === 'orchid' ? 8 : 7;
+      const topH = p.id === 'bamboo' ? 35 : p.id === 'camellia' ? 23 : 21;
+      if (pxX >= p.cx - halfW && pxX <= p.cx + halfW && pxY >= p.baseY - topH && pxY <= p.baseY + 2) {
+        return p.id;
+      }
+    }
+    return null;
+  };
+
   const getCourtyardClickedSpot = (tx: number, ty: number): CourtyardInteractId | null => {
     if (tx >= 7.1 && tx <= 8.9 && ty >= 1.9 && ty <= 3.55) return 'cabin_door';
     if (tx >= 3.6 && tx <= 4.8 && ty >= 4.4 && ty <= 6.2) return 'stone_lantern';
@@ -1687,7 +2655,7 @@ export default function App() {
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (isTransitioningRef.current) return;
+    if (isTransitioningRef.current || shelfStorageOpenRef.current) return;
     const coords = getTileCoords(e);
     if (!coords) return;
 
@@ -1745,6 +2713,7 @@ export default function App() {
         pendingWindowRef.current = false;
         pendingClockRef.current = false;
         pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
         const dist = Math.hypot(
           player.x - TEA_CABIN_STAIRS.interactX,
           player.y - TEA_CABIN_STAIRS.interactY
@@ -1758,10 +2727,31 @@ export default function App() {
         }
         return;
       }
+      if (isPointOnTeaCabinShelf(coords.tx, coords.ty)) {
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingTeaTableRef.current = false;
+        pendingPlantRef.current = null;
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_SHELF.interactX,
+          player.y - TEA_CABIN_SHELF.interactY
+        );
+        if (dist <= TEA_CABIN_SHELF.interactRadius) {
+          openTeaCabinShelf();
+        } else {
+          player.targetX = TEA_CABIN_SHELF.interactX;
+          player.targetY = TEA_CABIN_SHELF.interactY;
+          pendingShelfRef.current = true;
+        }
+        return;
+      }
       if (isPointOnTeaCabinFireplace(coords.tx, coords.ty)) {
         pendingWindowRef.current = false;
         pendingStairsRef.current = false;
         pendingClockRef.current = false;
+        pendingShelfRef.current = false;
         const dist = Math.hypot(
           player.x - TEA_CABIN_FIREPLACE.interactX,
           player.y - TEA_CABIN_FIREPLACE.interactY
@@ -1779,6 +2769,7 @@ export default function App() {
         pendingWindowRef.current = false;
         pendingStairsRef.current = false;
         pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
         const dist = Math.hypot(
           player.x - TEA_CABIN_CLOCK.interactX,
           player.y - TEA_CABIN_CLOCK.interactY
@@ -1796,6 +2787,7 @@ export default function App() {
         pendingStairsRef.current = false;
         pendingClockRef.current = false;
         pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
         const dist = Math.hypot(
           player.x - TEA_CABIN_WINDOW.interactX,
           player.y - TEA_CABIN_WINDOW.interactY
@@ -1809,17 +2801,77 @@ export default function App() {
         }
         return;
       }
+      if (
+        isPointOnTeaCabinTable(coords.tx, coords.ty) &&
+        performance.now() >= teaCooldownUntilRef.current
+      ) {
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        pendingPlantRef.current = null;
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_TEA_SET.table.interactX,
+          player.y - TEA_CABIN_TEA_SET.table.interactY
+        );
+        if (dist <= TEA_CABIN_TEA_SET.table.interactRadius) {
+          inspectTeaCabinTable();
+        } else {
+          player.targetX = TEA_CABIN_TEA_SET.table.interactX;
+          player.targetY = TEA_CABIN_TEA_SET.table.interactY;
+          pendingTeaTableRef.current = true;
+        }
+        return;
+      }
+      const clickedPlantId = getTeaCabinClickedPlant(coords.tx, coords.ty);
+      if (clickedPlantId) {
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        pendingTeaTableRef.current = false;
+        const plant = TEA_CABIN_PLANTS.find((p) => p.id === clickedPlantId);
+        if (plant) {
+          const dist = Math.hypot(player.x - plant.interactX, player.y - plant.interactY);
+          if (dist <= plant.interactRadius) {
+            inspectTeaCabinPlant(clickedPlantId);
+          } else {
+            player.targetX = plant.interactX;
+            player.targetY = plant.interactY;
+            pendingPlantRef.current = clickedPlantId;
+          }
+          return;
+        }
+      }
       pendingWindowRef.current = false;
       pendingStairsRef.current = false;
       pendingClockRef.current = false;
       pendingFireplaceRef.current = false;
+      pendingShelfRef.current = false;
+      pendingTeaTableRef.current = false;
+      pendingPlantRef.current = null;
       player.targetX = Math.max(1.25, Math.min(14.75, coords.tx));
       player.targetY = Math.max(2.5, Math.min(10.65, coords.ty));
       return;
     }
 
     if (sceneRef.current === 'tea_cabin_2f') {
+      const clear2FPending = () => {
+        pendingStairsRef.current = false;
+        pendingReadingNookRef.current = false;
+        pendingClothesRackRef.current = false;
+        pendingWardrobeRef.current = false;
+        pendingMirrorRef.current = false;
+        pendingCurtainRef.current = false;
+        pendingFloorLampRef.current = false;
+        pendingNightstandRef.current = false;
+        pendingBedRef.current = false;
+        pendingCatRef.current = false;
+      };
       if (isPointOnTeaCabinStairs(coords.tx, coords.ty)) {
+        clear2FPending();
         const dist = Math.hypot(
           player.x - TEA_CABIN_STAIRS.interactX,
           player.y - TEA_CABIN_STAIRS.interactY
@@ -1833,7 +2885,142 @@ export default function App() {
         }
         return;
       }
-      pendingStairsRef.current = false;
+      if (isPointOnTeaCabin2FCat(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_CAT.interactX,
+          player.y - TEA_CABIN_2F_CAT.interactY
+        );
+        if (dist <= TEA_CABIN_2F_CAT.interactRadius) {
+          interactTeaCabin2FCat();
+        } else {
+          player.targetX = TEA_CABIN_2F_CAT.interactX;
+          player.targetY = TEA_CABIN_2F_CAT.interactY;
+          pendingCatRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FReadingNook(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_READING_NOOK.interactX,
+          player.y - TEA_CABIN_2F_READING_NOOK.interactY
+        );
+        if (dist <= TEA_CABIN_2F_READING_NOOK.interactRadius) {
+          inspectTeaCabin2FReadingNook();
+        } else {
+          player.targetX = TEA_CABIN_2F_READING_NOOK.interactX;
+          player.targetY = TEA_CABIN_2F_READING_NOOK.interactY;
+          pendingReadingNookRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FFloorLamp(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_FLOOR_LAMP.interactX,
+          player.y - TEA_CABIN_2F_FLOOR_LAMP.interactY
+        );
+        if (dist <= TEA_CABIN_2F_FLOOR_LAMP.interactRadius) {
+          toggleTeaCabin2FFloorLamp();
+        } else {
+          player.targetX = TEA_CABIN_2F_FLOOR_LAMP.interactX;
+          player.targetY = TEA_CABIN_2F_FLOOR_LAMP.interactY;
+          pendingFloorLampRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FNightstand(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_NIGHTSTAND.interactX,
+          player.y - TEA_CABIN_2F_NIGHTSTAND.interactY
+        );
+        if (dist <= TEA_CABIN_2F_NIGHTSTAND.interactRadius) {
+          inspectTeaCabin2FNightstand();
+        } else {
+          player.targetX = TEA_CABIN_2F_NIGHTSTAND.interactX;
+          player.targetY = TEA_CABIN_2F_NIGHTSTAND.interactY;
+          pendingNightstandRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FBed(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_BED.interactX,
+          player.y - TEA_CABIN_2F_BED.interactY
+        );
+        if (dist <= TEA_CABIN_2F_BED.interactRadius) {
+          interactTeaCabin2FBed();
+        } else {
+          player.targetX = TEA_CABIN_2F_BED.walkX;
+          player.targetY = TEA_CABIN_2F_BED.walkY;
+          pendingBedRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FCurtain(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_CURTAIN.interactX,
+          player.y - TEA_CABIN_2F_CURTAIN.interactY
+        );
+        if (dist <= TEA_CABIN_2F_CURTAIN.interactRadius) {
+          toggleTeaCabin2FCurtain();
+        } else {
+          player.targetX = TEA_CABIN_2F_CURTAIN.walkX;
+          player.targetY = TEA_CABIN_2F_CURTAIN.walkY;
+          pendingCurtainRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FWardrobe(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_WARDROBE.interactX,
+          player.y - TEA_CABIN_2F_WARDROBE.interactY
+        );
+        if (dist <= TEA_CABIN_2F_WARDROBE.interactRadius) {
+          interactTeaCabin2FWardrobe();
+        } else {
+          player.targetX = TEA_CABIN_2F_WARDROBE.interactX;
+          player.targetY = TEA_CABIN_2F_WARDROBE.interactY;
+          pendingWardrobeRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FClothesRack(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_CLOTHES_RACK.interactX,
+          player.y - TEA_CABIN_2F_CLOTHES_RACK.interactY
+        );
+        if (dist <= TEA_CABIN_2F_CLOTHES_RACK.interactRadius) {
+          interactTeaCabin2FClothesRack();
+        } else {
+          player.targetX = TEA_CABIN_2F_CLOTHES_RACK.interactX;
+          player.targetY = TEA_CABIN_2F_CLOTHES_RACK.interactY;
+          pendingClothesRackRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FMirror(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_MIRROR.interactX,
+          player.y - TEA_CABIN_2F_MIRROR.interactY
+        );
+        if (dist <= TEA_CABIN_2F_MIRROR.interactRadius) {
+          interactTeaCabin2FMirror();
+        } else {
+          player.targetX = TEA_CABIN_2F_MIRROR.interactX;
+          player.targetY = TEA_CABIN_2F_MIRROR.interactY;
+          pendingMirrorRef.current = true;
+        }
+        return;
+      }
+      clear2FPending();
       player.targetX = Math.max(1.25, Math.min(14.75, coords.tx));
       player.targetY = Math.max(2.5, Math.min(10.65, coords.ty));
       return;
@@ -1862,6 +3049,10 @@ export default function App() {
   };
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (shelfStorageOpenRef.current) {
+      setIsHoveringInteractive(false);
+      return;
+    }
     const coords = getTileCoords(e);
     if (!coords) return;
     if (sceneRef.current === 'cabin') {
@@ -1874,11 +3065,26 @@ export default function App() {
       setIsHoveringInteractive(
         isPointOnTeaCabinWindow(coords.tx, coords.ty) ||
           isPointOnTeaCabinStairs(coords.tx, coords.ty) ||
+          isPointOnTeaCabinShelf(coords.tx, coords.ty) ||
           isPointOnTeaCabinClock(coords.tx, coords.ty) ||
-          isPointOnTeaCabinFireplace(coords.tx, coords.ty)
+          isPointOnTeaCabinFireplace(coords.tx, coords.ty) ||
+          (isPointOnTeaCabinTable(coords.tx, coords.ty) &&
+            performance.now() >= teaCooldownUntilRef.current) ||
+          getTeaCabinClickedPlant(coords.tx, coords.ty) !== null
       );
     } else if (sceneRef.current === 'tea_cabin_2f') {
-      setIsHoveringInteractive(isPointOnTeaCabinStairs(coords.tx, coords.ty));
+      setIsHoveringInteractive(
+        isPointOnTeaCabinStairs(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FReadingNook(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FCat(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FFloorLamp(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FNightstand(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FBed(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FCurtain(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FWardrobe(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FClothesRack(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FMirror(coords.tx, coords.ty)
+      );
     } else {
       setIsHoveringInteractive(false);
     }
@@ -1959,12 +3165,14 @@ export default function App() {
           {!showIntro && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[#080508] transition-opacity duration-500 z-40"
+              className={`pointer-events-none absolute inset-0 bg-[#080508] transition-opacity z-40 ${
+                slowFadeTransition ? 'duration-[1600ms] ease-in-out' : 'duration-500'
+              }`}
               style={{ opacity: wakeFadeOpacity }}
             />
           )}
 
-          {!showIntro && areaBanner && (
+          {!showIntro && areaBanner && !(dialogue?.position === 'top') && (
             <div className="pointer-events-none absolute top-3.5 right-3.5 sm:top-4 sm:right-4 z-30 stardew-panel px-4 py-1.5 rounded-sm text-xs sm:text-sm font-bold tracking-wider text-[#5b2a10] shadow-md">
               {areaBanner}
             </div>
@@ -1976,9 +3184,11 @@ export default function App() {
               role="dialog"
               aria-live="polite"
               onClick={advanceDialogue}
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[92%] max-w-xl cursor-pointer z-30"
+              className={`absolute left-1/2 -translate-x-1/2 w-[92%] max-w-xl cursor-pointer z-30 ${
+                dialogue.position === 'top' ? 'top-3.5' : 'bottom-3'
+              }`}
             >
-              {dialogue.npcPortrait && (
+              {dialogue.position !== 'top' && dialogue.npcPortrait && (
                 <img
                   src={dialogue.npcPortrait}
                   alt={`${dialogue.speaker}立绘`}
@@ -1986,7 +3196,7 @@ export default function App() {
                   className="pixel-canvas pointer-events-none absolute bottom-[calc(100%-3px)] left-3 sm:left-4 h-28 sm:h-36 w-auto object-contain drop-shadow-[2px_3px_0_rgba(40,18,8,0.45)] z-10"
                 />
               )}
-              {(dialogue.playerPortrait || dialogue.npcId) && (
+              {dialogue.position !== 'top' && (dialogue.playerPortrait || dialogue.npcId) && (
                 <img
                   src={dialogue.playerPortrait ?? PLAYER_PORTRAIT_PATH}
                   alt="主角立绘"
@@ -2026,6 +3236,10 @@ export default function App() {
                 )}
               </div>
             </div>
+          )}
+
+          {!showIntro && activeSceneState === 'tea_cabin' && shelfStorageOpen && (
+            <ShelfStorageModal items={shelfItems} onClose={closeTeaCabinShelf} />
           )}
         </div>
 
