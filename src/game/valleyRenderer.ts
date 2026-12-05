@@ -49,20 +49,56 @@ function drawSkyBackdrop(
   horizonScreenY: number,
   camZoom: number,
   pan: number,
-  timeSec: number
+  timeSec: number,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>
 ) {
   const skyH = Math.max(80, Math.ceil(horizonScreenY + 48 * camZoom));
-  const bands: ReadonlyArray<{ stop: number; color: string }> = [
-    { stop: 0.0, color: '#1B2850' },
-    { stop: 0.14, color: '#273D70' },
-    { stop: 0.28, color: '#395A94' },
-    { stop: 0.43, color: '#557DB4' },
-    { stop: 0.57, color: '#78A2CB' },
-    { stop: 0.70, color: '#AAC0D4' },
-    { stop: 0.81, color: '#DAAEA2' },
-    { stop: 0.91, color: '#F3BF85' },
-    { stop: 1.0, color: '#FFE59E' },
-  ];
+  const isRainy = env.weather === 'rainy';
+  const isNight = env.timeOfDay === 'night';
+  const isSunset = env.timeOfDay === 'sunset';
+
+  const bands: ReadonlyArray<{ stop: number; color: string }> = isRainy
+    ? isNight
+      ? [
+          { stop: 0.0, color: '#10182B' },
+          { stop: 0.3, color: '#18243D' },
+          { stop: 0.65, color: '#243554' },
+          { stop: 1.0, color: '#34496D' },
+        ]
+      : [
+          { stop: 0.0, color: '#334359' },
+          { stop: 0.25, color: '#475A72' },
+          { stop: 0.52, color: '#5F738C' },
+          { stop: 0.78, color: '#788CA3' },
+          { stop: 1.0, color: '#94A6B8' },
+        ]
+    : isNight
+      ? [
+          { stop: 0.0, color: '#0A1026' },
+          { stop: 0.28, color: '#131F44' },
+          { stop: 0.62, color: '#1E3166' },
+          { stop: 1.0, color: '#314D88' },
+        ]
+      : isSunset
+        ? [
+            { stop: 0.0, color: '#262A56' },
+            { stop: 0.24, color: '#4E3C6E' },
+            { stop: 0.5, color: '#8F4D6C' },
+            { stop: 0.74, color: '#D16F5A' },
+            { stop: 0.9, color: '#F09A5C' },
+            { stop: 1.0, color: '#FFD282' },
+          ]
+        : [
+            { stop: 0.0, color: '#1B2850' },
+            { stop: 0.14, color: '#273D70' },
+            { stop: 0.28, color: '#395A94' },
+            { stop: 0.43, color: '#557DB4' },
+            { stop: 0.57, color: '#78A2CB' },
+            { stop: 0.70, color: '#AAC0D4' },
+            { stop: 0.81, color: '#DAAEA2' },
+            { stop: 0.91, color: '#F3BF85' },
+            { stop: 1.0, color: '#FFE59E' },
+          ];
 
   const step = 3;
   for (let y = 0; y < skyH; y += step) {
@@ -82,33 +118,69 @@ function drawSkyBackdrop(
     ctx.fillRect(0, y, VALLEY_WIDTH, step);
   }
 
-  // Morning stars near zenith
-  const stars = [
-    { x: 42, y: 16 },
-    { x: 98, y: 26 },
-    { x: 158, y: 12 },
-    { x: 222, y: 21 },
-    { x: 292, y: 14 },
-    { x: 368, y: 24 },
-    { x: 438, y: 15 },
-    { x: 482, y: 31 },
-  ];
-  for (let i = 0; i < stars.length; i++) {
-    const tw = 0.22 + Math.sin(timeSec * 2.1 + i * 1.5) * 0.2;
-    ctx.fillStyle = `rgba(255, 250, 224, ${(tw * (0.3 + pan * 0.7)).toFixed(2)})`;
-    ctx.fillRect(stars[i].x, stars[i].y, 1, 1);
+  // Stars (brighter on clear nights, hidden in rainy overcast)
+  if (!isRainy) {
+    const stars = [
+      { x: 42, y: 16 },
+      { x: 98, y: 26 },
+      { x: 158, y: 12 },
+      { x: 222, y: 21 },
+      { x: 292, y: 14 },
+      { x: 368, y: 24 },
+      { x: 438, y: 15 },
+      { x: 482, y: 31 },
+      { x: 74, y: 42 },
+      { x: 262, y: 36 },
+      { x: 410, y: 40 },
+    ];
+    for (let i = 0; i < stars.length; i++) {
+      const tw = (isNight ? 0.55 : 0.22) + Math.sin(timeSec * 2.1 + i * 1.5) * 0.22;
+      const alpha = isNight ? tw : tw * (0.3 + pan * 0.7);
+      ctx.fillStyle = `rgba(255, 250, 224, ${Math.max(0, alpha).toFixed(2)})`;
+      ctx.fillRect(stars[i].x, stars[i].y, 1, 1);
+    }
   }
 
-  // Blazing Rising Sun over the eastern mountain gorge
   const sunX = 342;
   const sunY = Math.round(horizonScreenY - 18);
 
+  if (isRainy) {
+    // Soft diffused overcast glow behind storm clouds
+    ctx.save();
+    const mist = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 96);
+    mist.addColorStop(0, isNight ? 'rgba(130, 155, 195, 0.14)' : 'rgba(206, 220, 236, 0.24)');
+    mist.addColorStop(1, 'rgba(160, 180, 205, 0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(sunX - 96, Math.max(0, sunY - 96), 192, 192);
+    ctx.restore();
+    return;
+  }
+
+  if (isNight) {
+    // Silver crescent/full moon with serene radial moonlight halo
+    const moonX = 356;
+    const moonY = Math.max(28, Math.round(horizonScreenY - 64));
+    ctx.save();
+    const moonHalo = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, 84);
+    moonHalo.addColorStop(0, 'rgba(220, 238, 255, 0.34)');
+    moonHalo.addColorStop(0.45, 'rgba(155, 194, 248, 0.14)');
+    moonHalo.addColorStop(1, 'rgba(110, 150, 220, 0)');
+    ctx.fillStyle = moonHalo;
+    ctx.fillRect(moonX - 84, Math.max(0, moonY - 84), 168, 168);
+    ctx.restore();
+    fillBlob(ctx, moonX, moonY, 13, 12, '#DDEEFF');
+    fillBlob(ctx, moonX - 2, moonY - 2, 8, 7, '#F6FAFF');
+    return;
+  }
+
+  // Rising/Setting Sun over the eastern mountain gorge
   ctx.save();
-  const rayPulse = 0.085 + Math.sin(timeSec * 0.85) * 0.025;
+  const isSunny = env.weather === 'sunny';
+  const rayPulse = (isSunny ? 0.115 : 0.085) + Math.sin(timeSec * 0.85) * 0.025;
   const rays = [-1.22, -0.86, -0.52, -0.18, 0.16, 0.52, 0.88];
   for (let i = 0; i < rays.length; i++) {
     const angle = rays[i] + Math.sin(timeSec * 0.3 + i) * 0.02;
-    const len = 270;
+    const len = isSunny ? 300 : 270;
     const spread = 0.065 + (i % 2) * 0.025;
     ctx.fillStyle = `rgba(255, 232, 165, ${(rayPulse * (i % 2 === 0 ? 1 : 0.72)).toFixed(3)})`;
     ctx.beginPath();
@@ -117,6 +189,21 @@ function drawSkyBackdrop(
     ctx.lineTo(sunX + Math.sin(angle + spread) * len, sunY - Math.cos(angle + spread) * len);
     ctx.closePath();
     ctx.fill();
+  }
+
+  if (isSunny) {
+    const halo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 135);
+    halo.addColorStop(
+      0,
+      isSunset ? 'rgba(255, 198, 122, 0.34)' : 'rgba(255, 245, 192, 0.32)'
+    );
+    halo.addColorStop(
+      0.45,
+      isSunset ? 'rgba(255, 148, 86, 0.16)' : 'rgba(255, 224, 146, 0.14)'
+    );
+    halo.addColorStop(1, 'rgba(255, 210, 130, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(sunX - 135, Math.max(0, sunY - 135), 270, 270);
   }
   ctx.restore();
 
@@ -132,12 +219,13 @@ function drawSculptedCloud(
   cx: number,
   cy: number,
   scale: number,
-  warmRim: boolean
+  warmRim: boolean,
+  stormy = false
 ) {
   const s = scale;
-  const under = warmRim ? '#D69E9D' : '#B5C5DF';
-  const body = warmRim ? '#FDEAE0' : '#EDF2FB';
-  const crown = '#FFFDF7';
+  const under = stormy ? '#5C6C82' : warmRim ? '#D69E9D' : '#B5C5DF';
+  const body = stormy ? '#7E90A8' : warmRim ? '#FDEAE0' : '#EDF2FB';
+  const crown = stormy ? '#A1B2C8' : '#FFFDF7';
   const rim = warmRim ? '#FFC78A' : '#FFFFFF';
 
   const lobes = [
@@ -151,11 +239,18 @@ function drawSculptedCloud(
   for (const l of lobes) fillBlob(ctx, cx + l.dx, cy + l.dy, l.rx, l.ry, body);
   fillBlob(ctx, cx - 4 * s, cy - 4 * s, 12 * s, 5 * s, crown);
   fillBlob(ctx, cx + 6 * s, cy - 3 * s, 9 * s, 4 * s, crown);
-  if (warmRim) fillBlob(ctx, cx + 2 * s, cy + 5 * s, 16 * s, 2 * s, rim);
+  if (warmRim && !stormy) fillBlob(ctx, cx + 2 * s, cy + 5 * s, 16 * s, 2 * s, rim);
 }
 
-function drawClouds(ctx: CanvasRenderingContext2D, horizonY: number, timeSec: number) {
-  const drift = timeSec * 2.2;
+function drawClouds(
+  ctx: CanvasRenderingContext2D,
+  horizonY: number,
+  timeSec: number,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>
+) {
+  const speedBoost = env.weather === 'breezy' ? 4.2 : 2.2;
+  const drift = timeSec * speedBoost;
+  const stormy = env.weather === 'rainy';
   const clouds = [
     { baseX: 62, yOff: -108, scale: 1.0, speed: 0.65, warm: false },
     { baseX: 204, yOff: -124, scale: 1.25, speed: 0.5, warm: false },
@@ -170,7 +265,7 @@ function drawClouds(ctx: CanvasRenderingContext2D, horizonY: number, timeSec: nu
     const cx = rawX - 50;
     const cy = horizonY + c.yOff;
     if (cy > -40 && cy < horizonY + 14) {
-      drawSculptedCloud(ctx, cx, cy, c.scale, c.warm);
+      drawSculptedCloud(ctx, cx, cy, c.scale, c.warm && env.timeOfDay !== 'night', stormy);
     }
   }
 }
@@ -1103,7 +1198,8 @@ function drawUnifiedWorldContent(
   playerWorldY: number,
   playerWalking: boolean,
   walkFrame: number,
-  timeSec: number
+  timeSec: number,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>
 ) {
   const plainTop = Math.round(horizonY + 16);
 
@@ -1251,6 +1347,9 @@ function drawUnifiedWorldContent(
   ];
   for (let i = 0; i < riverGlints.length; i++) {
     px(ctx, riverGlints[i].x + ((i + glint) % 2), riverGlints[i].y, 4, 1, '#FFEFA8');
+    if (env.weather === 'sunny' && Math.sin(timeSec * 4.2 + i * 1.3) > 0.35) {
+      px(ctx, riverGlints[i].x + 1, riverGlints[i].y - 1, 1, 3, '#FFFFFF');
+    }
   }
 
   // 5) SINGLE CONTINUOUS COBBLESTONE ROAD + VILLAGE BRANCHES (Never disconnects!)
@@ -1305,6 +1404,72 @@ function drawUnifiedWorldContent(
     fillBlob(ctx, cx + halfW + wobR, sy + 5, 3, 2, '#4A8239');
     px(ctx, cx - halfW + wobL, sy - 1, 1, 1, '#84C65E');
     px(ctx, cx + halfW + wobR, sy + 4, 1, 1, '#84C65E');
+  }
+
+  // Rainy cobblestone road & village plaza puddles with sky/lantern/player reflections
+  if (env.weather === 'rainy') {
+    const isNight = env.timeOfDay === 'night';
+    const isSunset = env.timeOfDay === 'sunset';
+    const rimCol = isNight ? 'rgba(18, 28, 50, 0.52)' : 'rgba(44, 58, 76, 0.44)';
+    const baseCol = isNight ? '#273A60' : isSunset ? '#685978' : '#5F84A6';
+    const skyCol = isNight ? '#3D588A' : isSunset ? '#9A7880' : '#89AED2';
+    const sheenCol = isNight ? '#82A6DA' : isSunset ? '#E4B29B' : '#CEE6FB';
+
+    const roadPuddles = [
+      { cx: getMainRoadX(264), cy: 264, rx: 6, ry: 2, warm: false },
+      { cx: getMainRoadX(294) + 2, cy: 294, rx: 8, ry: 3, warm: false },
+      { cx: getMainRoadX(326) - 2, cy: 326, rx: 10, ry: 4, warm: true },
+      { cx: getMainRoadX(360) + 3, cy: 360, rx: 12, ry: 4, warm: false },
+      { cx: getMainRoadX(396) - 2, cy: 396, rx: 14, ry: 5, warm: false },
+      { cx: 192, cy: plainTop + 56, rx: 7, ry: 3, warm: true },
+      { cx: 318, cy: plainTop + 58, rx: 7, ry: 3, warm: true },
+    ];
+    const pxPlayer = getMainRoadX(playerWorldY);
+
+    for (let i = 0; i < roadPuddles.length; i++) {
+      const p = roadPuddles[i];
+      fillBlob(ctx, p.cx, p.cy, p.rx + 1.5, p.ry + 1, rimCol);
+      fillBlob(ctx, p.cx, p.cy, p.rx, p.ry, baseCol);
+      fillBlob(ctx, p.cx - 1, p.cy, Math.max(2, p.rx - 2), Math.max(1, p.ry - 1), skyCol);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(p.cx, p.cy, p.rx, p.ry, 0, 0, Math.PI * 2);
+      ctx.clip();
+
+      const wobble = Math.round(Math.sin(timeSec * 3.5 + i * 1.7));
+      if (p.warm) {
+        ctx.fillStyle = isNight || isSunset ? 'rgba(255, 206, 98, 0.48)' : 'rgba(255, 232, 165, 0.24)';
+        ctx.fillRect(p.cx - 4 + wobble, p.cy - 1, 8, 2);
+      }
+
+      if (Math.abs(pxPlayer - p.cx) < p.rx + 9 && p.cy - playerWorldY >= -8 && p.cy - playerWorldY <= 20) {
+        ctx.globalAlpha = isNight ? 0.34 : 0.42;
+        ctx.fillStyle = '#4E8285';
+        ctx.fillRect(Math.round(pxPlayer) - 3 + wobble, Math.round(p.cy) - 1, 6, 3);
+        ctx.fillStyle = '#D8AF72';
+        ctx.fillRect(Math.round(pxPlayer) - 3 + wobble, Math.round(p.cy) + 2, 6, 2);
+        ctx.globalAlpha = 1;
+      }
+
+      const phase = (timeSec * 2.1 + i * 0.39) % 1;
+      if (phase < 0.7) {
+        const rw = Math.max(1, Math.round((phase / 0.7) * (p.rx - 1)));
+        const rh = Math.max(1, Math.round((phase / 0.7) * Math.max(1, p.ry - 0.5)));
+        ctx.strokeStyle = sheenCol;
+        ctx.globalAlpha = 0.55 * (1 - phase / 0.7);
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.ellipse(p.cx, p.cy, rw, rh, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.fillStyle = sheenCol;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(Math.round(p.cx - p.rx * 0.5), Math.round(p.cy - p.ry + 1), Math.max(2, p.rx), 1);
+      ctx.restore();
+    }
   }
 
   // Arched stone river bridge cleanly joining the cobblestone crest to the Tea House road
@@ -1604,27 +1769,137 @@ function drawValleyUnifiedWeatherAndTime(
   env: Pick<CabinState, 'timeOfDay' | 'weather'>,
   timeSec: number
 ) {
-  if (env.weather === 'breezy') {
-    for (let i = 0; i < 20; i++) {
-      const pxPos = ((i * 47 + timeSec * (28 + (i % 4) * 5)) % (VALLEY_WIDTH + 30)) - 15;
+  if (env.weather === 'sunny') {
+    ctx.save();
+    if (env.timeOfDay === 'night') {
+      // Clear starry night: serene silver moonlight halo + valley fireflies
+      const moonHalo = ctx.createRadialGradient(356, 86, 10, 356, 86, 165);
+      moonHalo.addColorStop(0, 'rgba(205, 228, 255, 0.22)');
+      moonHalo.addColorStop(0.5, 'rgba(135, 178, 240, 0.08)');
+      moonHalo.addColorStop(1, 'rgba(100, 145, 220, 0)');
+      ctx.fillStyle = moonHalo;
+      ctx.fillRect(190, 0, 322, 260);
+
+      for (let i = 0; i < 12; i++) {
+        const fx = Math.round(54 + ((i * 43 + Math.sin(timeSec * 0.9 + i) * 18) % 410));
+        const fy = Math.round(220 + ((i * 29 + Math.cos(timeSec * 1.1 + i * 2) * 12) % 140));
+        const glow = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(timeSec * 3.4 + i * 1.5));
+        ctx.fillStyle = `rgba(220, 255, 140, ${glow.toFixed(2)})`;
+        ctx.fillRect(fx, fy, 2, 2);
+      }
+    } else {
+      const isSunset = env.timeOfDay === 'sunset';
+      const pulse = 0.92 + 0.08 * Math.sin(timeSec * 0.9);
+      const haloX = 342;
+      const haloY = 92;
+
+      // Panoramic solar bloom halo (光晕特效) & diagonal valley sunbeams
+      const halo = ctx.createRadialGradient(haloX, haloY, 12, haloX, haloY, 240);
+      halo.addColorStop(
+        0,
+        isSunset
+          ? `rgba(255, 206, 134, ${(0.28 * pulse).toFixed(2)})`
+          : `rgba(255, 246, 198, ${(0.26 * pulse).toFixed(2)})`
+      );
+      halo.addColorStop(
+        0.45,
+        isSunset
+          ? `rgba(255, 148, 86, ${(0.12 * pulse).toFixed(2)})`
+          : `rgba(255, 224, 152, ${(0.10 * pulse).toFixed(2)})`
+      );
+      halo.addColorStop(1, 'rgba(255, 210, 140, 0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(80, 0, 432, 340);
+
+      const shafts = [
+        { x0: 320, x1: 110, wTop: 26, wBot: 76 },
+        { x0: 344, x1: 215, wTop: 22, wBot: 66 },
+        { x0: 368, x1: 325, wTop: 20, wBot: 60 },
+      ];
+      ctx.fillStyle = isSunset ? 'rgba(255, 192, 118, 0.07)' : 'rgba(255, 244, 186, 0.07)';
+      for (let i = 0; i < shafts.length; i++) {
+        const s = shafts[i];
+        const drift = Math.sin(timeSec * 0.5 + i) * 5;
+        ctx.beginPath();
+        ctx.moveTo(s.x0 + drift, 0);
+        ctx.lineTo(s.x0 + s.wTop + drift, 0);
+        ctx.lineTo(s.x1 + s.wBot + drift, VALLEY_HEIGHT);
+        ctx.lineTo(s.x1 + drift, VALLEY_HEIGHT);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Warm golden sunlit pollen motes
+      for (let i = 0; i < 16; i++) {
+        const mx = Math.round(((i * 59 + timeSec * (7 + (i % 3) * 2)) % (VALLEY_WIDTH - 24)) + 12);
+        const my = Math.round(
+          ((i * 43 + Math.sin(timeSec * 1.4 + i) * 8 + timeSec * 3) % (VALLEY_HEIGHT - 40)) + 20
+        );
+        const ma = 0.3 + 0.45 * (0.5 + 0.5 * Math.sin(timeSec * 2.8 + i));
+        ctx.fillStyle = `rgba(255, 244, 180, ${ma.toFixed(2)})`;
+        ctx.fillRect(mx, my, 2, 1);
+      }
+    }
+    ctx.restore();
+  } else if (env.weather === 'breezy') {
+    ctx.save();
+    // Sweeping translucent wind-gust ribbons across sky & hillsides
+    for (let g = 0; g < 6; g++) {
+      const baseProg = (timeSec * (0.28 + g * 0.05) + g * 0.23) % 1.45;
+      const gx = baseProg * (VALLEY_WIDTH + 90) - 65;
+      const gy = 54 + g * 52 + Math.sin(timeSec * 2.1 + g) * 6;
+      ctx.fillStyle =
+        env.timeOfDay === 'night' ? 'rgba(195, 224, 255, 0.16)' : 'rgba(255, 252, 240, 0.26)';
+      for (let seg = 0; seg < 18; seg++) {
+        const sy = Math.round(gy + Math.sin(seg * 0.4 + timeSec * 4 + g) * 3);
+        ctx.fillRect(Math.round(gx + seg * 3), sy, 3, 1);
+      }
+    }
+
+    for (let i = 0; i < 24; i++) {
+      const pxPos = ((i * 47 + timeSec * (32 + (i % 4) * 6)) % (VALLEY_WIDTH + 30)) - 15;
       const pyPos =
-        ((i * 33 + timeSec * (14 + (i % 3) * 4) + Math.sin(timeSec * 2.4 + i) * 7) %
+        ((i * 33 + timeSec * (14 + (i % 3) * 4) + Math.sin(timeSec * 2.5 + i) * 7) %
           (VALLEY_HEIGHT + 20)) -
         10;
       px(ctx, Math.round(pxPos), Math.round(pyPos), 2, 1, i % 2 === 0 ? '#FFD9E6' : '#FFEFA8');
     }
+    ctx.restore();
   } else if (env.weather === 'rainy') {
     ctx.save();
     ctx.fillStyle =
-      env.timeOfDay === 'night' ? 'rgba(10, 18, 42, 0.22)' : 'rgba(54, 82, 118, 0.22)';
+      env.timeOfDay === 'night' ? 'rgba(10, 18, 42, 0.24)' : 'rgba(54, 82, 118, 0.24)';
     ctx.fillRect(0, 0, VALLEY_WIDTH, VALLEY_HEIGHT);
+
+    // Finer distant rain & crisp diagonal foreground raindrops
     ctx.fillStyle =
-      env.timeOfDay === 'night' ? 'rgba(160, 194, 240, 0.42)' : 'rgba(210, 236, 255, 0.55)';
-    for (let i = 0; i < 90; i++) {
-      const rx = ((i * 37 + Math.floor(timeSec * 125)) % (VALLEY_WIDTH + 24)) - 12;
-      const ry = ((i * 29 + Math.floor(timeSec * 235)) % (VALLEY_HEIGHT + 24)) - 12;
+      env.timeOfDay === 'night' ? 'rgba(148, 182, 232, 0.32)' : 'rgba(195, 224, 250, 0.40)';
+    for (let i = 0; i < 60; i++) {
+      const rx = ((i * 43 + Math.floor(timeSec * 96)) % (VALLEY_WIDTH + 24)) - 12;
+      const ry = ((i * 31 + Math.floor(timeSec * 195)) % (VALLEY_HEIGHT + 24)) - 12;
+      ctx.fillRect(rx, ry, 1, 3);
+    }
+
+    ctx.fillStyle =
+      env.timeOfDay === 'night' ? 'rgba(170, 202, 245, 0.46)' : 'rgba(215, 238, 255, 0.60)';
+    for (let i = 0; i < 95; i++) {
+      const rx = ((i * 37 + Math.floor(timeSec * 130)) % (VALLEY_WIDTH + 24)) - 12;
+      const ry = ((i * 29 + Math.floor(timeSec * 240)) % (VALLEY_HEIGHT + 24)) - 12;
       ctx.fillRect(rx, ry, 1, 5);
       ctx.fillRect(rx - 1, ry + 4, 1, 4);
+    }
+
+    // Road & meadow raindrop splash sparks
+    for (let i = 0; i < 10; i++) {
+      const phase = (timeSec * 2.5 + i * 0.47) % 1;
+      if (phase < 0.42) {
+        const sx = 64 + ((i * 47) % 380);
+        const sy = 236 + ((i * 31) % 136);
+        const r = Math.max(1, Math.round(phase * 8));
+        ctx.fillStyle = `rgba(214, 238, 255, ${(0.45 * (1 - phase / 0.42)).toFixed(2)})`;
+        ctx.fillRect(sx - r, sy, 1, 1);
+        ctx.fillRect(sx + r, sy, 1, 1);
+      }
     }
     ctx.restore();
   }
@@ -1685,8 +1960,8 @@ export function renderValleyScene(
   const horizonScreenY = VALLEY_HEIGHT / 2 + (horizonWorldY - camY) * camZoom;
 
   // Parallax Sky & Rising Sun behind unified terrain
-  drawSkyBackdrop(ctx, horizonScreenY, camZoom, pan, timeSec);
-  drawClouds(ctx, horizonScreenY, timeSec);
+  drawSkyBackdrop(ctx, horizonScreenY, camZoom, pan, timeSec, env);
+  drawClouds(ctx, horizonScreenY, timeSec, env);
 
   // Unified world transform: distant mountains, forests, lake/waterfall, river, village, tea terraces, continuous road & protagonist
   ctx.save();
@@ -1695,7 +1970,7 @@ export function renderValleyScene(
   ctx.translate(-camX, -camY);
 
   drawMountainsAndWaterfall(ctx, horizonWorldY, timeSec);
-  drawUnifiedWorldContent(ctx, horizonWorldY, playerWorldY, isWalking, walkFrame, timeSec);
+  drawUnifiedWorldContent(ctx, horizonWorldY, playerWorldY, isWalking, walkFrame, timeSec, env);
 
   ctx.restore();
 

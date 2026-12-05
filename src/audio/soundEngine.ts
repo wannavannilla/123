@@ -93,6 +93,16 @@ class SoundEngine {
     this.playTone(pitch, 0.045, 'triangle', 0.035, 0, pitch * 0.72);
   }
 
+  public playDownstairsFootsteps() {
+    // Soft distant wooden door latch + 4 muffled floorboard steps from downstairs
+    this.playTone(190, 0.06, 'triangle', 0.03, 0, 120);
+    const delays = [0.16, 0.44, 0.72, 1.0];
+    delays.forEach((d, idx) => {
+      const pitch = 104 + (idx % 2) * 10 + Math.random() * 8;
+      this.playTone(pitch, 0.065, 'triangle', 0.042, d, pitch * 0.65);
+    });
+  }
+
   public playClick() {
     this.playTone(540, 0.06, 'square', 0.035, 0, 720);
   }

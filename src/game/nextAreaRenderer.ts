@@ -3,6 +3,12 @@ import {
   CourtyardInteractId,
   MAP_COLS,
   MAP_ROWS,
+  PASTURE_INTERACTABLES,
+  PastureInteractId,
+  STREET_EAST_INTERACTABLES,
+  StreetEastInteractId,
+  STREET_INTERACTABLES,
+  StreetInteractId,
   TILE_SIZE,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
@@ -679,46 +685,393 @@ function drawCourtyardPixelMist(
   ctx.restore();
 }
 
-function drawCourtyardWeatherAndTime(
+type OutdoorSceneKind = 'courtyard' | 'street' | 'street_east' | 'pasture';
+
+interface OutdoorPuddleSpec {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  reflect: 'sky' | 'warm_lantern' | 'maple' | 'warm_shop' | 'lamp' | 'awning' | 'flower_stall' | 'fountain' | 'barn' | 'hay';
+}
+
+const OUTDOOR_PUDDLES: Record<OutdoorSceneKind, OutdoorPuddleSpec[]> = {
+  courtyard: [
+    { cx: 128, cy: 84, rx: 10, ry: 4, reflect: 'sky' },
+    { cx: 124, cy: 128, rx: 12, ry: 5, reflect: 'sky' },
+    { cx: 86, cy: 104, rx: 8, ry: 3, reflect: 'warm_lantern' },
+    { cx: 162, cy: 146, rx: 11, ry: 4, reflect: 'maple' },
+  ],
+  street: [
+    { cx: 74, cy: 82, rx: 13, ry: 4, reflect: 'warm_shop' },
+    { cx: 134, cy: 98, rx: 14, ry: 5, reflect: 'lamp' },
+    { cx: 186, cy: 78, rx: 12, ry: 4, reflect: 'awning' },
+    { cx: 46, cy: 136, rx: 11, ry: 4, reflect: 'sky' },
+    { cx: 214, cy: 126, rx: 12, ry: 4, reflect: 'sky' },
+  ],
+  street_east: [
+    { cx: 64, cy: 86, rx: 13, ry: 4, reflect: 'flower_stall' },
+    { cx: 112, cy: 102, rx: 12, ry: 4, reflect: 'lamp' },
+    { cx: 152, cy: 90, rx: 14, ry: 5, reflect: 'fountain' },
+    { cx: 214, cy: 116, rx: 12, ry: 4, reflect: 'sky' },
+    { cx: 128, cy: 168, rx: 9, ry: 4, reflect: 'sky' },
+  ],
+  pasture: [
+    { cx: 58, cy: 74, rx: 12, ry: 4, reflect: 'barn' },
+    { cx: 128, cy: 62, rx: 10, ry: 4, reflect: 'sky' },
+    { cx: 108, cy: 126, rx: 14, ry: 5, reflect: 'sky' },
+    { cx: 178, cy: 138, rx: 12, ry: 4, reflect: 'sky' },
+    { cx: 196, cy: 86, rx: 11, ry: 4, reflect: 'hay' },
+  ],
+};
+
+function getOutfitReflectionColor(outfitId: PlayerState['outfitId']): string {
+  switch (outfitId) {
+    case 'crimson':
+      return '#B24347';
+    case 'ivory':
+      return '#D6CCBA';
+    case 'indigo':
+      return '#40548A';
+    case 'teal':
+    default:
+      return '#4E8285';
+  }
+}
+
+function drawOutdoorRainPuddles(
   ctx: CanvasRenderingContext2D,
+  sceneKind: OutdoorSceneKind,
+  player: PlayerState,
   env: Pick<CabinState, 'timeOfDay' | 'weather'>,
   timeSec: number
 ) {
-  // Weather effects (breezy swirling maple leaves / rainy pixel drops & puddles)
-  if (env.weather === 'breezy') {
-    for (let i = 0; i < 12; i++) {
-      const lx = Math.round(((i * 37 + timeSec * (24 + (i % 3) * 6)) % (VIRTUAL_WIDTH + 16)) - 8);
+  if (env.weather !== 'rainy') return;
+
+  const isNight = env.timeOfDay === 'night';
+  const isSunset = env.timeOfDay === 'sunset';
+  const isLampLit = isSunset || isNight;
+  const rimCol = isNight ? 'rgba(20, 30, 52, 0.55)' : 'rgba(46, 62, 82, 0.45)';
+  const waterBase = isNight ? '#26385C' : isSunset ? '#685876' : '#5E82A4';
+  const waterSky = isNight ? '#3B5686' : isSunset ? '#9A7880' : '#85ABD0';
+  const sheenCol = isNight ? '#7FA2D8' : isSunset ? '#E4B29B' : '#CBE5FA';
+
+  const playerPx = Math.round(player.x * TILE_SIZE);
+  const playerPy = Math.round(player.y * TILE_SIZE);
+  const outfitCol = getOutfitReflectionColor(player.outfitId);
+
+  const puddles = OUTDOOR_PUDDLES[sceneKind];
+  for (let i = 0; i < puddles.length; i++) {
+    const p = puddles[i];
+
+    // Wet perimeter & base puddle silhouette
+    fillPixelBlob(ctx, p.cx, p.cy, p.rx + 2, p.ry + 1, rimCol);
+    fillPixelBlob(ctx, p.cx, p.cy, p.rx, p.ry, waterBase);
+    fillPixelBlob(ctx, p.cx - 1, p.cy, Math.max(2, p.rx - 2), Math.max(1, p.ry - 1), waterSky);
+
+    // Clipped scenery, player & ripple reflections inside the puddle basin
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(p.cx, p.cy, p.rx, p.ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    const wobble = Math.round(Math.sin(timeSec * 3.4 + i * 1.9));
+    if (p.reflect === 'warm_lantern' || (p.reflect === 'lamp' && isLampLit)) {
+      const flicker = Math.sin(timeSec * 6.0 + i) > 0 ? 0.55 : 0.42;
+      ctx.fillStyle = `rgba(255, 206, 98, ${flicker})`;
+      ctx.fillRect(p.cx - 4 + wobble, p.cy - 2, 8, 3);
+      ctx.fillStyle = 'rgba(255, 240, 175, 0.65)';
+      ctx.fillRect(p.cx - 2 + wobble, p.cy - 1, 4, 1);
+    } else if (p.reflect === 'warm_shop') {
+      ctx.fillStyle = isLampLit ? 'rgba(255, 205, 108, 0.46)' : 'rgba(220, 212, 190, 0.35)';
+      ctx.fillRect(p.cx - 6 + wobble, p.cy - 2, 12, 3);
+    } else if (p.reflect === 'awning') {
+      for (let ax = -8; ax < 8; ax += 4) {
+        ctx.fillStyle = (ax / 4) % 2 === 0 ? 'rgba(205, 76, 68, 0.38)' : 'rgba(246, 234, 210, 0.36)';
+        ctx.fillRect(p.cx + ax + wobble, p.cy - 2, 3, 3);
+      }
+    } else if (p.reflect === 'flower_stall') {
+      ctx.fillStyle = 'rgba(79, 130, 84, 0.36)';
+      ctx.fillRect(p.cx - 7 + wobble, p.cy - 2, 14, 2);
+      ctx.fillStyle = 'rgba(248, 195, 110, 0.42)';
+      ctx.fillRect(p.cx - 4 + wobble, p.cy, 3, 2);
+      ctx.fillStyle = 'rgba(236, 107, 130, 0.42)';
+      ctx.fillRect(p.cx + 1 + wobble, p.cy, 4, 2);
+    } else if (p.reflect === 'fountain') {
+      ctx.fillStyle = 'rgba(130, 204, 240, 0.45)';
+      ctx.fillRect(p.cx - 7, p.cy - 2, 14, 3);
+    } else if (p.reflect === 'maple') {
+      ctx.fillStyle = 'rgba(216, 78, 56, 0.34)';
+      ctx.fillRect(p.cx - 6 + wobble, p.cy - 2, 12, 3);
+    } else if (p.reflect === 'barn') {
+      ctx.fillStyle = 'rgba(182, 62, 46, 0.34)';
+      ctx.fillRect(p.cx - 6 + wobble, p.cy - 2, 11, 3);
+      ctx.fillStyle = 'rgba(255, 224, 126, 0.42)';
+      ctx.fillRect(p.cx + 4 + wobble, p.cy - 1, 3, 2);
+    } else if (p.reflect === 'hay') {
+      ctx.fillStyle = 'rgba(228, 184, 78, 0.38)';
+      ctx.fillRect(p.cx - 5 + wobble, p.cy - 2, 10, 3);
+    }
+
+    // Dynamic inverted, rippled silhouette of the player when standing beside/above the puddle
+    const distX = Math.abs(playerPx - p.cx);
+    const distY = p.cy - playerPy;
+    if (distX < p.rx + 10 && distY >= -8 && distY <= 22) {
+      const refX = playerPx + Math.round(Math.sin(timeSec * 5.2 + i) * 1);
+      const refY = p.cy - 2 + Math.round(Math.max(-2, Math.min(2, distY * 0.14)));
+      ctx.globalAlpha = isNight ? 0.34 : 0.42;
+      // Inverted boots/legs & dress torso + hair/hat silhouette
+      ctx.fillStyle = '#3B2820';
+      ctx.fillRect(refX - 3, refY - 2, 2, 2);
+      ctx.fillRect(refX + 1, refY - 2, 2, 2);
+      ctx.fillStyle = outfitCol;
+      ctx.fillRect(refX - 4, refY, 8, 3);
+      ctx.fillStyle = '#F2C9A8';
+      ctx.fillRect(refX - 3 + wobble, refY + 3, 6, 2);
+      ctx.fillStyle = player.hatOn ? '#D8AF72' : '#4A2B1D';
+      ctx.fillRect(refX - 4 + wobble, refY + 4, 8, 2);
+      ctx.globalAlpha = 1;
+    }
+
+    // Expanding raindrop ripple rings & surface glints
+    const phase = (timeSec * 1.9 + i * 0.43) % 1;
+    if (phase < 0.72) {
+      const rw = Math.max(1, Math.round((phase / 0.72) * (p.rx - 2)));
+      const rh = Math.max(1, Math.round((phase / 0.72) * (p.ry - 1)));
+      ctx.strokeStyle = sheenCol;
+      ctx.globalAlpha = 0.55 * (1 - phase / 0.72);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(p.cx + ((i % 3) - 1) * 2, p.cy, rw, rh, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Wet specular highlight streak along top edge
+    ctx.fillStyle = sheenCol;
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(p.cx - Math.floor(p.rx * 0.55), p.cy - p.ry + 1, Math.max(3, p.rx), 1);
+    ctx.restore();
+  }
+}
+
+function drawTinyStarGlint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  phase: number,
+  color: string
+) {
+  if (phase <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.85, phase);
+  px(ctx, x, y, 1, 1, '#FFFFFF');
+  if (phase > 0.45) {
+    px(ctx, x - 1, y, 1, 1, color);
+    px(ctx, x + 1, y, 1, 1, color);
+    px(ctx, x, y - 1, 1, 1, color);
+    px(ctx, x, y + 1, 1, 1, color);
+  }
+  ctx.restore();
+}
+
+function drawCourtyardWeatherAndTime(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
+  timeSec: number,
+  sceneKind: OutdoorSceneKind = 'courtyard'
+) {
+  // Weather-specific atmospheric effects
+  if (env.weather === 'sunny') {
+    ctx.save();
+    if (env.timeOfDay === 'night') {
+      // Clear starry night: cool silver moonlight halo + gentle fireflies
+      const moonHalo = ctx.createRadialGradient(224, 20, 4, 224, 20, 96);
+      moonHalo.addColorStop(0, 'rgba(195, 224, 255, 0.24)');
+      moonHalo.addColorStop(0.45, 'rgba(135, 178, 240, 0.10)');
+      moonHalo.addColorStop(1, 'rgba(100, 145, 220, 0)');
+      ctx.fillStyle = moonHalo;
+      ctx.fillRect(110, 0, 146, 120);
+
+      if (sceneKind === 'courtyard' || sceneKind === 'pasture') {
+        for (let i = 0; i < 6; i++) {
+          const fx = Math.round(32 + ((i * 39 + Math.sin(timeSec * 0.9 + i) * 14) % 196));
+          const fy = Math.round(76 + ((i * 23 + Math.cos(timeSec * 1.1 + i * 2) * 10) % 88));
+          const glow = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(timeSec * 3.5 + i * 1.7));
+          ctx.fillStyle = `rgba(220, 255, 140, ${glow.toFixed(2)})`;
+          ctx.fillRect(fx, fy, 2, 2);
+        }
+      }
+    } else {
+      const isSunset = env.timeOfDay === 'sunset';
+      const isMorning = env.timeOfDay === 'morning';
+      const haloX = isSunset ? 28 : 34;
+      const haloY = 14;
+      const pulse = 0.92 + 0.08 * Math.sin(timeSec * 0.9);
+
+      // Radiant solar light halo (光晕特效)
+      const sunHalo = ctx.createRadialGradient(haloX, haloY, 4, haloX, haloY, 150);
+      if (isSunset) {
+        sunHalo.addColorStop(0, `rgba(255, 212, 138, ${(0.34 * pulse).toFixed(2)})`);
+        sunHalo.addColorStop(0.4, `rgba(255, 148, 86, ${(0.18 * pulse).toFixed(2)})`);
+        sunHalo.addColorStop(1, 'rgba(255, 110, 64, 0)');
+      } else if (isMorning) {
+        sunHalo.addColorStop(0, `rgba(255, 248, 206, ${(0.32 * pulse).toFixed(2)})`);
+        sunHalo.addColorStop(0.42, `rgba(255, 230, 156, ${(0.14 * pulse).toFixed(2)})`);
+        sunHalo.addColorStop(1, 'rgba(255, 224, 150, 0)');
+      } else {
+        sunHalo.addColorStop(0, `rgba(255, 250, 214, ${(0.30 * pulse).toFixed(2)})`);
+        sunHalo.addColorStop(0.42, `rgba(255, 234, 168, ${(0.13 * pulse).toFixed(2)})`);
+        sunHalo.addColorStop(1, 'rgba(255, 232, 168, 0)');
+      }
+      ctx.fillStyle = sunHalo;
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+      // Secondary subtle lens-flare bloom ring
+      const flareGlow = ctx.createRadialGradient(92, 46, 2, 92, 46, 38);
+      flareGlow.addColorStop(
+        0,
+        isSunset ? 'rgba(255, 194, 128, 0.14)' : 'rgba(255, 246, 198, 0.12)'
+      );
+      flareGlow.addColorStop(1, 'rgba(255, 240, 180, 0)');
+      ctx.fillStyle = flareGlow;
+      ctx.fillRect(54, 8, 76, 76);
+
+      // Soft diagonal sunbeam shafts sweeping across the scene
+      const shaftColor = isSunset ? 'rgba(255, 192, 118, 0.08)' : 'rgba(255, 246, 192, 0.08)';
+      const shafts = [
+        { x0: 8, wTop: 22, wBot: 46, shift: 78 },
+        { x0: 54, wTop: 18, wBot: 38, shift: 84 },
+        { x0: 108, wTop: 16, wBot: 34, shift: 88 },
+      ];
+      ctx.fillStyle = shaftColor;
+      for (let i = 0; i < shafts.length; i++) {
+        const s = shafts[i];
+        const drift = Math.sin(timeSec * 0.55 + i) * 3;
+        ctx.beginPath();
+        ctx.moveTo(s.x0 + drift, 0);
+        ctx.lineTo(s.x0 + s.wTop + drift, 0);
+        ctx.lineTo(s.x0 + s.shift + s.wBot + drift, VIRTUAL_HEIGHT);
+        ctx.lineTo(s.x0 + s.shift + drift, VIRTUAL_HEIGHT);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Floating warm golden sunlit dust motes
+      for (let i = 0; i < 10; i++) {
+        const mx = Math.round(((i * 31 + timeSec * (5 + (i % 3))) % (VIRTUAL_WIDTH - 16)) + 8);
+        const my = Math.round(
+          ((i * 29 + Math.sin(timeSec * 1.4 + i) * 6 + timeSec * 2) % (VIRTUAL_HEIGHT - 20)) + 10
+        );
+        const ma = 0.25 + 0.4 * (0.5 + 0.5 * Math.sin(timeSec * 2.6 + i));
+        ctx.fillStyle = `rgba(255, 244, 184, ${ma.toFixed(2)})`;
+        ctx.fillRect(mx, my, 1, 1);
+      }
+
+      // Crisp 4-point sunlight glints on scene surfaces
+      const glintSpots: Record<OutdoorSceneKind, Array<{ x: number; y: number }>> = {
+        courtyard: [
+          { x: 126, y: 84 },
+          { x: 132, y: 128 },
+          { x: 67, y: 74 },
+        ],
+        street: [
+          { x: 106, y: 52 },
+          { x: 192, y: 36 },
+          { x: 74, y: 40 },
+        ],
+        street_east: [
+          { x: 145, y: 65 },
+          { x: 152, y: 66 },
+          { x: 64, y: 46 },
+        ],
+        pasture: [
+          { x: 94, y: 53 },
+          { x: 101, y: 53 },
+          { x: 184, y: 63 },
+        ],
+      };
+      const spots = glintSpots[sceneKind];
+      for (let i = 0; i < spots.length; i++) {
+        const phase = Math.sin(timeSec * 3.1 + i * 2.1);
+        drawTinyStarGlint(
+          ctx,
+          spots[i].x,
+          spots[i].y,
+          phase,
+          isSunset ? '#FFD08A' : '#FFF2A8'
+        );
+      }
+    }
+    ctx.restore();
+  } else if (env.weather === 'breezy') {
+    ctx.save();
+    // Flowing translucent pixel wind-gust ribbons gliding across the scene
+    for (let g = 0; g < 4; g++) {
+      const baseProg = (timeSec * (0.34 + g * 0.06) + g * 0.27) % 1.4;
+      const gx = baseProg * (VIRTUAL_WIDTH + 60) - 45;
+      const gy = 30 + g * 34 + Math.sin(timeSec * 2.2 + g) * 4;
+      ctx.fillStyle =
+        env.timeOfDay === 'night' ? 'rgba(195, 224, 255, 0.16)' : 'rgba(255, 252, 240, 0.28)';
+      for (let seg = 0; seg < 14; seg++) {
+        const sy = Math.round(gy + Math.sin(seg * 0.45 + timeSec * 4 + g) * 2);
+        ctx.fillRect(Math.round(gx + seg * 2), sy, 2, 1);
+      }
+    }
+
+    // Scene-tailored swirling maple leaves / sakura petals / dandelion fluff
+    for (let i = 0; i < 14; i++) {
+      const lx = Math.round(((i * 37 + timeSec * (26 + (i % 3) * 7)) % (VIRTUAL_WIDTH + 16)) - 8);
       const ly = Math.round(
-        ((i * 23 + timeSec * (11 + (i % 4) * 3) + Math.sin(timeSec * 2.5 + i) * 6) %
+        ((i * 23 + timeSec * (11 + (i % 4) * 3) + Math.sin(timeSec * 2.7 + i) * 6) %
           (VIRTUAL_HEIGHT + 12)) -
           6
       );
-      px(ctx, lx, ly, 2, 1, i % 3 === 0 ? '#E65E44' : i % 2 === 0 ? '#F29A5C' : '#F4C7CE');
+      let col = '#F4C7CE';
+      if (sceneKind === 'courtyard') {
+        col = i % 3 === 0 ? '#E65E44' : i % 2 === 0 ? '#F29A5C' : '#F4C7CE';
+      } else if (sceneKind === 'pasture') {
+        col = i % 3 === 0 ? '#FFFDF2' : i % 2 === 0 ? '#FFE688' : '#BCE69A';
+      } else {
+        col = i % 3 === 0 ? '#FFD1DC' : i % 2 === 0 ? '#FFF6D8' : '#F69EB6';
+      }
+      px(ctx, lx, ly, 2, 1, col);
     }
+    ctx.restore();
   } else if (env.weather === 'rainy') {
     ctx.save();
     ctx.fillStyle =
-      env.timeOfDay === 'night' ? 'rgba(12, 20, 44, 0.18)' : 'rgba(56, 84, 120, 0.22)';
+      env.timeOfDay === 'night' ? 'rgba(10, 18, 42, 0.20)' : 'rgba(56, 84, 120, 0.22)';
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
+    // Background finer rain & foreground crisp diagonal raindrops
     ctx.fillStyle =
-      env.timeOfDay === 'night' ? 'rgba(165, 198, 240, 0.42)' : 'rgba(205, 232, 255, 0.56)';
+      env.timeOfDay === 'night' ? 'rgba(155, 188, 232, 0.34)' : 'rgba(195, 224, 250, 0.42)';
+    for (let i = 0; i < 32; i++) {
+      const rx = ((i * 41 + Math.floor(timeSec * 82)) % (VIRTUAL_WIDTH + 16)) - 8;
+      const ry = ((i * 27 + Math.floor(timeSec * 165)) % (VIRTUAL_HEIGHT + 16)) - 8;
+      ctx.fillRect(rx, ry, 1, 3);
+    }
+
+    ctx.fillStyle =
+      env.timeOfDay === 'night' ? 'rgba(175, 206, 245, 0.48)' : 'rgba(215, 238, 255, 0.62)';
     for (let i = 0; i < 48; i++) {
-      const rx = ((i * 31 + Math.floor(timeSec * 95)) % (VIRTUAL_WIDTH + 16)) - 8;
-      const ry = ((i * 23 + Math.floor(timeSec * 185)) % (VIRTUAL_HEIGHT + 16)) - 8;
+      const rx = ((i * 31 + Math.floor(timeSec * 102)) % (VIRTUAL_WIDTH + 16)) - 8;
+      const ry = ((i * 23 + Math.floor(timeSec * 195)) % (VIRTUAL_HEIGHT + 16)) - 8;
       ctx.fillRect(rx, ry, 1, 4);
       ctx.fillRect(rx - 1, ry + 3, 1, 3);
     }
 
-    // Subtle puddle splash rings along stone path
-    for (let i = 0; i < 4; i++) {
-      const phase = (timeSec * 2.2 + i * 0.75) % 1;
-      if (phase < 0.45) {
-        const sx = 118 + ((i * 11) % 20);
-        const sy = 76 + ((i * 29) % 88);
-        const r = Math.round(phase * 6);
-        ctx.fillStyle = `rgba(210, 236, 255, ${(0.45 * (1 - phase / 0.45)).toFixed(2)})`;
-        ctx.fillRect(sx - r, sy, Math.max(1, r * 2), 1);
+    // Fine ground raindrop splash sparks
+    for (let i = 0; i < 6; i++) {
+      const phase = (timeSec * 2.4 + i * 0.62) % 1;
+      if (phase < 0.42) {
+        const sx = 28 + ((i * 37) % 200);
+        const sy = 74 + ((i * 29) % 102);
+        const r = Math.max(1, Math.round(phase * 7));
+        ctx.fillStyle = `rgba(214, 238, 255, ${(0.45 * (1 - phase / 0.42)).toFixed(2)})`;
+        ctx.fillRect(sx - r, sy, 1, 1);
+        ctx.fillRect(sx + r, sy, 1, 1);
       }
     }
     ctx.restore();
@@ -749,19 +1102,21 @@ function drawCourtyardWeatherAndTime(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
-    // Warm lantern & cabin window glow pools at night
-    const lanGlow = ctx.createRadialGradient(
-      4.2 * TILE_SIZE,
-      5.0 * TILE_SIZE,
-      2,
-      4.2 * TILE_SIZE,
-      5.0 * TILE_SIZE,
-      36
-    );
-    lanGlow.addColorStop(0, 'rgba(255, 212, 110, 0.28)');
-    lanGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
-    ctx.fillStyle = lanGlow;
-    ctx.fillRect(4.2 * TILE_SIZE - 36, 5.0 * TILE_SIZE - 36, 72, 72);
+    if (sceneKind === 'courtyard') {
+      // Warm lantern glow pool at night
+      const lanGlow = ctx.createRadialGradient(
+        4.2 * TILE_SIZE,
+        5.0 * TILE_SIZE,
+        2,
+        4.2 * TILE_SIZE,
+        5.0 * TILE_SIZE,
+        36
+      );
+      lanGlow.addColorStop(0, 'rgba(255, 212, 110, 0.28)');
+      lanGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
+      ctx.fillStyle = lanGlow;
+      ctx.fillRect(4.2 * TILE_SIZE - 36, 5.0 * TILE_SIZE - 36, 72, 72);
+    }
   }
   ctx.restore();
 }
@@ -778,6 +1133,7 @@ export function renderCourtyardScene(
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
   drawGrassAndPath(ctx, timeSec);
+  drawOutdoorRainPuddles(ctx, 'courtyard', player, env, timeSec);
   drawCabinExteriorNorth(ctx, timeSec);
 
   const lanternY = 6.0 * TILE_SIZE; // 96
@@ -827,7 +1183,7 @@ export function renderCourtyardScene(
   drawCourtyardBorderFoliage(ctx, timeSec);
   drawParticles(ctx, particles);
   drawCourtyardPixelMist(ctx, player, timeSec);
-  drawCourtyardWeatherAndTime(ctx, env, timeSec);
+  drawCourtyardWeatherAndTime(ctx, env, timeSec, 'courtyard');
 
   if (nearTargetId) {
     const spot = COURTYARD_INTERACTABLES.find((s) => s.id === nearTargetId);
@@ -851,4 +1207,975 @@ export function renderBlankScene(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   drawPlayer(ctx, player, timeSec);
+}
+
+function drawStreetCobblestoneGround(ctx: CanvasRenderingContext2D) {
+  // Warm sandy-earth base beneath cobblestones
+  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#766654');
+
+  // North sidewalk / stone porch apron (y: 52..68)
+  px(ctx, 0, 50, VIRTUAL_WIDTH, 18, '#8E806E');
+  px(ctx, 0, 66, VIRTUAL_WIDTH, 2, '#584B3E');
+  px(ctx, 0, 68, VIRTUAL_WIDTH, 1, '#A69884');
+  for (let x = 2; x < VIRTUAL_WIDTH; x += 16) {
+    px(ctx, x, 53, 14, 12, '#9D8E7B');
+    px(ctx, x + 1, 54, 11, 2, '#B2A38F');
+  }
+
+  // Main cobblestone lane (y: 69..151)
+  px(ctx, 0, 69, VIRTUAL_WIDTH, 82, '#73685B');
+  for (let row = 0; row < 10; row++) {
+    const sy = 71 + row * 8;
+    const offset = (row % 2) * 7;
+    for (let sx = -6 + offset; sx < VIRTUAL_WIDTH; sx += 14) {
+      const hash = (row * 17 + sx * 13) & 7;
+      const base =
+        hash < 2 ? '#8B8073' : hash < 5 ? '#7E7366' : hash === 6 ? '#968A7B' : '#6E6357';
+      px(ctx, sx, sy, 12, 6, '#584E44');
+      px(ctx, sx, sy, 11, 5, base);
+      px(ctx, sx + 1, sy, 8, 1, '#ACA090');
+    }
+  }
+
+  // Subtle green moss & fallen blossom petals tucked in stone seams
+  const mossSpots = [
+    { x: 18, y: 77 },
+    { x: 54, y: 125 },
+    { x: 98, y: 93 },
+    { x: 146, y: 133 },
+    { x: 188, y: 85 },
+    { x: 228, y: 117 },
+  ];
+  for (const m of mossSpots) {
+    px(ctx, m.x, m.y, 4, 2, '#537D3B');
+    px(ctx, m.x + 1, m.y, 2, 1, '#71A24F');
+  }
+
+  // South sidewalk curb before stone garden balustrade (y: 151..164)
+  px(ctx, 0, 151, VIRTUAL_WIDTH, 2, '#A69884');
+  px(ctx, 0, 153, VIRTUAL_WIDTH, 11, '#8C7E6C');
+  for (let x = 0; x < VIRTUAL_WIDTH; x += 16) {
+    px(ctx, x + 1, 154, 13, 8, '#9A8C79');
+  }
+
+  // South garden verge grass strip (y: 164..192)
+  px(ctx, 0, 164, VIRTUAL_WIDTH, 28, '#4E7A38');
+  px(ctx, 0, 164, VIRTUAL_WIDTH, 2, '#3C5E2B');
+}
+
+function drawStreetTeaHouseFacade(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay'>,
+  timeSec: number
+) {
+  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const winGlow = isWarmLit ? '#FFD878' : '#BCE2F0';
+  const winHi = isWarmLit ? '#FFF4C8' : '#E6F7FF';
+
+  // Tea Cabin exterior wall (x: 16..108, y: 22..53)
+  px(ctx, 16, 22, 92, 31, '#3B1D0D');
+  px(ctx, 18, 23, 88, 29, '#EFE2C8'); // warm plaster walls
+  // Timber beams & framing
+  px(ctx, 18, 23, 4, 29, '#6E3B1D');
+  px(ctx, 52, 23, 3, 29, '#6E3B1D');
+  px(ctx, 102, 23, 4, 29, '#6E3B1D');
+  px(ctx, 18, 36, 88, 3, '#7C4523');
+  // Stone foundation
+  px(ctx, 16, 48, 92, 5, '#6B6660');
+  px(ctx, 18, 49, 88, 2, '#8F8980');
+
+  // Lattice windows (left & right of front door)
+  for (const wx of [27, 88]) {
+    drawOutlinedRect(ctx, wx, 29, 14, 12, '#3B1D0D', '#2A1308');
+    px(ctx, wx + 2, 31, 10, 8, winGlow);
+    px(ctx, wx + 3, 32, 4, 3, winHi);
+    px(ctx, wx + 6, 31, 2, 8, '#5E3016');
+    px(ctx, wx + 2, 34, 10, 2, '#5E3016');
+    px(ctx, wx - 1, 41, 16, 2, '#6E3B1D');
+  }
+
+  // Front oak entrance door at cx = 72 (x: 4.5 tiles)
+  px(ctx, 61, 29, 22, 24, '#3B1D0D');
+  px(ctx, 63, 31, 18, 21, '#8C4B22');
+  px(ctx, 65, 33, 14, 18, '#733B19');
+  px(ctx, 69, 33, 1, 18, '#4E240E');
+  px(ctx, 74, 33, 1, 18, '#4E240E');
+  px(ctx, 76, 42, 2, 2, '#F2C94C');
+  // Welcome stone doorstep
+  px(ctx, 61, 53, 22, 5, '#59524A');
+  px(ctx, 62, 53, 20, 3, '#A69D91');
+  px(ctx, 64, 54, 16, 1, '#C5BCB0');
+
+  // Hanging wooden "茶" signboard & porch lantern
+  px(ctx, 56, 26, 2, 7, '#3B1D0D');
+  drawOutlinedRect(ctx, 53, 31, 8, 8, '#D8A25E', '#4C2812');
+  px(ctx, 55, 33, 4, 4, '#6A3316');
+  const flicker = Math.sin(timeSec * 6.0) > 0 ? '#FFE98E' : '#FFC654';
+  px(ctx, 84, 32, 4, 6, '#2F1D14');
+  px(ctx, 85, 33, 2, 4, flicker);
+
+  // Sloped cedar-slate roof overhanging top (y: 0..25)
+  px(ctx, 12, 0, 100, 25, '#2E1A14');
+  px(ctx, 14, 2, 96, 20, '#5A3A31');
+  for (let ry = 4; ry < 22; ry += 4) {
+    px(ctx, 14, ry, 96, 1, '#412822');
+    px(ctx, 14, ry + 1, 96, 1, '#734C40');
+  }
+  px(ctx, 12, 22, 100, 2, '#9A6344');
+  px(ctx, 12, 24, 100, 2, '#24120C');
+}
+
+function drawStreetShopfront(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay'>
+) {
+  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const glass = isWarmLit ? '#FFDA80' : '#CAE6EF';
+  const glassHi = isWarmLit ? '#FFF4CE' : '#ECFAFF';
+
+  // Connecting mossy garden stone wall between Tea Cabin & Bakery (x: 108..164, y: 20..53)
+  px(ctx, 108, 26, 56, 27, '#4B4843');
+  px(ctx, 108, 28, 56, 22, '#8F8A80');
+  px(ctx, 108, 25, 56, 3, '#635F58');
+  // Climbing ivy & green garden hedge peeking above wall
+  fillPixelBlob(ctx, 124, 22, 14, 7, '#2E5931');
+  fillPixelBlob(ctx, 123, 20, 10, 5, '#4A8242');
+  fillPixelBlob(ctx, 148, 23, 12, 6, '#396839');
+  px(ctx, 118, 30, 3, 5, '#4A8242');
+  px(ctx, 152, 31, 3, 4, '#5EA050');
+
+  // Neighboring Bakery / Pastry Shopfront (x: 164..246, y: 0..53)
+  px(ctx, 164, 20, 82, 33, '#3B1D0D');
+  px(ctx, 166, 22, 78, 29, '#F2E5CE');
+  // Sage green wainscot & trim
+  px(ctx, 166, 40, 78, 10, '#5E7C60');
+  px(ctx, 166, 39, 78, 2, '#3D543F');
+  px(ctx, 164, 49, 82, 4, '#6B6660');
+
+  // Bakery showcase window & pastry silhouettes
+  drawOutlinedRect(ctx, 174, 28, 26, 14, '#563018', '#2C1509');
+  px(ctx, 176, 30, 22, 10, glass);
+  px(ctx, 177, 31, 8, 3, glassHi);
+  px(ctx, 178, 37, 4, 2, '#D88E42');
+  px(ctx, 184, 37, 4, 2, '#E6A856');
+  px(ctx, 190, 37, 4, 2, '#C87836');
+
+  // Side shop door
+  px(ctx, 212, 28, 18, 24, '#3B1D0D');
+  px(ctx, 214, 30, 14, 21, '#6C8F6E');
+  px(ctx, 216, 32, 10, 8, glass);
+  px(ctx, 225, 42, 2, 2, '#F2C94C');
+
+  // Striped cream & terracotta canvas awning over showcase window
+  px(ctx, 170, 22, 34, 8, '#3D1E10');
+  for (let ax = 171; ax < 203; ax += 4) {
+    const isRed = ((ax - 171) / 4) % 2 === 0;
+    px(ctx, ax, 23, 4, 6, isRed ? '#C8523E' : '#F4E8D1');
+    px(ctx, ax, 28, 4, 2, isRed ? '#9E3A2A' : '#D5C3A5');
+  }
+
+  // Terracotta tile roof (y: 0..23)
+  px(ctx, 160, 0, 90, 23, '#4B1F14');
+  px(ctx, 162, 2, 86, 18, '#A64B33');
+  for (let ry = 4; ry < 20; ry += 4) {
+    px(ctx, 162, ry, 86, 1, '#7C3220');
+    px(ctx, 162, ry + 1, 86, 1, '#C46246');
+  }
+  px(ctx, 160, 20, 90, 2, '#D8835C');
+}
+
+function drawStreetMilkCrate(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+  // Soft shadow
+  px(ctx, cx - 7, baseY - 2, 14, 3, 'rgba(24, 16, 10, 0.30)');
+  // Wooden slatted crate
+  drawOutlinedRect(ctx, cx - 6, baseY - 9, 12, 9, '#9D6234', '#3B1E0D');
+  px(ctx, cx - 5, baseY - 8, 10, 2, '#BD7D46');
+  px(ctx, cx - 5, baseY - 4, 10, 1, '#6C3F1E');
+  // Four chilled glass milk bottles peeking out the top
+  for (const bx of [-4, -1, 2]) {
+    px(ctx, cx + bx, baseY - 13, 2, 5, '#DCEFF7');
+    px(ctx, cx + bx, baseY - 11, 2, 3, '#FFFDF8');
+    px(ctx, cx + bx, baseY - 14, 2, 1, '#D6453A'); // red foil cap
+  }
+  // Tiny handwritten tag
+  px(ctx, cx + 1, baseY - 6, 3, 2, '#FFF5D8');
+}
+
+function drawStreetLamp(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  timeSec: number,
+  lit: boolean
+) {
+  px(ctx, cx - 4, baseY - 2, 8, 3, 'rgba(20, 16, 14, 0.32)');
+  // Cast iron post & base
+  px(ctx, cx - 3, baseY - 6, 6, 6, '#23262E');
+  px(ctx, cx - 2, baseY - 5, 4, 4, '#3D424F');
+  px(ctx, cx - 1, baseY - 28, 2, 23, '#23262E');
+  px(ctx, cx - 1, baseY - 27, 1, 21, '#4C5262');
+  // Lantern head
+  drawOutlinedRect(ctx, cx - 4, baseY - 35, 8, 7, lit ? '#FFE47D' : '#9EBAC6', '#23262E');
+  if (lit) {
+    const flicker = Math.sin(timeSec * 5.4) * 0.08 + 0.92;
+    px(ctx, cx - 2, baseY - 33, 4, 4, flicker > 0.9 ? '#FFF9D6' : '#FFD25A');
+  }
+  px(ctx, cx - 5, baseY - 36, 10, 2, '#23262E');
+  px(ctx, cx - 2, baseY - 38, 4, 2, '#3D424F');
+}
+
+function drawStreetBench(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+  px(ctx, cx - 13, baseY - 2, 26, 3, 'rgba(22, 16, 10, 0.30)');
+  // Iron legs
+  px(ctx, cx - 11, baseY - 8, 2, 8, '#2B2D35');
+  px(ctx, cx + 9, baseY - 8, 2, 8, '#2B2D35');
+  // Cedar backrest & seat slats
+  drawOutlinedRect(ctx, cx - 12, baseY - 12, 24, 5, '#9F5E30', '#3B1E0D');
+  px(ctx, cx - 11, baseY - 11, 22, 1, '#C47C45');
+  drawOutlinedRect(ctx, cx - 13, baseY - 7, 26, 4, '#8A4E24', '#3B1E0D');
+  px(ctx, cx - 12, baseY - 6, 24, 1, '#B36C3A');
+}
+
+function drawStreetSignpost(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+  px(ctx, cx - 4, baseY - 2, 8, 3, 'rgba(20, 18, 14, 0.32)');
+  // Timber post
+  drawOutlinedRect(ctx, cx - 2, baseY - 22, 4, 22, '#7D4722', '#381C0C');
+  px(ctx, cx - 1, baseY - 21, 1, 20, '#A56334');
+  // Pointed directional boards
+  drawOutlinedRect(ctx, cx - 7, baseY - 21, 16, 6, '#B87A44', '#381C0C');
+  px(ctx, cx + 8, baseY - 20, 2, 4, '#B87A44');
+  px(ctx, cx - 5, baseY - 19, 10, 1, '#F3DEC0');
+  drawOutlinedRect(ctx, cx - 9, baseY - 14, 15, 5, '#A06635', '#381C0C');
+  px(ctx, cx - 6, baseY - 12, 9, 1, '#E8CCA6');
+}
+
+function drawStreetEastSouthDirtPath(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  pastureHighlighted: boolean
+) {
+  // Small packed-earth dirt path leading south toward Dad's pasture (x: 114..142, y: 151..192)
+  px(ctx, 113, 151, 30, 41, '#54402E');
+  px(ctx, 115, 151, 26, 41, '#7D6045');
+  px(ctx, 118, 151, 20, 41, '#917152');
+  // Worn lighter center tread, small pebbles & grassy border tufts
+  for (let py = 154; py < 192; py += 6) {
+    const wobble = ((py * 7) % 5) - 2;
+    px(ctx, 122 + wobble, py, 12, 3, '#9E7D5C');
+    px(ctx, 116 + (py % 4), py + 2, 2, 1, '#664E38');
+    px(ctx, 136 - (py % 3), py + 1, 2, 1, '#B39370');
+  }
+  for (let gy = 166; gy < 190; gy += 8) {
+    fillPixelBlob(ctx, 113, gy, 3, 2, '#4E7A38');
+    fillPixelBlob(ctx, 143, gy + 3, 3, 2, '#4E7A38');
+    px(ctx, 114, gy - 1, 1, 1, '#79AC54');
+    px(ctx, 142, gy + 2, 1, 1, '#79AC54');
+  }
+
+  // Subtle downward chevron cue on the dirt path
+  const pulse = Math.round(Math.sin(timeSec * 3.8) * 1.5);
+  const ay = 180 + pulse;
+  const arrowBg = pastureHighlighted ? '#FFE47D' : '#F4DFB6';
+  const outline = '#3B1E0D';
+  px(ctx, 123, ay - 3, 10, 2, outline);
+  px(ctx, 124, ay - 1, 8, 2, outline);
+  px(ctx, 125, ay + 1, 6, 2, outline);
+  px(ctx, 127, ay + 3, 2, 2, outline);
+
+  px(ctx, 124, ay - 2, 8, 1, arrowBg);
+  px(ctx, 125, ay - 1, 6, 2, arrowBg);
+  px(ctx, 126, ay + 1, 4, 1, arrowBg);
+  px(ctx, 127, ay + 2, 2, 1, arrowBg);
+}
+
+function drawStreetSouthBalustrade(
+  ctx: CanvasRenderingContext2D,
+  hasSouthDirtPath = false
+) {
+  if (!hasSouthDirtPath) {
+    // Continuous low stone balustrade & town shrubs along south verge (y: 158..192)
+    px(ctx, 0, 160, VIRTUAL_WIDTH, 6, '#4B453F');
+    px(ctx, 0, 161, VIRTUAL_WIDTH, 4, '#8D857B');
+    px(ctx, 0, 161, VIRTUAL_WIDTH, 1, '#B5ADA2');
+    for (let pxX = 8; pxX < VIRTUAL_WIDTH; pxX += 32) {
+      drawOutlinedRect(ctx, pxX, 156, 8, 12, '#9A9288', '#423D38');
+      px(ctx, pxX + 1, 157, 6, 2, '#C2BAB0');
+    }
+    for (let bx = 18; bx < VIRTUAL_WIDTH; bx += 28) {
+      drawShrubCluster(ctx, bx, 179, 11, 5, bx % 56 === 18);
+    }
+    return;
+  }
+
+  // Left & Right low stone balustrade leaving central dirt-path gap (x: 108..148)
+  px(ctx, 0, 160, 108, 6, '#4B453F');
+  px(ctx, 0, 161, 108, 4, '#8D857B');
+  px(ctx, 0, 161, 108, 1, '#B5ADA2');
+  px(ctx, 148, 160, 108, 6, '#4B453F');
+  px(ctx, 148, 161, 108, 4, '#8D857B');
+  px(ctx, 148, 161, 108, 1, '#B5ADA2');
+
+  for (const pxX of [8, 40, 72, 100, 148, 176, 208, 240]) {
+    drawOutlinedRect(ctx, pxX, 156, 8, 12, '#9A9288', '#423D38');
+    px(ctx, pxX + 1, 157, 6, 2, '#C2BAB0');
+  }
+  // Lush flowering shrubs along left & right south grass verge
+  for (const bx of [18, 48, 82, 174, 206, 236]) {
+    drawShrubCluster(ctx, bx, 179, 11, 5, bx === 18 || bx === 82 || bx === 174 || bx === 236);
+  }
+}
+
+function drawStreetLaneExitMarker(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  timeSec: number,
+  highlighted: boolean
+) {
+  const pulse = Math.round(Math.sin(timeSec * 3.8) * 1.5);
+  const cx = side === 'right' ? 245 + pulse : 11 - pulse;
+  const cy = 108;
+
+  // Flanking carved stone street bollards on the lane edges
+  const bx = side === 'right' ? 246 : 4;
+  for (const by of [76, 140]) {
+    px(ctx, bx, by + 4, 6, 3, 'rgba(20, 18, 14, 0.30)');
+    drawOutlinedRect(ctx, bx, by - 4, 6, 9, '#938A7F', '#3E3933');
+    px(ctx, bx + 1, by - 3, 4, 2, '#BDB4A8');
+    px(ctx, bx + 1, by, 4, 1, '#6E675E');
+  }
+
+  // Subtle inlaid cobblestone chevron & floating directional arrow
+  const arrowBg = highlighted ? '#FFE47D' : '#F4DFB6';
+  const outline = '#3B1E0D';
+  if (side === 'right') {
+    px(ctx, cx - 4, cy - 5, 2, 10, outline);
+    px(ctx, cx - 2, cy - 4, 2, 8, outline);
+    px(ctx, cx, cy - 3, 2, 6, outline);
+    px(ctx, cx + 2, cy - 1, 2, 2, outline);
+
+    px(ctx, cx - 3, cy - 4, 1, 8, arrowBg);
+    px(ctx, cx - 2, cy - 3, 2, 6, arrowBg);
+    px(ctx, cx, cy - 2, 1, 4, arrowBg);
+    px(ctx, cx + 1, cy - 1, 1, 2, arrowBg);
+  } else {
+    px(ctx, cx + 2, cy - 5, 2, 10, outline);
+    px(ctx, cx, cy - 4, 2, 8, outline);
+    px(ctx, cx - 2, cy - 3, 2, 6, outline);
+    px(ctx, cx - 4, cy - 1, 2, 2, outline);
+
+    px(ctx, cx + 2, cy - 4, 1, 8, arrowBg);
+    px(ctx, cx, cy - 3, 2, 6, arrowBg);
+    px(ctx, cx - 1, cy - 2, 1, 4, arrowBg);
+    px(ctx, cx - 2, cy - 1, 1, 2, arrowBg);
+  }
+}
+
+export function renderStreetScene(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  particles: Particle[],
+  nearTargetId: StreetInteractId | null,
+  timeSec: number,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+) {
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+  drawStreetCobblestoneGround(ctx);
+  drawOutdoorRainPuddles(ctx, 'street', player, env, timeSec);
+  drawStreetTeaHouseFacade(ctx, env, timeSec);
+  drawStreetShopfront(ctx, env);
+  drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_street');
+
+  const isLampLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const props: Array<{ y: number; draw: () => void }> = [
+    {
+      y: 60,
+      draw: () => drawStreetMilkCrate(ctx, 106, 60),
+    },
+    {
+      y: 60,
+      draw: () => drawStreetLamp(ctx, 140, 60, timeSec, isLampLit),
+    },
+    {
+      y: 61,
+      draw: () => drawStreetBench(ctx, 197, 61),
+    },
+    {
+      y: 146,
+      draw: () => drawStreetSignpost(ctx, 34, 146),
+    },
+    {
+      y: 166,
+      draw: () => drawStreetSouthBalustrade(ctx, false),
+    },
+    {
+      y: player.y * TILE_SIZE,
+      draw: () => drawPlayer(ctx, player, timeSec),
+    },
+  ];
+  props.sort((a, b) => a.y - b.y);
+  for (const item of props) {
+    item.draw();
+  }
+
+  drawParticles(ctx, particles);
+  drawCourtyardWeatherAndTime(ctx, env, timeSec, 'street');
+
+  if (isLampLit) {
+    ctx.save();
+    const lampGlow = ctx.createRadialGradient(140, 26, 2, 140, 26, 48);
+    lampGlow.addColorStop(0, 'rgba(255, 224, 128, 0.34)');
+    lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
+    ctx.fillStyle = lampGlow;
+    ctx.fillRect(92, 0, 96, 74);
+    ctx.restore();
+  }
+
+  if (nearTargetId) {
+    const spot = STREET_INTERACTABLES.find((s) => s.id === nearTargetId);
+    if (spot) {
+      drawPromptBubble(
+        ctx,
+        spot.x * TILE_SIZE,
+        spot.y * TILE_SIZE + spot.promptYOffset,
+        timeSec
+      );
+    }
+  }
+}
+
+function drawStreetEastBuildings(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay'>
+) {
+  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const glass = isWarmLit ? '#FFD97A' : '#BCE2F0';
+  const glassHi = isWarmLit ? '#FFF4CE' : '#EAFAFF';
+
+  // Left half-timbered flower shop house (x: 18..104, y: 0..53)
+  px(ctx, 18, 22, 86, 31, '#3B1D0D');
+  px(ctx, 20, 23, 82, 29, '#F4E8D2');
+  px(ctx, 20, 23, 4, 29, '#6E3B1D');
+  px(ctx, 98, 23, 4, 29, '#6E3B1D');
+  px(ctx, 18, 49, 86, 4, '#6E6861');
+  drawOutlinedRect(ctx, 32, 29, 16, 13, '#4B2814', '#2A1308');
+  px(ctx, 34, 31, 12, 9, glass);
+  px(ctx, 35, 32, 4, 3, glassHi);
+  drawOutlinedRect(ctx, 72, 29, 16, 13, '#4B2814', '#2A1308');
+  px(ctx, 74, 31, 12, 9, glass);
+  px(ctx, 75, 32, 4, 3, glassHi);
+  // Mossy slate roof
+  px(ctx, 14, 0, 94, 24, '#2A221C');
+  px(ctx, 16, 2, 90, 19, '#515D6E');
+  for (let ry = 4; ry < 21; ry += 4) {
+    px(ctx, 16, ry, 90, 1, '#3D4756');
+    px(ctx, 16, ry + 1, 90, 1, '#68778C');
+  }
+  px(ctx, 14, 21, 94, 2, '#8F5B3C');
+
+  // Center garden archway wall behind fountain plaza (x: 104..192, y: 18..53)
+  px(ctx, 104, 26, 88, 27, '#4B4843');
+  px(ctx, 104, 28, 88, 22, '#918B81');
+  px(ctx, 104, 25, 88, 3, '#635F58');
+  fillPixelBlob(ctx, 122, 22, 13, 6, '#2E5931');
+  fillPixelBlob(ctx, 121, 20, 9, 4, '#4B8643');
+  fillPixelBlob(ctx, 172, 22, 14, 7, '#2E5931');
+  fillPixelBlob(ctx, 171, 20, 10, 5, '#55964B');
+
+  // Right town bookshop & corner post office facade (x: 192..248, y: 0..53)
+  px(ctx, 192, 20, 56, 33, '#3B1D0D');
+  px(ctx, 194, 22, 52, 29, '#EAE0CB');
+  px(ctx, 194, 39, 52, 11, '#4C6478');
+  px(ctx, 192, 49, 56, 4, '#6B6660');
+  drawOutlinedRect(ctx, 202, 27, 24, 13, '#4B2814', '#2A1308');
+  px(ctx, 204, 29, 20, 9, glass);
+  px(ctx, 205, 30, 7, 3, glassHi);
+  // Warm book spines inside window
+  px(ctx, 205, 35, 3, 3, '#B54434');
+  px(ctx, 209, 34, 3, 4, '#D99E38');
+  px(ctx, 213, 35, 3, 3, '#497B56');
+  px(ctx, 217, 35, 3, 3, '#7C4B32');
+  // Cedar shingled roof
+  px(ctx, 188, 0, 64, 22, '#341D12');
+  px(ctx, 190, 2, 60, 17, '#874931');
+  for (let ry = 4; ry < 19; ry += 4) {
+    px(ctx, 190, ry, 60, 1, '#683421');
+    px(ctx, 190, ry + 1, 60, 1, '#A65D41');
+  }
+  px(ctx, 188, 19, 64, 2, '#C9805A');
+}
+
+function drawStreetEastFlowerStall(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+  // Soft shadow
+  px(ctx, cx - 22, baseY - 2, 44, 4, 'rgba(22, 16, 10, 0.30)');
+  // Timber canopy posts
+  px(ctx, cx - 20, baseY - 24, 3, 23, '#5C3218');
+  px(ctx, cx + 17, baseY - 24, 3, 23, '#5C3218');
+  // Striped sage & cream flower-stall awning
+  px(ctx, cx - 23, baseY - 30, 46, 9, '#2D1A0E');
+  for (let ax = cx - 22; ax < cx + 22; ax += 4) {
+    const isGreen = Math.floor((ax - (cx - 22)) / 4) % 2 === 0;
+    px(ctx, ax, baseY - 29, 4, 6, isGreen ? '#4F8254' : '#F6EBD4');
+    px(ctx, ax, baseY - 23, 4, 2, isGreen ? '#39603D' : '#D9C7A7');
+  }
+  // Wooden display bench & blossom buckets
+  drawOutlinedRect(ctx, cx - 20, baseY - 10, 40, 10, '#9E6134', '#3B1E0D');
+  px(ctx, cx - 19, baseY - 9, 38, 2, '#C27E47');
+  // Three flower pots/buckets: sunflowers, blush roses, lavender
+  const buckets = [
+    { dx: -13, stem: '#497A39', petals: ['#F8CF47', '#FFE97D'], center: '#6E3B1D' },
+    { dx: 0, stem: '#447037', petals: ['#EC6B82', '#FFB4C0'], center: '#FFF3D8' },
+    { dx: 13, stem: '#4F7A41', petals: ['#9C75D6', '#C8B2F0'], center: '#F2E8FF' },
+  ];
+  for (const b of buckets) {
+    drawOutlinedRect(ctx, cx + b.dx - 5, baseY - 13, 10, 6, '#B86A42', '#422010');
+    px(ctx, cx + b.dx - 4, baseY - 16, 8, 4, b.stem);
+    px(ctx, cx + b.dx - 4, baseY - 19, 3, 3, b.petals[0]);
+    px(ctx, cx + b.dx + 1, baseY - 19, 3, 3, b.petals[1]);
+    px(ctx, cx + b.dx - 1, baseY - 20, 3, 3, b.petals[0]);
+    px(ctx, cx + b.dx, baseY - 18, 1, 1, b.center);
+  }
+}
+
+function drawStreetEastFountain(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  timeSec: number
+) {
+  px(ctx, cx - 18, baseY - 2, 36, 4, 'rgba(20, 18, 14, 0.30)');
+  // Stone basin rim & water pool
+  drawOutlinedRect(ctx, cx - 17, baseY - 11, 34, 11, '#8C867E', '#3E3A36');
+  px(ctx, cx - 15, baseY - 10, 30, 2, '#B6B0A6');
+  px(ctx, cx - 14, baseY - 8, 28, 5, '#4A8BB5');
+  px(ctx, cx - 12, baseY - 7, 24, 3, '#69AFD8');
+  // Animated water shimmer ripples
+  const ripShift = Math.floor(timeSec * 4) % 4;
+  px(ctx, cx - 10 + ripShift, baseY - 6, 4, 1, '#CBEFFF');
+  px(ctx, cx + 5 - ripShift, baseY - 5, 5, 1, '#CBEFFF');
+
+  // Carved stone center pedestal & bubbling spout
+  drawOutlinedRect(ctx, cx - 4, baseY - 19, 8, 12, '#99938B', '#3E3A36');
+  drawOutlinedRect(ctx, cx - 6, baseY - 21, 12, 3, '#B5AFA5', '#3E3A36');
+  const jetH = 4 + Math.round((Math.sin(timeSec * 7.5) * 0.5 + 0.5) * 2);
+  px(ctx, cx - 1, baseY - 21 - jetH, 2, jetH, '#BFEAFF');
+  px(ctx, cx - 2, baseY - 21 - jetH, 1, 2, '#FFFFFF');
+  px(ctx, cx + 1, baseY - 20 - Math.max(1, jetH - 2), 1, 2, '#E5F7FF');
+}
+
+function drawStreetEastNoticePostbox(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+  // Wooden town noticeboard (left of postbox)
+  const nbX = cx - 9;
+  px(ctx, nbX - 9, baseY - 2, 18, 3, 'rgba(20, 16, 12, 0.30)');
+  px(ctx, nbX - 6, baseY - 12, 2, 12, '#5A3017');
+  px(ctx, nbX + 4, baseY - 12, 2, 12, '#5A3017');
+  drawOutlinedRect(ctx, nbX - 9, baseY - 23, 18, 13, '#A66A38', '#3B1E0D');
+  px(ctx, nbX - 7, baseY - 21, 14, 9, '#7E4D26');
+  // Pinned town flyers
+  px(ctx, nbX - 6, baseY - 20, 5, 6, '#FFF6DA');
+  px(ctx, nbX - 5, baseY - 19, 3, 1, '#C8523E');
+  px(ctx, nbX, baseY - 19, 6, 5, '#E4F1D6');
+  px(ctx, nbX + 2, baseY - 20, 1, 1, '#F2C94C');
+
+  // Painted emerald postbox beside noticeboard
+  const pbX = cx + 9;
+  px(ctx, pbX - 4, baseY - 2, 8, 3, 'rgba(20, 16, 12, 0.30)');
+  drawOutlinedRect(ctx, pbX - 4, baseY - 16, 8, 16, '#3B6F4B', '#1E3826');
+  px(ctx, pbX - 3, baseY - 17, 6, 2, '#4F8E62');
+  px(ctx, pbX - 2, baseY - 13, 4, 2, '#1A241E');
+  px(ctx, pbX - 2, baseY - 9, 4, 3, '#EADCB8');
+}
+
+export function renderStreetEastScene(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  particles: Particle[],
+  nearTargetId: StreetEastInteractId | null,
+  timeSec: number,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+) {
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+  drawStreetCobblestoneGround(ctx);
+  drawStreetEastSouthDirtPath(ctx, timeSec, nearTargetId === 'south_pasture');
+  drawOutdoorRainPuddles(ctx, 'street_east', player, env, timeSec);
+  drawStreetEastBuildings(ctx, env);
+  drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_street');
+
+  const isLampLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const props: Array<{ y: number; draw: () => void }> = [
+    {
+      y: 62,
+      draw: () => drawStreetEastFlowerStall(ctx, 64, 62),
+    },
+    {
+      y: 60,
+      draw: () => drawStreetLamp(ctx, 108, 60, timeSec, isLampLit),
+    },
+    {
+      y: 71,
+      draw: () => drawStreetEastFountain(ctx, 148, 71, timeSec),
+    },
+    {
+      y: 62,
+      draw: () => drawStreetEastNoticePostbox(ctx, 216, 62),
+    },
+    {
+      y: 166,
+      draw: () => drawStreetSouthBalustrade(ctx, true),
+    },
+    {
+      y: player.y * TILE_SIZE,
+      draw: () => drawPlayer(ctx, player, timeSec),
+    },
+  ];
+  props.sort((a, b) => a.y - b.y);
+  for (const item of props) {
+    item.draw();
+  }
+
+  drawParticles(ctx, particles);
+  drawCourtyardWeatherAndTime(ctx, env, timeSec, 'street_east');
+
+  if (isLampLit) {
+    ctx.save();
+    const lampGlow = ctx.createRadialGradient(108, 26, 2, 108, 26, 48);
+    lampGlow.addColorStop(0, 'rgba(255, 224, 128, 0.34)');
+    lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
+    ctx.fillStyle = lampGlow;
+    ctx.fillRect(60, 0, 96, 74);
+    ctx.restore();
+  }
+
+  if (nearTargetId) {
+    const spot = STREET_EAST_INTERACTABLES.find((s) => s.id === nearTargetId);
+    if (spot) {
+      drawPromptBubble(
+        ctx,
+        spot.x * TILE_SIZE,
+        spot.y * TILE_SIZE + spot.promptYOffset,
+        timeSec
+      );
+    }
+  }
+}
+
+function drawPastureGround(ctx: CanvasRenderingContext2D, timeSec: number) {
+  // Lush sunlit pasture meadow
+  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#5E9141');
+
+  const darkerClover = [
+    { x: 38, y: 95, rx: 28, ry: 14 },
+    { x: 185, y: 98, rx: 32, ry: 15 },
+    { x: 86, y: 152, rx: 30, ry: 13 },
+    { x: 210, y: 156, rx: 24, ry: 12 },
+  ];
+  for (const p of darkerClover) {
+    fillPixelBlob(ctx, p.x, p.y, p.rx, p.ry, '#4E7C36');
+    fillPixelBlob(ctx, p.x + 2, p.y + 2, p.rx * 0.55, p.ry * 0.52, '#436E2E');
+  }
+
+  const sunlitMeadow = [
+    { x: 128, y: 112, rx: 32, ry: 16 },
+    { x: 66, y: 120, rx: 22, ry: 11 },
+    { x: 162, y: 142, rx: 24, ry: 12 },
+    { x: 204, y: 78, rx: 20, ry: 10 },
+  ];
+  for (const p of sunlitMeadow) {
+    fillPixelBlob(ctx, p.x, p.y, p.rx, p.ry, '#6FA54E');
+    fillPixelBlob(ctx, p.x - 2, p.y - 1, p.rx * 0.52, p.ry * 0.48, '#80B759');
+  }
+
+  // Packed-earth dirt path entering from north gate (x: 114..142, y: 0..84)
+  px(ctx, 113, 0, 30, 80, '#54402E');
+  px(ctx, 115, 0, 26, 80, '#7D6045');
+  px(ctx, 118, 0, 20, 80, '#917152');
+  fillPixelBlob(ctx, 128, 79, 24, 11, '#54402E');
+  fillPixelBlob(ctx, 128, 79, 22, 9, '#86674B');
+  fillPixelBlob(ctx, 102, 74, 24, 9, '#54402E');
+  fillPixelBlob(ctx, 102, 74, 22, 7, '#86674B');
+
+  for (let py = 4; py < 78; py += 6) {
+    const wobble = ((py * 7) % 5) - 2;
+    px(ctx, 122 + wobble, py, 12, 3, '#9E7D5C');
+    px(ctx, 116 + (py % 4), py + 2, 2, 1, '#664E38');
+    px(ctx, 136 - (py % 3), py + 1, 2, 1, '#B39370');
+  }
+  for (let gy = 6; gy < 72; gy += 10) {
+    fillPixelBlob(ctx, 113, gy, 3, 2, '#55873B');
+    fillPixelBlob(ctx, 143, gy + 4, 3, 2, '#55873B');
+  }
+
+  // Meadow grass tufts & white/buttercup pasture daisies
+  for (let row = 4; row < MAP_ROWS - 1; row++) {
+    for (let col = 1; col < MAP_COLS - 1; col++) {
+      const seed = row * 23 + col * 13;
+      const gx = col * TILE_SIZE + (seed % 11) + 2;
+      const gy = row * TILE_SIZE + ((seed * 3) % 11) + 2;
+      if (gx > 106 && gx < 150 && gy < 86) continue;
+      if (seed % 3 === 0) {
+        const sway = Math.sin(timeSec * 2.0 + col * 0.7 + row * 0.5) > 0.55 ? 1 : 0;
+        drawGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
+      }
+    }
+  }
+
+  const daisies = [
+    { x: 32, y: 98, c: '#FFF8DF' },
+    { x: 46, y: 146, c: '#FFE47D' },
+    { x: 108, y: 152, c: '#FFF8DF' },
+    { x: 144, y: 104, c: '#F8C4CF' },
+    { x: 214, y: 102, c: '#FFF8DF' },
+    { x: 228, y: 148, c: '#FFE47D' },
+  ];
+  for (const d of daisies) {
+    drawWildflower(ctx, d.x, d.y, d.c);
+  }
+}
+
+function drawPastureBarn(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay'>,
+  timeSec: number
+) {
+  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  // Barn wall & shadow (x: 18..88, y: 0..64)
+  px(ctx, 16, 62, 74, 5, 'rgba(24, 18, 12, 0.34)');
+  px(ctx, 18, 22, 70, 42, '#3B1810');
+  px(ctx, 20, 24, 66, 38, '#B63E2E');
+  // Vertical painted plank lines
+  for (let x = 24; x < 84; x += 6) {
+    px(ctx, x, 24, 1, 38, '#8E2A1E');
+    px(ctx, x + 1, 24, 1, 38, '#CF5440');
+  }
+  // Whitewashed corner trim & stone plinth
+  px(ctx, 20, 24, 3, 38, '#F2E7D3');
+  px(ctx, 83, 24, 3, 38, '#F2E7D3');
+  px(ctx, 18, 59, 70, 5, '#6B6660');
+  px(ctx, 20, 60, 66, 2, '#8E8880');
+
+  // Double cross-braced white-framed barn doors (cx = 53)
+  px(ctx, 41, 38, 24, 24, '#3B1810');
+  px(ctx, 43, 40, 20, 21, '#F2E7D3');
+  px(ctx, 45, 42, 7, 18, '#8B4E24');
+  px(ctx, 54, 42, 7, 18, '#8B4E24');
+  // Cross braces
+  px(ctx, 46, 44, 5, 2, '#F2E7D3');
+  px(ctx, 46, 51, 5, 2, '#F2E7D3');
+  px(ctx, 55, 44, 5, 2, '#F2E7D3');
+  px(ctx, 55, 51, 5, 2, '#F2E7D3');
+  // Hanging porch lantern
+  const flicker = Math.sin(timeSec * 5.8) > 0 ? '#FFE885' : '#FFC44D';
+  px(ctx, 68, 41, 4, 6, '#2F1D14');
+  px(ctx, 69, 42, 2, 4, isWarmLit ? '#FFF4B8' : flicker);
+
+  // Gambrel cedar roof overhang (y: 0..26)
+  px(ctx, 14, 0, 78, 26, '#331A12');
+  px(ctx, 16, 2, 74, 21, '#6D3E28');
+  for (let ry = 4; ry < 22; ry += 4) {
+    px(ctx, 16, ry, 74, 1, '#522C1B');
+    px(ctx, 16, ry + 1, 74, 1, '#875136');
+  }
+  px(ctx, 14, 22, 78, 2, '#B3724C');
+  px(ctx, 14, 24, 78, 2, '#24120C');
+  // Hayloft window in gable
+  drawOutlinedRect(ctx, 47, 8, 12, 10, isWarmLit ? '#FFD878' : '#3E261A', '#F2E7D3');
+  px(ctx, 52, 9, 2, 8, '#F2E7D3');
+}
+
+function drawPastureMilkCans(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+  px(ctx, cx - 10, baseY - 2, 20, 3, 'rgba(20, 18, 12, 0.30)');
+  // Two shiny steel dairy milk churns
+  for (const dx of [-6, 1]) {
+    drawOutlinedRect(ctx, cx + dx, baseY - 12, 6, 12, '#A7B6C2', '#353C45');
+    px(ctx, cx + dx + 1, baseY - 11, 2, 10, '#DCE7F0');
+    px(ctx, cx + dx + 1, baseY - 14, 4, 2, '#7D8B97');
+    px(ctx, cx + dx + 2, baseY - 15, 2, 1, '#DCE7F0');
+  }
+  // Ready-to-deliver fresh milk bottle crate beside the churns
+  drawOutlinedRect(ctx, cx + 6, baseY - 7, 8, 7, '#9D6234', '#3B1E0D');
+  px(ctx, cx + 7, baseY - 10, 2, 4, '#FFFDF8');
+  px(ctx, cx + 10, baseY - 10, 2, 4, '#FFFDF8');
+  px(ctx, cx + 7, baseY - 11, 2, 1, '#D6453A');
+  px(ctx, cx + 10, baseY - 11, 2, 1, '#D6453A');
+}
+
+function drawPastureTroughAndHay(
+  ctx: CanvasRenderingContext2D,
+  troughCx: number,
+  troughY: number,
+  hayCx: number,
+  hayY: number,
+  timeSec: number
+) {
+  // Wooden spring-water trough
+  px(ctx, troughCx - 14, troughY - 2, 28, 3, 'rgba(20, 18, 12, 0.30)');
+  drawOutlinedRect(ctx, troughCx - 13, troughY - 10, 26, 10, '#8A4F26', '#381B0C');
+  px(ctx, troughCx - 11, troughY - 9, 22, 4, '#4B8BB5');
+  px(ctx, troughCx - 9, troughY - 8, 18, 2, '#7AC2EA');
+  const rip = Math.floor(timeSec * 3.5) % 4;
+  px(ctx, troughCx - 7 + rip, troughY - 8, 4, 1, '#D8F4FF');
+
+  // Golden stacked hay bales
+  px(ctx, hayCx - 14, hayY - 2, 28, 4, 'rgba(22, 18, 10, 0.30)');
+  drawOutlinedRect(ctx, hayCx - 13, hayY - 10, 14, 10, '#D9A842', '#5C3D12');
+  px(ctx, hayCx - 12, hayY - 9, 12, 2, '#F3CD68');
+  px(ctx, hayCx - 9, hayY - 10, 1, 10, '#8F5B20');
+  drawOutlinedRect(ctx, hayCx - 1, hayY - 10, 14, 10, '#CCA03A', '#5C3D12');
+  px(ctx, hayCx, hayY - 9, 12, 2, '#ECC45E');
+  px(ctx, hayCx + 4, hayY - 10, 1, 10, '#8F5B20');
+  drawOutlinedRect(ctx, hayCx - 7, hayY - 18, 14, 9, '#E4B84E', '#5C3D12');
+  px(ctx, hayCx - 6, hayY - 17, 12, 2, '#FFE084');
+  px(ctx, hayCx - 2, hayY - 18, 1, 9, '#8F5B20');
+}
+
+function drawPixelDairyCow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  timeSec: number,
+  facing: 'left' | 'right'
+) {
+  const dir = facing === 'right' ? 1 : -1;
+  const chewOffset = Math.sin(timeSec * 4.2 + cx) > 0.4 ? 1 : 0;
+  const tailSwing = Math.round(Math.sin(timeSec * 5.0 + baseY) * 1.4);
+
+  // Soft ground shadow
+  fillPixelBlob(ctx, cx, baseY - 1, 12, 4, 'rgba(20, 26, 16, 0.30)');
+
+  // Hooves & sturdy white legs
+  for (const lx of [-7, -4, 3, 6]) {
+    px(ctx, cx + lx, baseY - 6, 2, 5, '#F5F1E6');
+    px(ctx, cx + lx, baseY - 2, 2, 2, '#2B282A');
+  }
+
+  // Plump Holstein cow torso with dark-charcoal outline
+  drawOutlinedRect(ctx, cx - 9, baseY - 16, 18, 11, '#F8F4EA', '#2C2523');
+  px(ctx, cx - 8, baseY - 15, 16, 2, '#FFFFFF');
+  // Iconic black cow spots
+  px(ctx, cx - 6, baseY - 14, 5, 4, '#2A272B');
+  px(ctx, cx + 1, baseY - 12, 5, 4, '#2A272B');
+  px(ctx, cx - 2, baseY - 9, 3, 3, '#2A272B');
+  // Pink udder peek
+  px(ctx, cx - 1, baseY - 5, 4, 2, '#F2AEBC');
+
+  // Swishing tail on back end
+  const tailX = cx - dir * 10;
+  px(ctx, tailX, baseY - 14, 2, 5, '#2C2523');
+  px(ctx, tailX + tailSwing, baseY - 9, 2, 2, '#2A272B');
+
+  // Head & floppy ears + rosy muzzle on front side
+  const hx = cx + dir * 8;
+  const hy = baseY - 17 + chewOffset;
+  drawOutlinedRect(ctx, hx - 4, hy, 9, 8, '#F8F4EA', '#2C2523');
+  // Patch over one eye
+  px(ctx, hx + (dir > 0 ? -2 : 1), hy + 1, 3, 3, '#2A272B');
+  // Horns & ears
+  px(ctx, hx - 3, hy - 2, 2, 2, '#E6D2A2');
+  px(ctx, hx + 2, hy - 2, 2, 2, '#E6D2A2');
+  px(ctx, hx - 5, hy + 1, 2, 2, '#2A272B');
+  px(ctx, hx + 4, hy + 1, 2, 2, '#2A272B');
+  // Expressive eye
+  px(ctx, hx + (dir > 0 ? 1 : -2), hy + 2, 1, 2, '#1A1618');
+  // Soft pink muzzle
+  px(ctx, hx - 2, hy + 5, 6, 3, '#F4A6B4');
+  px(ctx, hx - 1, hy + 6, 1, 1, '#8C4454');
+  px(ctx, hx + 2, hy + 6, 1, 1, '#8C4454');
+}
+
+function drawPastureFencesAndTrees(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  northHighlighted: boolean
+) {
+  // North pasture split-rail fence leaving central dirt-path gate (x: 112..144)
+  drawStardewFenceRun(ctx, 4, 108, 43);
+  drawStardewFenceRun(ctx, 148, 252, 43);
+  // Gateposts flanking the dirt path back to town
+  for (const gx of [106, 144]) {
+    px(ctx, gx, 28, 6, 19, '#3B1E0E');
+    px(ctx, gx + 1, 29, 4, 17, '#8A4F26');
+    px(ctx, gx + 1, 29, 4, 2, '#CF8B53');
+  }
+
+  // Upward pixel chevron on north dirt path
+  const pulse = Math.round(Math.sin(timeSec * 3.8) * 1.5);
+  const ay = 18 - pulse;
+  const arrowBg = northHighlighted ? '#FFE47D' : '#F4DFB6';
+  const outline = '#3B1E0D';
+  px(ctx, 127, ay - 3, 2, 2, outline);
+  px(ctx, 125, ay - 1, 6, 2, outline);
+  px(ctx, 124, ay + 1, 8, 2, outline);
+  px(ctx, 123, ay + 3, 10, 2, outline);
+  px(ctx, 127, ay - 2, 2, 1, arrowBg);
+  px(ctx, 126, ay - 1, 4, 1, arrowBg);
+  px(ctx, 125, ay, 6, 2, arrowBg);
+  px(ctx, 124, ay + 2, 8, 1, arrowBg);
+
+  // Decorative perimeter trees & south fence
+  drawPineTree(ctx, 238, 48, timeSec);
+  drawRedMapleTree(ctx, 14, 118, timeSec);
+  drawPineTree(ctx, 244, 152, timeSec);
+  drawStardewFenceRun(ctx, 4, 252, 178);
+}
+
+export function renderPastureScene(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  particles: Particle[],
+  nearTargetId: PastureInteractId | null,
+  timeSec: number,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+) {
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+  drawPastureGround(ctx, timeSec);
+  drawOutdoorRainPuddles(ctx, 'pasture', player, env, timeSec);
+  drawPastureBarn(ctx, env, timeSec);
+  drawPastureFencesAndTrees(ctx, timeSec, nearTargetId === 'north_street');
+
+  const props: Array<{ y: number; draw: () => void }> = [
+    {
+      y: 63,
+      draw: () => drawPastureMilkCans(ctx, 99, 63),
+    },
+    {
+      y: 70,
+      draw: () => drawPastureTroughAndHay(ctx, 184, 70, 217, 68, timeSec),
+    },
+    {
+      y: 118,
+      draw: () => drawPixelDairyCow(ctx, 83, 118, timeSec, 'right'),
+    },
+    {
+      y: 126,
+      draw: () => drawPixelDairyCow(ctx, 182, 126, timeSec, 'left'),
+    },
+    {
+      y: player.y * TILE_SIZE,
+      draw: () => drawPlayer(ctx, player, timeSec),
+    },
+  ];
+  props.sort((a, b) => a.y - b.y);
+  for (const item of props) {
+    item.draw();
+  }
+
+  drawParticles(ctx, particles);
+  drawCourtyardWeatherAndTime(ctx, env, timeSec, 'pasture');
+
+  if (nearTargetId) {
+    const spot = PASTURE_INTERACTABLES.find((s) => s.id === nearTargetId);
+    if (spot) {
+      drawPromptBubble(
+        ctx,
+        spot.x * TILE_SIZE,
+        spot.y * TILE_SIZE + spot.promptYOffset,
+        timeSec
+      );
+    }
+  }
 }

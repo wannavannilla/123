@@ -9,16 +9,30 @@ import { soundEngine } from './audio/soundEngine';
 import {
   BLANK_MAP_COLLIDERS,
   CABIN_DOOR,
+  CHEGAN_PORTRAIT_PATH,
   COURTYARD_COLLIDERS,
   COURTYARD_INTERACTABLES,
   CourtyardInteractId,
   getGameClockInfo,
   OUTFIT_LIST,
   OUTFIT_META,
-  PLAYER_PORTRAIT_PATH,
+  PASTURE_COLLIDERS,
+  PASTURE_INTERACTABLES,
+  PastureInteractId,
+  PLAYER_PORTRAIT_MAP,
   resolveNpcPortrait,
+  resolvePlayerPortrait,
+  STREET_COLLIDERS,
+  STREET_EAST_COLLIDERS,
+  STREET_EAST_INTERACTABLES,
+  StreetEastInteractId,
+  STREET_INTERACTABLES,
+  StreetInteractId,
+  TEA_CABIN_CHEGAN_SPAWN,
   TEA_CABIN_2F_BED,
   TEA_CABIN_2F_CAT,
+  TEA_CABIN_2F_CAT_FLOOR_COLLIDER,
+  TEA_CABIN_2F_CAT_TREE,
   TEA_CABIN_2F_CLOTHES_RACK,
   TEA_CABIN_2F_COLLIDERS,
   TEA_CABIN_2F_CURTAIN,
@@ -26,8 +40,10 @@ import {
   TEA_CABIN_2F_FLOOR_LAMP,
   TEA_CABIN_2F_MIRROR,
   TEA_CABIN_2F_NIGHTSTAND,
+  TEA_CABIN_2F_NOTEBOOK,
   TEA_CABIN_2F_READING_NOOK,
   TEA_CABIN_2F_WARDROBE,
+  TEA_CABIN_2F_WINDOW_CURTAIN,
   TEA_CABIN_CLOCK,
   TEA_CABIN_COLLIDERS,
   TEA_CABIN_FIREPLACE,
@@ -50,7 +66,12 @@ import {
 import { MangaIntroCutscene } from './components/MangaIntroCutscene';
 import { ShelfStorageModal } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
-import { renderCourtyardScene } from './game/nextAreaRenderer';
+import {
+  renderCourtyardScene,
+  renderPastureScene,
+  renderStreetEastScene,
+  renderStreetScene,
+} from './game/nextAreaRenderer';
 import { renderCabinScene, renderTeaCabin2FScene, renderTeaCabinScene } from './game/pixelRenderer';
 import { renderValleyScene } from './game/valleyRenderer';
 import {
@@ -101,7 +122,10 @@ function resolveStartTarget(): StartTarget {
     param === 'courtyard' ||
     param === 'valley' ||
     param === 'tea_cabin' ||
-    param === 'tea_cabin_2f'
+    param === 'tea_cabin_2f' ||
+    param === 'street' ||
+    param === 'street_east' ||
+    param === 'pasture'
   ) {
     return param;
   }
@@ -128,6 +152,12 @@ const HUACHENG_DIALOGUE_SCRIPT: NpcDialogueStep[] = [
   { speaker: 'narration', text: '花城抬头看向四周。', isNarration: true },
 ];
 
+const CHEGAN_DIALOGUE_SCRIPT: NpcDialogueStep[] = [
+  { speaker: 'npc', text: '“社长，奶爸又给我们送了新鲜的牛奶，一起去拿吧！”' },
+  { speaker: 'player', text: '“噢噢，好......”' },
+  { speaker: 'player', text: '（这是谁，茶屋的成员吗？）' },
+];
+
 const INTRO_MONOLOGUE_LINES = [
   '“头好晕，刚才那是…红色的蝴蝶？”',
   '“这里是……什么地方？四周怎么全被灰蒙蒙的雾气笼罩着……”',
@@ -149,7 +179,9 @@ function collidesAt(
   y: number,
   npc: NpcState,
   scene: SceneId,
-  dressingCurtainClosed = false
+  dressingCurtainClosed = false,
+  catOnFloor = true,
+  cheganNpc: NpcState | null = null
 ): boolean {
   const pxLeft = x - HITBOX_HALF_W;
   const pxTop = y - HITBOX_TOP;
@@ -165,13 +197,37 @@ function collidesAt(
       ? WALL_COLLIDERS
       : scene === 'courtyard'
       ? COURTYARD_COLLIDERS
+      : scene === 'street'
+      ? STREET_COLLIDERS
+      : scene === 'street_east'
+      ? STREET_EAST_COLLIDERS
+      : scene === 'pasture'
+      ? PASTURE_COLLIDERS
       : BLANK_MAP_COLLIDERS;
   for (const wall of colliders) {
     if (rectsOverlap(pxLeft, pxTop, pxW, pxH, wall)) return true;
   }
 
+  if (scene === 'tea_cabin_2f' && catOnFloor) {
+    if (rectsOverlap(pxLeft, pxTop, pxW, pxH, TEA_CABIN_2F_CAT_FLOOR_COLLIDER)) {
+      return true;
+    }
+  }
+
   if (scene === 'tea_cabin_2f' && dressingCurtainClosed) {
     if (rectsOverlap(pxLeft, pxTop, pxW, pxH, TEA_CABIN_2F_DRESSING_CURTAIN_BARRIER)) {
+      return true;
+    }
+  }
+
+  if (scene === 'tea_cabin' && cheganNpc) {
+    const cheganCollider: ColliderRect = {
+      x: cheganNpc.x - 0.34,
+      y: cheganNpc.y - 0.3,
+      w: 0.68,
+      h: 0.48,
+    };
+    if (rectsOverlap(pxLeft, pxTop, pxW, pxH, cheganCollider)) {
       return true;
     }
   }
@@ -224,21 +280,37 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const playerRef = useRef<PlayerState>({
-    x: initialScene === 'tea_cabin_2f' ? 3.85 : 8.0,
+    x:
+      initialScene === 'tea_cabin_2f'
+        ? 3.85
+        : initialScene === 'street'
+        ? 4.5
+        : initialScene === 'street_east'
+        ? 1.45
+        : initialScene === 'pasture'
+        ? 8.0
+        : 8.0,
     y:
       initialScene === 'tea_cabin_2f'
         ? 9.8
         : initialScene === 'tea_cabin'
         ? 6.6
-        : initialScene === 'courtyard'
+        : initialScene === 'courtyard' || initialScene === 'street'
         ? 4.05
+        : initialScene === 'street_east'
+        ? 6.75
+        : initialScene === 'pasture'
+        ? 3.25
         : initialScene === 'valley'
         ? 8.5
         : 8.8,
     dir:
-      initialScene === 'tea_cabin_2f'
+      initialScene === 'tea_cabin_2f' || initialScene === 'street_east'
         ? 'right'
-        : initialScene === 'tea_cabin' || initialScene === 'courtyard'
+        : initialScene === 'tea_cabin' ||
+          initialScene === 'courtyard' ||
+          initialScene === 'street' ||
+          initialScene === 'pasture'
         ? 'down'
         : 'up',
     walkFrame: 0,
@@ -281,6 +353,8 @@ export default function App() {
     bookPage: 0,
     sleepFade: 0,
     dressingCurtainClosed: false,
+    windowCurtainClosed: false,
+    dayCount: 1,
   });
   const weatherTimerRef = useRef(nextWeatherDurationSec());
 
@@ -297,24 +371,29 @@ export default function App() {
   const pendingShelfRef = useRef(false);
   const pendingTeaTableRef = useRef(false);
   const pendingReadingNookRef = useRef(false);
+  const pendingNotebookRef = useRef(false);
   const pendingClothesRackRef = useRef(false);
   const pendingWardrobeRef = useRef(false);
   const pendingMirrorRef = useRef(false);
   const pendingCurtainRef = useRef(false);
+  const pendingWindowCurtainRef = useRef(false);
   const pendingFloorLampRef = useRef(false);
   const pendingNightstandRef = useRef(false);
   const pendingBedRef = useRef(false);
   const pendingCatRef = useRef(false);
+  const pendingCatTreeRef = useRef(false);
   const catPoseRef = useRef<CatPose>('sitting');
-  const catPoseTimerRef = useRef(3.6);
+  const catPoseTimerRef = useRef(2.8);
   const catPoseElapsedRef = useRef(0);
-  const catPoseDurationRef = useRef(3.6);
+  const catPoseDurationRef = useRef(2.8);
   const catWasNearRef = useRef(false);
   const catLastSoundTimeRef = useRef(-10);
   const catPetCountRef = useRef(0);
   const catInteractCountRef = useRef(0);
   const catCooldownUntilRef = useRef(0);
+  const catTreeBatTimerRef = useRef(0);
   const dressingCurtainProgressRef = useRef(0);
+  const windowCurtainProgressRef = useRef(0);
   const mirrorGlintTimerRef = useRef(0);
   const pendingPlantRef = useRef<TeaCabinPlantId | null>(null);
   const teaInteractCountRef = useRef(0);
@@ -327,6 +406,10 @@ export default function App() {
   const teaBgmWeatherRef = useRef<WeatherType>(cabinRef.current.weather);
   const teaBgmWindowRef = useRef(false);
   const pendingCourtyardSpotRef = useRef<CourtyardInteractId | null>(null);
+  const pendingStreetSpotRef = useRef<StreetInteractId | null>(null);
+  const pendingStreetEastSpotRef = useRef<StreetEastInteractId | null>(null);
+  const pendingPastureSpotRef = useRef<PastureInteractId | null>(null);
+  const pendingTeaCabinDoorRef = useRef(false);
   const npcTurnTimerRef = useRef(0);
   const npcLookAroundTimerRef = useRef(0);
   const fogIntensityRef = useRef(initialScene === 'cabin' && initialTarget === 'cabin' ? 1 : 0);
@@ -344,6 +427,12 @@ export default function App() {
   );
   const pendingDoorUnlockRef = useRef(false);
   const isTransitioningRef = useRef(false);
+  const isSleepingInBedRef = useRef(false);
+  const pendingSleepTransitionRef = useRef(false);
+  const sleepPreFadeTimerRef = useRef<number | null>(null);
+  const sleepBlackHoldTimerRef = useRef<number | null>(null);
+  const sleepWakeDoneTimerRef = useRef<number | null>(null);
+  const sleepZzzTimerRef = useRef(0);
   const sceneTransitionTimerRef = useRef<number | null>(null);
   const areaBannerTimerRef = useRef<number | null>(null);
   const courtyardVisitedRef = useRef(initialScene === 'courtyard');
@@ -351,6 +440,32 @@ export default function App() {
   const valleyFlyoverTimeRef = useRef(0);
   const valleyTitleShownRef = useRef(false);
   const valleyAutoTransitionedRef = useRef(false);
+  const teaCabinDoorUnlockedRef = useRef(
+    initialScene === 'street' || initialScene === 'street_east' || initialScene === 'pasture'
+  );
+  const notebookStoryTriggeredRef = useRef(false);
+  const pendingTeleportToCheganRef = useRef(false);
+  const pendingCheganLeaveRef = useRef(false);
+  const pendingCheganTalkRef = useRef(false);
+  const cheganPhaseRef = useRef<'none' | 'entering' | 'waiting' | 'talking' | 'leaving' | 'gone'>(
+    'none'
+  );
+  const cheganNpcRef = useRef<NpcState>({
+    id: 'chegan_npc',
+    name: '车干',
+    x: TEA_CABIN_CHEGAN_SPAWN.x,
+    y: TEA_CABIN_CHEGAN_SPAWN.y,
+    dir: TEA_CABIN_CHEGAN_SPAWN.dir,
+    walkFrame: 0,
+    isMoving: false,
+    dialogueIndex: 0,
+    portrait: CHEGAN_PORTRAIT_PATH,
+  });
+  const cheganLeaveAlphaRef = useRef(1);
+  const cheganDoorOpenProgressRef = useRef(0);
+  const cheganDoorSoundPlayedRef = useRef(false);
+  const cheganStepTimerRef = useRef(0);
+  const cheganAutoStartTimerRef = useRef<number | null>(null);
 
   const [activeSceneState, setActiveSceneState] = useState<SceneId>(initialScene);
   const [showValleyTitle, setShowValleyTitle] = useState(false);
@@ -370,6 +485,12 @@ export default function App() {
       ? '茶之屋 · 二楼'
       : initialScene === 'tea_cabin'
       ? '茶之屋 · 木屋'
+      : initialScene === 'street'
+      ? '青石茶巷 · 街道'
+      : initialScene === 'street_east'
+      ? '青石茶巷 · 前街'
+      : initialScene === 'pasture'
+      ? '奶爸的牧场'
       : initialScene === 'courtyard'
       ? '迷雾红枫林 · 屋外空地'
       : initialTarget === 'cabin'
@@ -389,6 +510,9 @@ export default function App() {
     if (
       initialTarget === 'tea_cabin' ||
       initialTarget === 'tea_cabin_2f' ||
+      initialTarget === 'street' ||
+      initialTarget === 'street_east' ||
+      initialTarget === 'pasture' ||
       initialTarget === 'courtyard' ||
       initialTarget === 'cabin'
     ) {
@@ -397,7 +521,13 @@ export default function App() {
         setAreaBanner(null);
       }, 2800);
     }
-    if (initialTarget === 'tea_cabin' || initialTarget === 'tea_cabin_2f') {
+    if (
+      initialTarget === 'tea_cabin' ||
+      initialTarget === 'tea_cabin_2f' ||
+      initialTarget === 'street' ||
+      initialTarget === 'street_east' ||
+      initialTarget === 'pasture'
+    ) {
       const unlockAudio = () => {
         soundEngine.resumeAudio();
         if (sceneRef.current === 'tea_cabin') {
@@ -410,16 +540,31 @@ export default function App() {
             cabinRef.current.windowOpen,
             1.8
           );
-        } else if (sceneRef.current === 'tea_cabin_2f') {
+        } else if (
+          sceneRef.current === 'tea_cabin_2f' ||
+          sceneRef.current === 'street' ||
+          sceneRef.current === 'street_east' ||
+          sceneRef.current === 'pasture'
+        ) {
           soundEngine.startMusic();
         }
         if (
-          (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') &&
+          (sceneRef.current === 'tea_cabin' ||
+            sceneRef.current === 'tea_cabin_2f' ||
+            sceneRef.current === 'street' ||
+            sceneRef.current === 'street_east' ||
+            sceneRef.current === 'pasture') &&
           cabinRef.current.weather === 'rainy'
         ) {
+          const rainOpen =
+            sceneRef.current === 'street' ||
+            sceneRef.current === 'street_east' ||
+            sceneRef.current === 'pasture'
+              ? true
+              : cabinRef.current.windowOpen;
           rainPlayingRef.current = true;
-          rainWindowOpenRef.current = cabinRef.current.windowOpen;
-          soundEngine.setRainAmbience(true, cabinRef.current.windowOpen);
+          rainWindowOpenRef.current = rainOpen;
+          soundEngine.setRainAmbience(true, rainOpen);
         }
         window.removeEventListener('pointerdown', unlockAudio);
         window.removeEventListener('keydown', unlockAudio);
@@ -434,6 +579,15 @@ export default function App() {
   }, [initialTarget]);
 
   useEffect(() => {
+    Object.values(PLAYER_PORTRAIT_MAP).forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+    const cheganImg = new Image();
+    cheganImg.src = CHEGAN_PORTRAIT_PATH;
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (monologueTimerRef.current !== null) {
         clearTimeout(monologueTimerRef.current);
@@ -446,6 +600,18 @@ export default function App() {
       }
       if (areaBannerTimerRef.current !== null) {
         clearTimeout(areaBannerTimerRef.current);
+      }
+      if (sleepPreFadeTimerRef.current !== null) {
+        clearTimeout(sleepPreFadeTimerRef.current);
+      }
+      if (sleepBlackHoldTimerRef.current !== null) {
+        clearTimeout(sleepBlackHoldTimerRef.current);
+      }
+      if (sleepWakeDoneTimerRef.current !== null) {
+        clearTimeout(sleepWakeDoneTimerRef.current);
+      }
+      if (cheganAutoStartTimerRef.current !== null) {
+        clearTimeout(cheganAutoStartTimerRef.current);
       }
     };
   }, []);
@@ -471,12 +637,12 @@ export default function App() {
       dialogueQueueRef.current = INTRO_MONOLOGUE_LINES.slice(1).map((line) => ({
         speaker: '我',
         text: line,
-        playerPortrait: PLAYER_PORTRAIT_PATH,
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       }));
       setDialogue({
         speaker: '我',
         text: INTRO_MONOLOGUE_LINES[0],
-        playerPortrait: PLAYER_PORTRAIT_PATH,
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       });
     }, 650);
   }, []);
@@ -641,17 +807,54 @@ export default function App() {
       pendingShelfRef.current = false;
       pendingTeaTableRef.current = false;
       pendingReadingNookRef.current = false;
+      pendingNotebookRef.current = false;
       pendingClothesRackRef.current = false;
       pendingWardrobeRef.current = false;
       pendingMirrorRef.current = false;
       pendingCurtainRef.current = false;
+      pendingWindowCurtainRef.current = false;
       pendingFloorLampRef.current = false;
       pendingNightstandRef.current = false;
       pendingBedRef.current = false;
       pendingCatRef.current = false;
+      pendingCatTreeRef.current = false;
+      pendingCheganTalkRef.current = false;
+      pendingTeleportToCheganRef.current = false;
+      pendingCheganLeaveRef.current = false;
+      isSleepingInBedRef.current = false;
+      pendingSleepTransitionRef.current = false;
+      if (cheganAutoStartTimerRef.current !== null) {
+        clearTimeout(cheganAutoStartTimerRef.current);
+        cheganAutoStartTimerRef.current = null;
+      }
+      if (
+        prevScene === 'tea_cabin' &&
+        nextScene !== 'tea_cabin' &&
+        cheganPhaseRef.current !== 'none'
+      ) {
+        cheganPhaseRef.current = 'gone';
+        cheganDoorOpenProgressRef.current = 0;
+        cheganNpcRef.current.isMoving = false;
+      }
+      if (sleepPreFadeTimerRef.current !== null) {
+        clearTimeout(sleepPreFadeTimerRef.current);
+        sleepPreFadeTimerRef.current = null;
+      }
+      if (sleepBlackHoldTimerRef.current !== null) {
+        clearTimeout(sleepBlackHoldTimerRef.current);
+        sleepBlackHoldTimerRef.current = null;
+      }
+      if (sleepWakeDoneTimerRef.current !== null) {
+        clearTimeout(sleepWakeDoneTimerRef.current);
+        sleepWakeDoneTimerRef.current = null;
+      }
       catWasNearRef.current = false;
       pendingPlantRef.current = null;
       pendingCourtyardSpotRef.current = null;
+      pendingStreetSpotRef.current = null;
+      pendingStreetEastSpotRef.current = null;
+      pendingPastureSpotRef.current = null;
+      pendingTeaCabinDoorRef.current = false;
       playerRef.current.targetX = null;
       playerRef.current.targetY = null;
       playerRef.current.isMoving = false;
@@ -715,6 +918,10 @@ export default function App() {
             player.x = 3.85;
             player.y = 9.8;
             player.dir = 'right';
+          } else if (prevScene === 'street') {
+            player.x = 8.0;
+            player.y = 9.95;
+            player.dir = 'up';
           } else {
             player.x = 8.0;
             player.y = 6.6;
@@ -735,6 +942,54 @@ export default function App() {
           player.y = 9.8;
           player.dir = 'right';
           showAreaBanner('茶之屋 · 二楼');
+        } else if (nextScene === 'street') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          if (prevScene === 'street_east') {
+            player.x = 14.35;
+            player.y = 6.75;
+            player.dir = 'left';
+          } else {
+            player.x = 4.5;
+            player.y = 4.05;
+            player.dir = 'down';
+          }
+          showAreaBanner('青石茶巷 · 街道');
+        } else if (nextScene === 'street_east') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          if (prevScene === 'pasture') {
+            player.x = 8.0;
+            player.y = 10.35;
+            player.dir = 'up';
+          } else {
+            player.x = 1.45;
+            player.y = 6.75;
+            player.dir = 'right';
+          }
+          showAreaBanner('青石茶巷 · 前街');
+        } else if (nextScene === 'pasture') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 3.25;
+          player.dir = 'down';
+          showAreaBanner('奶爸的牧场');
         } else {
           soundEngine.stopTeaCabinMusic(0.5);
           player.x = 8.0;
@@ -761,7 +1016,7 @@ export default function App() {
             setDialogue({
               speaker: '蒜泥',
               text: '“门外居然是一片红枫与轻雾笼罩的林间空地……前面似乎还能继续往前走。”',
-              playerPortrait: PLAYER_PORTRAIT_PATH,
+              playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
             });
           }, 600);
         } else if (nextScene === 'valley') {
@@ -775,13 +1030,13 @@ export default function App() {
               {
                 speaker: '蒜泥',
                 text: '“继续前进吧。”',
-                playerPortrait: PLAYER_PORTRAIT_PATH,
+                playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
               },
             ];
             setDialogue({
               speaker: '蒜泥',
               text: '“回去的路似乎消失了。”',
-              playerPortrait: PLAYER_PORTRAIT_PATH,
+              playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
             });
           }, 550);
         }
@@ -805,18 +1060,156 @@ export default function App() {
         setDialogue({
           speaker: '旁白',
           text: '石灯笼内微弱的灯火在灰雾间轻轻摇曳，不知是谁早已将它点亮。',
-          playerPortrait: PLAYER_PORTRAIT_PATH,
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
           isNarration: true,
         });
       } else if (spotId === 'red_butterfly') {
         setDialogue({
           speaker: '蒜泥',
           text: '“又是这只赤红色的蝴蝶……难道一直在指引着我往林子深处走吗？”',
-          playerPortrait: PLAYER_PORTRAIT_PATH,
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
         });
       }
     },
     [enterScene]
+  );
+
+  const interactStreet = useCallback(
+    (spotId: StreetInteractId) => {
+      if (spotId === 'tea_cabin_door') {
+        enterScene('tea_cabin');
+        return;
+      }
+      if (spotId === 'east_street') {
+        enterScene('street_east');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'milk_crate') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '木箱里整整齐齐码着几瓶清晨刚送来的鲜牛奶，玻璃瓶壁上还凝着细细的水珠，纸条上写着“奶爸今早现挤”。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      } else if (spotId === 'street_sign') {
+        playerRef.current.dir = 'down';
+        setDialogue({
+          speaker: '旁白',
+          text: '木制路牌上刻着“青石茶巷”，顺着这条石板路再往前，就能通往镇上的街市。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      } else if (spotId === 'bakery_shop') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '隔壁点心铺的条纹遮阳棚下飘来黄油与面包的香气，橱窗里摆满了刚出炉的金黄小点心。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactStreetEast = useCallback(
+    (spotId: StreetEastInteractId) => {
+      if (spotId === 'west_street') {
+        enterScene('street');
+        return;
+      }
+      if (spotId === 'south_pasture') {
+        enterScene('pasture');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'flower_stall') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '木摊上摆满向日葵、淡粉月季与薰衣草，晨露还停在花瓣尖上，整条街角都飘着清甜的花香。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      } else if (spotId === 'fountain') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '石砌小喷泉里的清泉正叮咚涌动，水波映着街巷天光轻轻荡漾，伸手还能感受到细碎的清凉水汽。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      } else if (spotId === 'postbox') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '木制公告栏上贴着集市告示，旁边的墨绿邮筒漆面崭新，里面似乎还等着接收街坊寄出的信件。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactPasture = useCallback(
+    (spotId: PastureInteractId) => {
+      if (spotId === 'north_street') {
+        enterScene('street_east');
+        return;
+      }
+      if (spotId === 'dairy_cow') {
+        playerRef.current.dir = 'up';
+        soundEngine.playNapChime();
+        for (let i = 0; i < 3; i++) {
+          spawnParticle(
+            84 + (Math.random() - 0.5) * 14,
+            106 - Math.random() * 6,
+            'heart',
+            (Math.random() - 0.5) * 8,
+            -12 - Math.random() * 6,
+            0.95 + Math.random() * 0.2,
+            '#F46A84'
+          );
+        }
+        setDialogue({
+          speaker: '旁白',
+          text: '黑白花纹的奶牛温顺地甩了甩尾巴，嘴里慢悠悠嚼着鲜嫩青草。茶屋每天清晨喝到的浓醇鲜奶，多半就来自这群小家伙。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'milk_cans') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '红木牛棚廊前码着几只冰凉的不锈钢大奶桶与玻璃瓶箱，桶身上贴着“奶爸牧场 · 每日现挤”的小标签，正散发着淡淡乳香。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      } else if (spotId === 'barn_door') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '刷着亮红木漆的谷仓与挤奶棚打扫得干干净净，门檐下挂着一只黄铜小牛铃，里面堆满松软干燥的垫草。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      } else if (spotId === 'hay_bales') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '清冽的山泉水顺着竹筒注满木制饮水槽，一旁的金黄干草垛晒得暖烘烘的，散发出阳光与青草混合的甜香。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene, spawnParticle]
   );
 
   const talkToNpc = useCallback(
@@ -841,7 +1234,7 @@ export default function App() {
               text: '“如果想知道这里究竟是什么地方，不妨出去看看吧。”',
               npcId: npc.id,
               npcPortrait,
-              playerPortrait: PLAYER_PORTRAIT_PATH,
+              playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
               unlockDoorOnClose: !doorUnlockedRef.current,
             },
           ]
@@ -855,7 +1248,7 @@ export default function App() {
             text: step.text,
             npcId: npc.id,
             npcPortrait,
-            playerPortrait: PLAYER_PORTRAIT_PATH,
+            playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
             isNarration: step.isNarration,
             shockEffect: step.shockEffect,
           }));
@@ -876,6 +1269,197 @@ export default function App() {
     [triggerPlayerShock]
   );
 
+  const beginNightToMorningSleep = useCallback(() => {
+    pendingSleepTransitionRef.current = false;
+    isTransitioningRef.current = true;
+    keysRef.current.clear();
+    setSlowFadeTransition(false);
+    setWakeFadeOpacity(1);
+
+    if (sleepBlackHoldTimerRef.current !== null) {
+      clearTimeout(sleepBlackHoldTimerRef.current);
+    }
+    if (sleepWakeDoneTimerRef.current !== null) {
+      clearTimeout(sleepWakeDoneTimerRef.current);
+    }
+
+    sleepBlackHoldTimerRef.current = window.setTimeout(() => {
+      sleepBlackHoldTimerRef.current = null;
+      const cabin = cabinRef.current;
+      const player = playerRef.current;
+
+      cabin.dayCount += 1;
+      cabin.dayProgress = 0.02; // Next morning ~06:12 AM
+      cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
+      midnightChimedRef.current = false;
+      cabin.weather = pickRandomWeather();
+      weatherTimerRef.current = nextWeatherDurationSec();
+
+      // Fresh morning resets daily tiredness cooldowns
+      catCooldownUntilRef.current = 0;
+      catInteractCountRef.current = 0;
+      teaCooldownUntilRef.current = 0;
+      teaInteractCountRef.current = 0;
+
+      isSleepingInBedRef.current = false;
+      player.x = TEA_CABIN_2F_BED.walkX;
+      player.y = TEA_CABIN_2F_BED.walkY;
+      player.dir = 'down';
+      player.targetX = null;
+      player.targetY = null;
+      player.isMoving = false;
+      player.walkFrame = 0;
+
+      showAreaBanner(`第 ${cabin.dayCount} 天 · 清晨`, 3200);
+      setWakeFadeOpacity(0);
+
+      sleepWakeDoneTimerRef.current = window.setTimeout(() => {
+        sleepWakeDoneTimerRef.current = null;
+        isTransitioningRef.current = false;
+      }, 550);
+    }, 850);
+  }, [showAreaBanner]);
+
+  const startCheganDialogue = useCallback(() => {
+    if (
+      cheganPhaseRef.current === 'talking' ||
+      cheganPhaseRef.current === 'leaving' ||
+      cheganPhaseRef.current === 'gone'
+    ) {
+      return;
+    }
+    if (cheganAutoStartTimerRef.current !== null) {
+      clearTimeout(cheganAutoStartTimerRef.current);
+      cheganAutoStartTimerRef.current = null;
+    }
+    const chegan = cheganNpcRef.current;
+    const player = playerRef.current;
+    cheganPhaseRef.current = 'talking';
+    player.targetX = null;
+    player.targetY = null;
+    player.isMoving = false;
+    player.walkFrame = 0;
+    player.dir = directionToward(player.x, player.y, chegan.x, chegan.y);
+    chegan.dir = directionToward(chegan.x, chegan.y, player.x, player.y);
+
+    const playerPortrait = resolvePlayerPortrait(player.outfitId);
+    const entries: DialogueState[] = CHEGAN_DIALOGUE_SCRIPT.map((step, index) => ({
+      speaker:
+        step.speaker === 'npc'
+          ? chegan.name
+          : step.speaker === 'player'
+          ? '蒜泥'
+          : '旁白',
+      text: step.text,
+      npcId: chegan.id,
+      npcPortrait: CHEGAN_PORTRAIT_PATH,
+      playerPortrait,
+      isNarration: step.isNarration,
+      cheganLeaveOnClose: index === CHEGAN_DIALOGUE_SCRIPT.length - 1,
+    }));
+
+    pendingCheganLeaveRef.current = Boolean(entries[0]?.cheganLeaveOnClose);
+    chegan.dialogueIndex += 1;
+    soundEngine.playClick();
+    dialogueQueueRef.current = entries.slice(1);
+    setDialogue(entries[0]);
+  }, []);
+
+  const beginCheganDeparture = useCallback(() => {
+    if (cheganPhaseRef.current === 'leaving' || cheganPhaseRef.current === 'gone') return;
+    const chegan = cheganNpcRef.current;
+    cheganPhaseRef.current = 'leaving';
+    chegan.dir = 'down';
+    chegan.isMoving = true;
+    chegan.walkFrame = 0;
+    cheganLeaveAlphaRef.current = 1;
+    cheganDoorSoundPlayedRef.current = false;
+    cheganStepTimerRef.current = 0.22;
+  }, []);
+
+  const teleportToTeaCabinCheganEvent = useCallback(() => {
+    if (isTransitioningRef.current) return;
+    isTransitioningRef.current = true;
+    notebookStoryTriggeredRef.current = true;
+    pendingTeleportToCheganRef.current = false;
+    pendingCheganLeaveRef.current = false;
+    pendingCheganTalkRef.current = false;
+    keysRef.current.clear();
+
+    soundEngine.playFootstep();
+    window.setTimeout(() => soundEngine.playFootstep(), 140);
+
+    setShelfStorageOpen(false);
+    setSlowFadeTransition(false);
+    setWakeFadeOpacity(1);
+
+    if (sceneTransitionTimerRef.current !== null) {
+      clearTimeout(sceneTransitionTimerRef.current);
+    }
+    if (cheganAutoStartTimerRef.current !== null) {
+      clearTimeout(cheganAutoStartTimerRef.current);
+      cheganAutoStartTimerRef.current = null;
+    }
+
+    sceneTransitionTimerRef.current = window.setTimeout(() => {
+      sceneTransitionTimerRef.current = null;
+      if (canvasRef.current) {
+        canvasRef.current.width = VIRTUAL_WIDTH;
+        canvasRef.current.height = VIRTUAL_HEIGHT;
+      }
+      sceneRef.current = 'tea_cabin';
+      setActiveSceneState('tea_cabin');
+      particlesRef.current = [];
+      soundEngine.stopMusic();
+      teaBgmTimeRef.current = cabinRef.current.timeOfDay;
+      teaBgmWeatherRef.current = cabinRef.current.weather;
+      teaBgmWindowRef.current = cabinRef.current.windowOpen;
+      soundEngine.startTeaCabinMusic(
+        cabinRef.current.timeOfDay,
+        cabinRef.current.weather,
+        cabinRef.current.windowOpen,
+        1.6
+      );
+
+      const player = playerRef.current;
+      player.x = 3.85;
+      player.y = 9.8;
+      player.dir = 'right';
+      player.targetX = null;
+      player.targetY = null;
+      player.isMoving = false;
+      player.walkFrame = 0;
+
+      const chegan = cheganNpcRef.current;
+      chegan.x = TEA_CABIN_CHEGAN_SPAWN.x;
+      chegan.y = TEA_CABIN_CHEGAN_SPAWN.y;
+      chegan.dir = TEA_CABIN_CHEGAN_SPAWN.dir;
+      chegan.walkFrame = 0;
+      chegan.isMoving = false;
+      cheganLeaveAlphaRef.current = 1;
+      cheganDoorOpenProgressRef.current = 0;
+      cheganDoorSoundPlayedRef.current = false;
+      cheganPhaseRef.current = 'entering';
+
+      showAreaBanner('茶之屋 · 木屋');
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setWakeFadeOpacity(0);
+          isTransitioningRef.current = false;
+        });
+      });
+
+      cheganAutoStartTimerRef.current = window.setTimeout(() => {
+        cheganAutoStartTimerRef.current = null;
+        if (sceneRef.current === 'tea_cabin' && cheganPhaseRef.current === 'entering') {
+          playerRef.current.targetX = TEA_CABIN_CHEGAN_SPAWN.playerMeetX;
+          playerRef.current.targetY = TEA_CABIN_CHEGAN_SPAWN.playerMeetY;
+        }
+      }, 480);
+    }, 450);
+  }, [showAreaBanner]);
+
   const closeDialogue = useCallback(() => {
     dialogueQueueRef.current = [];
     npcLookAroundTimerRef.current = 0;
@@ -891,12 +1475,28 @@ export default function App() {
       pendingDoorUnlockRef.current = false;
       unlockCabinExitDoor();
     }
+    if (pendingSleepTransitionRef.current) {
+      beginNightToMorningSleep();
+    }
+    if (pendingTeleportToCheganRef.current) {
+      pendingTeleportToCheganRef.current = false;
+      teleportToTeaCabinCheganEvent();
+    }
+    if (pendingCheganLeaveRef.current || cheganPhaseRef.current === 'talking') {
+      pendingCheganLeaveRef.current = false;
+      beginCheganDeparture();
+    }
     if (sceneRef.current === 'valley' && !valleyFlyoverStartedRef.current) {
       valleyFlyoverStartedRef.current = true;
       valleyFlyoverTimeRef.current = 0;
       soundEngine.startEpicDawnMusic();
     }
-  }, [unlockCabinExitDoor]);
+  }, [
+    beginCheganDeparture,
+    beginNightToMorningSleep,
+    teleportToTeaCabinCheganEvent,
+    unlockCabinExitDoor,
+  ]);
 
   const advanceDialogue = useCallback(() => {
     const active = dialogueRef.current;
@@ -907,13 +1507,22 @@ export default function App() {
     } else if (dialogueQueueRef.current.length > 0) {
       const [nextEntry, ...rest] = dialogueQueueRef.current;
       dialogueQueueRef.current = rest;
-      if (nextEntry.isNarration) {
+      if (nextEntry.isNarration && sceneRef.current === 'cabin') {
         npcLookAroundTimerRef.current = 1.65;
       }
       if (nextEntry.unlockDoorOnClose) {
         pendingDoorUnlockRef.current = true;
       }
-      if (nextEntry.shockEffect) {
+      if (nextEntry.teleportToTeaCabinCheganEvent) {
+        pendingTeleportToCheganRef.current = true;
+      }
+      if (nextEntry.cheganLeaveOnClose) {
+        pendingCheganLeaveRef.current = true;
+      }
+      if (nextEntry.playDownstairsFootsteps) {
+        notebookStoryTriggeredRef.current = true;
+        soundEngine.playDownstairsFootsteps();
+      } else if (nextEntry.shockEffect) {
         triggerPlayerShock();
       } else {
         soundEngine.playClick();
@@ -929,6 +1538,45 @@ export default function App() {
     let best: CourtyardInteractId | null = null;
     let bestDist = Infinity;
     for (const spot of COURTYARD_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestStreetSpot = (pxX: number, pxY: number): StreetInteractId | null => {
+    let best: StreetInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of STREET_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestStreetEastSpot = (pxX: number, pxY: number): StreetEastInteractId | null => {
+    let best: StreetEastInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of STREET_EAST_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestPastureSpot = (pxX: number, pxY: number): PastureInteractId | null => {
+    let best: PastureInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of PASTURE_INTERACTABLES) {
       const d = Math.hypot(pxX - spot.x, pxY - spot.y);
       if (d <= spot.radius && d < bestDist) {
         best = spot.id;
@@ -995,7 +1643,7 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: '古老的胡桃木黄铜座钟，只是安静地立在这里，守望时间。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, []);
@@ -1006,7 +1654,7 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: '匠心制作的紫檀红木屏风，从左往右依次为——通景山水、苍松红梅、翠竹太湖石、朱文印章',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, []);
@@ -1024,7 +1672,7 @@ export default function App() {
       setDialogue({
         speaker: '旁白',
         text: '你感觉盖碗有点烫手，休息一下吧。',
-        playerPortrait: PLAYER_PORTRAIT_PATH,
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
         isNarration: true,
       });
       return;
@@ -1050,7 +1698,7 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: '雕花紫檀太师椅，铺着绛红织锦软垫，坐上去一定十分舒坦。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, []);
@@ -1068,7 +1716,7 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: plant.description,
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, []);
@@ -1091,7 +1739,36 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: '堆放着几本古籍的静谧角落，在这里读会儿书或许不错。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+      isNarration: true,
+    });
+  }, []);
+
+  const inspectTeaCabin2FNotebook = useCallback(() => {
+    playerRef.current.dir = directionToward(
+      playerRef.current.x,
+      playerRef.current.y,
+      TEA_CABIN_2F_NOTEBOOK.cx / TILE_SIZE,
+      TEA_CABIN_2F_NOTEBOOK.baseY / TILE_SIZE
+    );
+    soundEngine.playClick();
+    const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+    if (!notebookStoryTriggeredRef.current) {
+      dialogueQueueRef.current = [
+        {
+          speaker: '旁白',
+          text: '楼下忽然传来几声脚步声，似乎有人推门走了进来。你合上思绪，决定下楼看看。',
+          playerPortrait,
+          isNarration: true,
+          playDownstairsFootsteps: true,
+          teleportToTeaCabinCheganEvent: true,
+        },
+      ];
+    }
+    setDialogue({
+      speaker: '旁白',
+      text: '摊开在地上的笔记本，字迹隽永：“我似乎穿越到了另一个时空，在这里，我是这座美丽茶屋的主理人......”',
+      playerPortrait,
       isNarration: true,
     });
   }, []);
@@ -1101,6 +1778,13 @@ export default function App() {
     cabin.dressingCurtainClosed = !cabin.dressingCurtainClosed;
     playerRef.current.dir = playerRef.current.y < 9.5 ? 'down' : 'up';
     soundEngine.playCurtainToggle(cabin.dressingCurtainClosed);
+  }, []);
+
+  const toggleTeaCabin2FWindowCurtain = useCallback(() => {
+    const cabin = cabinRef.current;
+    cabin.windowCurtainClosed = !cabin.windowCurtainClosed;
+    playerRef.current.dir = 'up';
+    soundEngine.playCurtainToggle(cabin.windowCurtainClosed);
   }, []);
 
   const interactTeaCabin2FWardrobe = useCallback(() => {
@@ -1131,7 +1815,7 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: `从紫檀衣柜中换上了一袭「${meta.name}」，衣料间浮动着${meta.scent}。`,
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, [spawnParticle]);
@@ -1146,7 +1830,7 @@ export default function App() {
       text: player.hatOn
         ? '从实木衣架上取回素绢团扇，架旁还整整齐齐挂着亚麻外氅与竹编斗笠。'
         : '将素绢团扇轻轻挂回实木衣架，微风拂过挂着的织锦披帛与长衫。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, []);
@@ -1175,7 +1859,7 @@ export default function App() {
       text: `古铜穿衣镜清亮地映出此刻的身影——${meta.mirrorDesc}${
         player.hatOn ? '手执素绢团扇，更添几分温婉风雅。' : '衣袖轻盈舒展，显得自在闲适。'
       }`,
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, [spawnParticle]);
@@ -1193,54 +1877,106 @@ export default function App() {
     setDialogue({
       speaker: '旁白',
       text: '实木床头柜上放着一只青瓷温茶杯与翻到一半的睡前闲书，柜身还带着温和的木蜡香。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, []);
 
   const interactTeaCabin2FBed = useCallback(() => {
-    playerRef.current.dir = 'right';
-    cabinRef.current.sleepFade = 0.72;
+    if (isTransitioningRef.current || isSleepingInBedRef.current) return;
+    const cabin = cabinRef.current;
+    const player = playerRef.current;
+
+    if (cabin.timeOfDay !== 'night') {
+      player.dir = 'right';
+      soundEngine.playClick();
+      setDialogue({
+        speaker: '旁白',
+        text: '现在天色还早，床只有到了晚上才可以睡。',
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+        isNarration: true,
+      });
+      return;
+    }
+
+    const wasRainy = cabin.weather === 'rainy';
+    isSleepingInBedRef.current = true;
+    sleepZzzTimerRef.current = 0.7;
+    keysRef.current.clear();
+    player.targetX = null;
+    player.targetY = null;
+    player.isMoving = false;
+    player.walkFrame = 0;
+    pendingBedRef.current = false;
+
     soundEngine.playNapChime();
     for (let i = 0; i < 3; i++) {
       spawnParticle(
-        TEA_CABIN_2F_BED.cx - 4 + (Math.random() - 0.5) * 10,
-        TEA_CABIN_2F_BED.topY + 14 - Math.random() * 4,
+        TEA_CABIN_2F_BED.cx - 8 + (Math.random() - 0.5) * 8,
+        TEA_CABIN_2F_BED.topY + 10 - Math.random() * 4,
         'zzz',
-        (Math.random() - 0.5) * 6,
-        -11 - Math.random() * 6,
-        1.1,
+        (Math.random() - 0.5) * 5,
+        -10 - Math.random() * 5,
+        1.15,
         '#FFF5D8'
       );
     }
+
+    if (wasRainy) {
+      pendingSleepTransitionRef.current = true;
+      setDialogue({
+        speaker: '旁白',
+        text: '你听着窗外淅淅沥沥的雨声，睡得更加安稳了。',
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+        isNarration: true,
+      });
+    } else {
+      isTransitioningRef.current = true;
+      if (sleepPreFadeTimerRef.current !== null) {
+        clearTimeout(sleepPreFadeTimerRef.current);
+      }
+      sleepPreFadeTimerRef.current = window.setTimeout(() => {
+        sleepPreFadeTimerRef.current = null;
+        beginNightToMorningSleep();
+      }, 850);
+    }
+  }, [beginNightToMorningSleep, spawnParticle]);
+
+  const inspectTeaCabin2FCatTree = useCallback(() => {
+    playerRef.current.dir = 'up';
+    catTreeBatTimerRef.current = 1.8;
+    soundEngine.playClick();
     setDialogue({
       speaker: '旁白',
-      text: '陷进晒过暖阳的松软被褥里小憩片刻，醒来时只觉茶香萦绕，周身轻快惬意。',
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      text: '手工打磨的实木猫爬架，粗麻抓柱上吊着一只轻晃的小毛球，顶层软垫正好能让小猫俯瞰整间茶室。',
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
-  }, [spawnParticle]);
+  }, []);
 
   const interactTeaCabin2FCat = useCallback(() => {
     const now = performance.now();
     if (now < catCooldownUntilRef.current) {
       return;
     }
+    const isClimbing = catPoseRef.current === 'climbing';
+    const targetTileX = (isClimbing ? TEA_CABIN_2F_CAT_TREE.cx : TEA_CABIN_2F_CAT.cx) / TILE_SIZE;
+    const targetTileY =
+      (isClimbing ? TEA_CABIN_2F_CAT_TREE.baseY - 12 : TEA_CABIN_2F_CAT.baseY) / TILE_SIZE;
     const player = playerRef.current;
-    player.dir = directionToward(
-      player.x,
-      player.y,
-      TEA_CABIN_2F_CAT.cx / TILE_SIZE,
-      TEA_CABIN_2F_CAT.baseY / TILE_SIZE
-    );
+    player.dir = directionToward(player.x, player.y, targetTileX, targetTileY);
     if (catInteractCountRef.current >= CAT_INTERACT_LIMIT) {
       catInteractCountRef.current = 0;
       catCooldownUntilRef.current = now + CAT_COOLDOWN_MS;
+      catPoseRef.current = 'loafing';
+      catPoseElapsedRef.current = 0;
+      catPoseDurationRef.current = 6.0;
+      catPoseTimerRef.current = 6.0;
       soundEngine.playClick();
       setDialogue({
         speaker: '旁白',
         text: '小猫舒服地缩成一团，不再理会你的挑逗，似乎有些困意。让它休息吧。',
-        playerPortrait: PLAYER_PORTRAIT_PATH,
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
         isNarration: true,
       });
       return;
@@ -1256,12 +1992,16 @@ export default function App() {
       catPoseElapsedRef.current = 0;
       catPoseDurationRef.current = 2.6;
       catPoseTimerRef.current = 2.6;
+    } else if (isClimbing) {
+      catTreeBatTimerRef.current = 1.6;
     }
 
+    const heartX = isClimbing ? TEA_CABIN_2F_CAT_TREE.cx - 4 : TEA_CABIN_2F_CAT.cx;
+    const heartY = isClimbing ? TEA_CABIN_2F_CAT_TREE.baseY - 38 : TEA_CABIN_2F_CAT.baseY - 17;
     for (let i = 0; i < 3; i++) {
       spawnParticle(
-        TEA_CABIN_2F_CAT.cx + (Math.random() - 0.5) * 10,
-        TEA_CABIN_2F_CAT.baseY - 17 - Math.random() * 4,
+        heartX + (Math.random() - 0.5) * 10,
+        heartY - Math.random() * 4,
         'heart',
         (Math.random() - 0.5) * 8,
         -12 - Math.random() * 6,
@@ -1270,17 +2010,19 @@ export default function App() {
       );
     }
 
-    const lines = [
-      '橘白小猫眯起眼睛蹭了蹭你的指尖，喉咙里滚出轻柔暖融的呼噜声。',
-      '小猫慵懒地舒展前爪伸了个长长的懒腰，脖颈上的小金铃跟着清脆轻响。',
-      '它把毛茸茸的尾巴轻轻搭在你的脚边，乖巧地陪在软垫书架旁晒暖。',
-    ];
+    const lines = isClimbing
+      ? ['站在猫爬架顶层的小猫顺着你的指尖蹭了蹭，爪子还轻轻拨弄着晃悠的小毛球。']
+      : [
+          '橘白小猫眯起眼睛蹭了蹭你的指尖，喉咙里滚出轻柔暖融的呼噜声。',
+          '小猫慵懒地舒展前爪伸了个长长的懒腰，脖颈上的小金铃跟着清脆轻响。',
+          '它把毛茸茸的尾巴轻轻搭在你的脚边，乖巧地陪在软垫书架旁晒暖。',
+        ];
     const line = lines[catPetCountRef.current % lines.length];
     catPetCountRef.current += 1;
     setDialogue({
       speaker: '旁白',
       text: line,
-      playerPortrait: PLAYER_PORTRAIT_PATH,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
   }, [spawnParticle]);
@@ -1295,6 +2037,7 @@ export default function App() {
       advanceDialogue();
       return;
     }
+    if (isSleepingInBedRef.current) return;
     const player = playerRef.current;
     if (sceneRef.current === 'cabin') {
       const npc = npcRef.current;
@@ -1315,7 +2058,40 @@ export default function App() {
       if (spotId) {
         interactCourtyard(spotId);
       }
+    } else if (sceneRef.current === 'street') {
+      const spotId = findNearestStreetSpot(player.x, player.y);
+      if (spotId) {
+        interactStreet(spotId);
+      }
+    } else if (sceneRef.current === 'street_east') {
+      const spotId = findNearestStreetEastSpot(player.x, player.y);
+      if (spotId) {
+        interactStreetEast(spotId);
+      }
+    } else if (sceneRef.current === 'pasture') {
+      const spotId = findNearestPastureSpot(player.x, player.y);
+      if (spotId) {
+        interactPasture(spotId);
+      }
     } else if (sceneRef.current === 'tea_cabin') {
+      if (
+        cheganPhaseRef.current === 'waiting' &&
+        Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+          TEA_CABIN_CHEGAN_SPAWN.interactRadius
+      ) {
+        startCheganDialogue();
+        return;
+      }
+      if (
+        teaCabinDoorUnlockedRef.current &&
+        cheganPhaseRef.current !== 'entering' &&
+        cheganPhaseRef.current !== 'talking' &&
+        Math.hypot(player.x - CABIN_DOOR.interactX, player.y - CABIN_DOOR.interactY) <=
+          CABIN_DOOR.interactRadius
+      ) {
+        enterScene('street');
+        return;
+      }
       if (
         Math.hypot(player.x - TEA_CABIN_STAIRS.interactX, player.y - TEA_CABIN_STAIRS.interactY) <=
         TEA_CABIN_STAIRS.interactRadius
@@ -1399,12 +2175,26 @@ export default function App() {
       if (nookDist <= TEA_CABIN_2F_READING_NOOK.interactRadius) {
         candidates.push({ dist: nookDist, run: inspectTeaCabin2FReadingNook });
       }
+      const notebookDist = Math.hypot(
+        player.x - TEA_CABIN_2F_NOTEBOOK.interactX,
+        player.y - TEA_CABIN_2F_NOTEBOOK.interactY
+      );
+      if (notebookDist <= TEA_CABIN_2F_NOTEBOOK.interactRadius) {
+        candidates.push({ dist: notebookDist, run: inspectTeaCabin2FNotebook });
+      }
       const curtainDist = Math.hypot(
         player.x - TEA_CABIN_2F_CURTAIN.interactX,
         player.y - TEA_CABIN_2F_CURTAIN.interactY
       );
       if (curtainDist <= TEA_CABIN_2F_CURTAIN.interactRadius) {
         candidates.push({ dist: curtainDist, run: toggleTeaCabin2FCurtain });
+      }
+      const windowCurtainDist = Math.hypot(
+        player.x - TEA_CABIN_2F_WINDOW_CURTAIN.interactX,
+        player.y - TEA_CABIN_2F_WINDOW_CURTAIN.interactY
+      );
+      if (windowCurtainDist <= TEA_CABIN_2F_WINDOW_CURTAIN.interactRadius) {
+        candidates.push({ dist: windowCurtainDist, run: toggleTeaCabin2FWindowCurtain });
       }
       const wardrobeDist = Math.hypot(
         player.x - TEA_CABIN_2F_WARDROBE.interactX,
@@ -1448,12 +2238,29 @@ export default function App() {
       if (bedDist <= TEA_CABIN_2F_BED.interactRadius) {
         candidates.push({ dist: bedDist, run: interactTeaCabin2FBed });
       }
-      const catDist = Math.hypot(
-        player.x - TEA_CABIN_2F_CAT.interactX,
-        player.y - TEA_CABIN_2F_CAT.interactY
-      );
-      if (catDist <= TEA_CABIN_2F_CAT.interactRadius) {
+      const catClimbingActive =
+        catPoseRef.current === 'climbing' &&
+        catPoseElapsedRef.current > 0.08 * catPoseDurationRef.current &&
+        catPoseElapsedRef.current < 0.92 * catPoseDurationRef.current;
+      const catInteractX = catClimbingActive
+        ? TEA_CABIN_2F_CAT.climbInteractX
+        : TEA_CABIN_2F_CAT.interactX;
+      const catInteractY = catClimbingActive
+        ? TEA_CABIN_2F_CAT.climbInteractY
+        : TEA_CABIN_2F_CAT.interactY;
+      const catDist = Math.hypot(player.x - catInteractX, player.y - catInteractY);
+      if (
+        catDist <= TEA_CABIN_2F_CAT.interactRadius &&
+        performance.now() >= catCooldownUntilRef.current
+      ) {
         candidates.push({ dist: catDist, run: interactTeaCabin2FCat });
+      }
+      const catTreeDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CAT_TREE.interactX,
+        player.y - TEA_CABIN_2F_CAT_TREE.interactY
+      );
+      if (catTreeDist <= TEA_CABIN_2F_CAT_TREE.interactRadius) {
+        candidates.push({ dist: catTreeDist + 0.12, run: inspectTeaCabin2FCatTree });
       }
       if (candidates.length > 0) {
         candidates.sort((a, b) => a.dist - b.dist);
@@ -1464,7 +2271,9 @@ export default function App() {
     advanceDialogue,
     closeTeaCabinShelf,
     enterScene,
+    inspectTeaCabin2FCatTree,
     inspectTeaCabin2FNightstand,
+    inspectTeaCabin2FNotebook,
     inspectTeaCabin2FReadingNook,
     inspectTeaCabinClock,
     inspectTeaCabinMasterChair,
@@ -1472,15 +2281,20 @@ export default function App() {
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactPasture,
+    interactStreet,
+    interactStreetEast,
     interactTeaCabin2FBed,
     interactTeaCabin2FCat,
     interactTeaCabin2FClothesRack,
     interactTeaCabin2FMirror,
     interactTeaCabin2FWardrobe,
     openTeaCabinShelf,
+    startCheganDialogue,
     talkToNpc,
     toggleTeaCabin2FCurtain,
     toggleTeaCabin2FFloorLamp,
+    toggleTeaCabin2FWindowCurtain,
     toggleTeaCabinFireplace,
     toggleTeaCabinWindow,
   ]);
@@ -1540,7 +2354,11 @@ export default function App() {
         closeDialogue();
         return;
       }
-      if (shelfStorageOpenRef.current) {
+      if (
+        shelfStorageOpenRef.current ||
+        isSleepingInBedRef.current ||
+        isTransitioningRef.current
+      ) {
         return;
       }
       if (key === 'h' && !e.repeat) {
@@ -1594,9 +2412,19 @@ export default function App() {
       const cabin = cabinRef.current;
       const keys = keysRef.current;
 
+      const cutsceneLocked =
+        sceneRef.current === 'tea_cabin' &&
+        (cheganPhaseRef.current === 'entering' || cheganPhaseRef.current === 'talking');
+
       let moveX = 0;
       let moveY = 0;
-      if (!isTransitioningRef.current && !shelfStorageOpenRef.current && sceneRef.current !== 'valley') {
+      if (
+        !isTransitioningRef.current &&
+        !isSleepingInBedRef.current &&
+        !shelfStorageOpenRef.current &&
+        !cutsceneLocked &&
+        sceneRef.current !== 'valley'
+      ) {
         if (keys.has('w') || keys.has('arrowup')) moveY -= 1;
         if (keys.has('s') || keys.has('arrowdown')) moveY += 1;
         if (keys.has('a') || keys.has('arrowleft')) moveX -= 1;
@@ -1607,6 +2435,7 @@ export default function App() {
         player.targetX = null;
         player.targetY = null;
         pendingTalkRef.current = false;
+        pendingCheganTalkRef.current = false;
         pendingExitDoorRef.current = false;
         pendingWindowRef.current = false;
         pendingStairsRef.current = false;
@@ -1615,16 +2444,23 @@ export default function App() {
         pendingShelfRef.current = false;
         pendingTeaTableRef.current = false;
         pendingReadingNookRef.current = false;
+        pendingNotebookRef.current = false;
         pendingClothesRackRef.current = false;
         pendingWardrobeRef.current = false;
         pendingMirrorRef.current = false;
         pendingCurtainRef.current = false;
+        pendingWindowCurtainRef.current = false;
         pendingFloorLampRef.current = false;
         pendingNightstandRef.current = false;
         pendingBedRef.current = false;
         pendingCatRef.current = false;
+        pendingCatTreeRef.current = false;
         pendingPlantRef.current = null;
         pendingCourtyardSpotRef.current = null;
+        pendingStreetSpotRef.current = null;
+        pendingStreetEastSpotRef.current = null;
+        pendingPastureSpotRef.current = null;
+        pendingTeaCabinDoorRef.current = false;
         if (dialogueRef.current) {
           closeDialogue();
         }
@@ -1643,6 +2479,14 @@ export default function App() {
           if (pendingTalkRef.current) {
             pendingTalkRef.current = false;
             talkToNpc();
+          } else if (
+            sceneRef.current === 'tea_cabin' &&
+            cheganPhaseRef.current === 'entering'
+          ) {
+            startCheganDialogue();
+          } else if (pendingCheganTalkRef.current) {
+            pendingCheganTalkRef.current = false;
+            startCheganDialogue();
           } else if (pendingExitDoorRef.current) {
             pendingExitDoorRef.current = false;
             enterScene('courtyard');
@@ -1667,6 +2511,9 @@ export default function App() {
           } else if (pendingReadingNookRef.current) {
             pendingReadingNookRef.current = false;
             inspectTeaCabin2FReadingNook();
+          } else if (pendingNotebookRef.current) {
+            pendingNotebookRef.current = false;
+            inspectTeaCabin2FNotebook();
           } else if (pendingClothesRackRef.current) {
             pendingClothesRackRef.current = false;
             interactTeaCabin2FClothesRack();
@@ -1679,6 +2526,9 @@ export default function App() {
           } else if (pendingCurtainRef.current) {
             pendingCurtainRef.current = false;
             toggleTeaCabin2FCurtain();
+          } else if (pendingWindowCurtainRef.current) {
+            pendingWindowCurtainRef.current = false;
+            toggleTeaCabin2FWindowCurtain();
           } else if (pendingFloorLampRef.current) {
             pendingFloorLampRef.current = false;
             toggleTeaCabin2FFloorLamp();
@@ -1691,6 +2541,9 @@ export default function App() {
           } else if (pendingCatRef.current) {
             pendingCatRef.current = false;
             interactTeaCabin2FCat();
+          } else if (pendingCatTreeRef.current) {
+            pendingCatTreeRef.current = false;
+            inspectTeaCabin2FCatTree();
           } else if (pendingPlantRef.current) {
             const plantId = pendingPlantRef.current;
             pendingPlantRef.current = null;
@@ -1699,6 +2552,21 @@ export default function App() {
             const spotId = pendingCourtyardSpotRef.current;
             pendingCourtyardSpotRef.current = null;
             interactCourtyard(spotId);
+          } else if (pendingTeaCabinDoorRef.current) {
+            pendingTeaCabinDoorRef.current = false;
+            enterScene('street');
+          } else if (pendingStreetSpotRef.current) {
+            const spotId = pendingStreetSpotRef.current;
+            pendingStreetSpotRef.current = null;
+            interactStreet(spotId);
+          } else if (pendingStreetEastSpotRef.current) {
+            const spotId = pendingStreetEastSpotRef.current;
+            pendingStreetEastSpotRef.current = null;
+            interactStreetEast(spotId);
+          } else if (pendingPastureSpotRef.current) {
+            const spotId = pendingPastureSpotRef.current;
+            pendingPastureSpotRef.current = null;
+            interactPasture(spotId);
           }
         } else {
           moveX = dx / dist;
@@ -1720,13 +2588,42 @@ export default function App() {
         const stepX = nx * PLAYER_SPEED * dt;
         const stepY = ny * PLAYER_SPEED * dt;
         const activeScene = sceneRef.current;
+        const catOnFloor =
+          catPoseRef.current !== 'climbing' ||
+          catPoseElapsedRef.current < 0.08 * catPoseDurationRef.current ||
+          catPoseElapsedRef.current > 0.92 * catPoseDurationRef.current;
+        const blockingChegan =
+          activeScene === 'tea_cabin' &&
+          (cheganPhaseRef.current === 'waiting' || cheganPhaseRef.current === 'talking')
+            ? cheganNpcRef.current
+            : null;
 
         let moved = false;
-        if (!collidesAt(player.x + stepX, player.y, npc, activeScene, cabin.dressingCurtainClosed)) {
+        if (
+          !collidesAt(
+            player.x + stepX,
+            player.y,
+            npc,
+            activeScene,
+            cabin.dressingCurtainClosed,
+            catOnFloor,
+            blockingChegan
+          )
+        ) {
           player.x += stepX;
           moved = true;
         }
-        if (!collidesAt(player.x, player.y + stepY, npc, activeScene, cabin.dressingCurtainClosed)) {
+        if (
+          !collidesAt(
+            player.x,
+            player.y + stepY,
+            npc,
+            activeScene,
+            cabin.dressingCurtainClosed,
+            catOnFloor,
+            blockingChegan
+          )
+        ) {
           player.y += stepY;
           moved = true;
         }
@@ -1812,6 +2709,18 @@ export default function App() {
             inspectTeaCabin2FReadingNook();
           } else if (
             activeScene === 'tea_cabin_2f' &&
+            pendingNotebookRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_NOTEBOOK.interactX,
+              player.y - TEA_CABIN_2F_NOTEBOOK.interactY
+            ) <= TEA_CABIN_2F_NOTEBOOK.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingNotebookRef.current = false;
+            inspectTeaCabin2FNotebook();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
             pendingClothesRackRef.current &&
             Math.hypot(
               player.x - TEA_CABIN_2F_CLOTHES_RACK.interactX,
@@ -1860,6 +2769,18 @@ export default function App() {
             toggleTeaCabin2FCurtain();
           } else if (
             activeScene === 'tea_cabin_2f' &&
+            pendingWindowCurtainRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_WINDOW_CURTAIN.interactX,
+              player.y - TEA_CABIN_2F_WINDOW_CURTAIN.interactY
+            ) <= TEA_CABIN_2F_WINDOW_CURTAIN.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingWindowCurtainRef.current = false;
+            toggleTeaCabin2FWindowCurtain();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
             pendingFloorLampRef.current &&
             Math.hypot(
               player.x - TEA_CABIN_2F_FLOOR_LAMP.interactX,
@@ -1898,14 +2819,32 @@ export default function App() {
             activeScene === 'tea_cabin_2f' &&
             pendingCatRef.current &&
             Math.hypot(
-              player.x - TEA_CABIN_2F_CAT.interactX,
-              player.y - TEA_CABIN_2F_CAT.interactY
+              player.x -
+                (catPoseRef.current === 'climbing'
+                  ? TEA_CABIN_2F_CAT.climbInteractX
+                  : TEA_CABIN_2F_CAT.interactX),
+              player.y -
+                (catPoseRef.current === 'climbing'
+                  ? TEA_CABIN_2F_CAT.climbInteractY
+                  : TEA_CABIN_2F_CAT.interactY)
             ) <= TEA_CABIN_2F_CAT.interactRadius
           ) {
             player.targetX = null;
             player.targetY = null;
             pendingCatRef.current = false;
             interactTeaCabin2FCat();
+          } else if (
+            activeScene === 'tea_cabin_2f' &&
+            pendingCatTreeRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_2F_CAT_TREE.interactX,
+              player.y - TEA_CABIN_2F_CAT_TREE.interactY
+            ) <= TEA_CABIN_2F_CAT_TREE.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingCatTreeRef.current = false;
+            inspectTeaCabin2FCatTree();
           } else if (
             activeScene === 'tea_cabin' &&
             pendingClockRef.current &&
@@ -1967,6 +2906,28 @@ export default function App() {
               pendingPlantRef.current = null;
               inspectTeaCabinPlant(plantId);
             }
+          } else if (
+            activeScene === 'tea_cabin' &&
+            pendingCheganTalkRef.current &&
+            cheganPhaseRef.current === 'waiting' &&
+            Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+              TEA_CABIN_CHEGAN_SPAWN.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingCheganTalkRef.current = false;
+            startCheganDialogue();
+          } else if (
+            activeScene === 'tea_cabin' &&
+            pendingTeaCabinDoorRef.current &&
+            teaCabinDoorUnlockedRef.current &&
+            Math.hypot(player.x - CABIN_DOOR.interactX, player.y - CABIN_DOOR.interactY) <=
+              CABIN_DOOR.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingTeaCabinDoorRef.current = false;
+            enterScene('street');
           } else if (activeScene === 'courtyard' && pendingCourtyardSpotRef.current) {
             const spot = COURTYARD_INTERACTABLES.find(
               (s) => s.id === pendingCourtyardSpotRef.current
@@ -1977,6 +2938,35 @@ export default function App() {
               player.targetY = null;
               pendingCourtyardSpotRef.current = null;
               interactCourtyard(spotId);
+            }
+          } else if (activeScene === 'street' && pendingStreetSpotRef.current) {
+            const spot = STREET_INTERACTABLES.find((s) => s.id === pendingStreetSpotRef.current);
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingStreetSpotRef.current = null;
+              interactStreet(spotId);
+            }
+          } else if (activeScene === 'street_east' && pendingStreetEastSpotRef.current) {
+            const spot = STREET_EAST_INTERACTABLES.find(
+              (s) => s.id === pendingStreetEastSpotRef.current
+            );
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingStreetEastSpotRef.current = null;
+              interactStreetEast(spotId);
+            }
+          } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
+            const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingPastureSpotRef.current = null;
+              interactPasture(spotId);
             }
           }
         }
@@ -2009,6 +2999,59 @@ export default function App() {
       } else {
         npc.isMoving = false;
         npc.walkFrame = 0;
+      }
+
+      // Advance Che Gan 1F doorway departure animation
+      if (sceneRef.current === 'tea_cabin') {
+        const chegan = cheganNpcRef.current;
+        if (cheganPhaseRef.current === 'leaving') {
+          chegan.dir = 'down';
+          chegan.isMoving = true;
+          chegan.walkFrame += dt * 16;
+          chegan.y += 2.35 * dt;
+
+          cheganStepTimerRef.current += dt;
+          if (cheganStepTimerRef.current >= 0.28) {
+            cheganStepTimerRef.current = 0;
+            soundEngine.playFootstep();
+            spawnParticle(
+              chegan.x * TILE_SIZE + (Math.random() - 0.5) * 4,
+              chegan.y * TILE_SIZE,
+              'dust',
+              0,
+              -4,
+              0.36
+            );
+          }
+
+          if (chegan.y >= 10.42) {
+            if (!cheganDoorSoundPlayedRef.current) {
+              cheganDoorSoundPlayedRef.current = true;
+              soundEngine.playDoorOpen();
+            }
+            cheganDoorOpenProgressRef.current = Math.min(
+              1,
+              cheganDoorOpenProgressRef.current + dt * 4.5
+            );
+          }
+
+          if (chegan.y >= 10.72) {
+            cheganLeaveAlphaRef.current = Math.max(0, 1 - (chegan.y - 10.72) / 0.42);
+          }
+
+          if (chegan.y >= TEA_CABIN_CHEGAN_SPAWN.exitY) {
+            chegan.isMoving = false;
+            chegan.walkFrame = 0;
+            cheganLeaveAlphaRef.current = 0;
+            cheganPhaseRef.current = 'gone';
+            teaCabinDoorUnlockedRef.current = true;
+          }
+        } else if (cheganPhaseRef.current === 'gone' && cheganDoorOpenProgressRef.current > 0) {
+          cheganDoorOpenProgressRef.current = Math.max(
+            0,
+            cheganDoorOpenProgressRef.current - dt * 3.4
+          );
+        }
       }
 
       // Update particles
@@ -2070,7 +3113,11 @@ export default function App() {
 
       if (!showIntroRef.current) {
         // Unified global time-of-day & weather across all map scenes (Stardew pace: 7s per 10m = 840s/day)
-        cabin.dayProgress = (cabin.dayProgress + dt / STARDEW_DAY_SECONDS) % 1;
+        const nextProgress = cabin.dayProgress + dt / STARDEW_DAY_SECONDS;
+        if (nextProgress >= 1) {
+          cabin.dayCount += 1;
+        }
+        cabin.dayProgress = nextProgress % 1;
         cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
 
         const clockInfo = getGameClockInfo(cabin.dayProgress);
@@ -2101,15 +3148,25 @@ export default function App() {
 
       const shouldPlayRain =
         !showIntroRef.current &&
-        (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') &&
+        (sceneRef.current === 'tea_cabin' ||
+          sceneRef.current === 'tea_cabin_2f' ||
+          sceneRef.current === 'street' ||
+          sceneRef.current === 'street_east' ||
+          sceneRef.current === 'pasture') &&
         cabin.weather === 'rainy';
+      const rainOpen =
+        sceneRef.current === 'street' ||
+        sceneRef.current === 'street_east' ||
+        sceneRef.current === 'pasture'
+          ? true
+          : cabin.windowOpen;
       if (
         shouldPlayRain !== rainPlayingRef.current ||
-        (shouldPlayRain && cabin.windowOpen !== rainWindowOpenRef.current)
+        (shouldPlayRain && rainOpen !== rainWindowOpenRef.current)
       ) {
         rainPlayingRef.current = shouldPlayRain;
-        rainWindowOpenRef.current = cabin.windowOpen;
-        soundEngine.setRainAmbience(shouldPlayRain, cabin.windowOpen);
+        rainWindowOpenRef.current = rainOpen;
+        soundEngine.setRainAmbience(shouldPlayRain, rainOpen);
       }
 
       if (
@@ -2126,7 +3183,8 @@ export default function App() {
       }
 
       if (
-        (sceneRef.current === 'tea_cabin' || sceneRef.current === 'tea_cabin_2f') &&
+        (sceneRef.current === 'tea_cabin' ||
+          (sceneRef.current === 'tea_cabin_2f' && !cabin.windowCurtainClosed)) &&
         cabin.windowOpen
       ) {
         const winSpawnLeft = sceneRef.current === 'tea_cabin_2f' ? 112 : 48;
@@ -2186,6 +3244,31 @@ export default function App() {
           ? findNearestCourtyardSpot(player.x, player.y)
           : null;
 
+      const nearStreetSpot =
+        sceneRef.current === 'street' && !dialogueRef.current
+          ? findNearestStreetSpot(player.x, player.y)
+          : null;
+
+      const nearStreetEastSpot =
+        sceneRef.current === 'street_east' && !dialogueRef.current
+          ? findNearestStreetEastSpot(player.x, player.y)
+          : null;
+
+      const nearPastureSpot =
+        sceneRef.current === 'pasture' && !dialogueRef.current
+          ? findNearestPastureSpot(player.x, player.y)
+          : null;
+
+      const nearTeaCabinDoor =
+        sceneRef.current === 'tea_cabin' &&
+        teaCabinDoorUnlockedRef.current &&
+        cheganPhaseRef.current !== 'entering' &&
+        cheganPhaseRef.current !== 'talking' &&
+        !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
+        Math.hypot(player.x - CABIN_DOOR.interactX, player.y - CABIN_DOOR.interactY) <=
+          CABIN_DOOR.interactRadius;
+
       const nearTeaCabinWindow =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
@@ -2211,6 +3294,17 @@ export default function App() {
         dressingCurtainProgressRef.current = curtainTarget;
       }
 
+      const windowCurtainTarget = cabin.windowCurtainClosed ? 1 : 0;
+      if (Math.abs(windowCurtainProgressRef.current - windowCurtainTarget) > 0.005) {
+        const dir = windowCurtainTarget > windowCurtainProgressRef.current ? 1 : -1;
+        windowCurtainProgressRef.current = Math.max(
+          0,
+          Math.min(1, windowCurtainProgressRef.current + dir * dt * 4.4)
+        );
+      } else {
+        windowCurtainProgressRef.current = windowCurtainTarget;
+      }
+
       if (mirrorGlintTimerRef.current > 0) {
         mirrorGlintTimerRef.current = Math.max(0, mirrorGlintTimerRef.current - dt);
       }
@@ -2219,41 +3313,98 @@ export default function App() {
         cabin.sleepFade = Math.max(0, cabin.sleepFade - dt * 0.9);
       }
 
+      if (sceneRef.current === 'tea_cabin_2f' && isSleepingInBedRef.current) {
+        sleepZzzTimerRef.current -= dt;
+        if (sleepZzzTimerRef.current <= 0) {
+          sleepZzzTimerRef.current = 0.85;
+          spawnParticle(
+            TEA_CABIN_2F_BED.cx - 8 + (Math.random() - 0.5) * 6,
+            TEA_CABIN_2F_BED.topY + 10,
+            'zzz',
+            (Math.random() - 0.5) * 4,
+            -9 - Math.random() * 4,
+            1.1,
+            '#FFF5D8'
+          );
+        }
+      }
+
+      if (catTreeBatTimerRef.current > 0) {
+        catTreeBatTimerRef.current = Math.max(0, catTreeBatTimerRef.current - dt);
+      }
+
+      const catOnCooldown = now < catCooldownUntilRef.current;
+
       if (sceneRef.current === 'tea_cabin_2f') {
         catPoseElapsedRef.current += dt;
         catPoseTimerRef.current -= dt;
-        if (catPoseTimerRef.current <= 0) {
-          const allPoses: CatPose[] = ['sitting', 'stretching', 'loafing', 'grooming'];
-          const nextPool = allPoses.filter((p) => p !== catPoseRef.current);
-          const nextPose = nextPool[Math.floor(Math.random() * nextPool.length)];
-          const durationMap: Record<CatPose, number> = {
-            sitting: 3.8 + Math.random() * 1.6,
-            stretching: 2.6,
-            loafing: 4.2 + Math.random() * 1.6,
-            grooming: 2.8 + Math.random() * 1.0,
-          };
-          catPoseRef.current = nextPose;
-          catPoseElapsedRef.current = 0;
-          catPoseDurationRef.current = durationMap[nextPose];
-          catPoseTimerRef.current = durationMap[nextPose];
+        if (catOnCooldown) {
+          if (catPoseRef.current !== 'loafing') {
+            catPoseRef.current = 'loafing';
+            catPoseElapsedRef.current = 0;
+            catPoseDurationRef.current = 6.0;
+            catPoseTimerRef.current = 6.0;
+          } else if (catPoseTimerRef.current <= 0) {
+            catPoseElapsedRef.current = 0;
+            catPoseTimerRef.current = 6.0;
+          }
+        } else if (catPoseTimerRef.current <= 0) {
+          const playerOverlapsCatFloor = rectsOverlap(
+            player.x - HITBOX_HALF_W,
+            player.y - HITBOX_TOP,
+            HITBOX_HALF_W * 2,
+            HITBOX_TOP + HITBOX_BOTTOM,
+            TEA_CABIN_2F_CAT_FLOOR_COLLIDER
+          );
+          if (catPoseRef.current === 'climbing' && playerOverlapsCatFloor) {
+            // Keep playing on top perch until player steps away from floor landing spot
+            catPoseElapsedRef.current = catPoseDurationRef.current * 0.45;
+            catPoseTimerRef.current = 1.6;
+          } else {
+            const allPoses: CatPose[] = [
+              'sitting',
+              'stretching',
+              'loafing',
+              'grooming',
+              'climbing',
+            ];
+            const nextPool = allPoses.filter((p) => p !== catPoseRef.current);
+            const nextPose = nextPool[Math.floor(Math.random() * nextPool.length)];
+            const durationMap: Record<CatPose, number> = {
+              sitting: 3.4 + Math.random() * 1.4,
+              stretching: 2.6,
+              loafing: 3.8 + Math.random() * 1.4,
+              grooming: 2.8 + Math.random() * 0.9,
+              climbing: 4.8,
+            };
+            catPoseRef.current = nextPose;
+            catPoseElapsedRef.current = 0;
+            catPoseDurationRef.current = durationMap[nextPose];
+            catPoseTimerRef.current = durationMap[nextPose];
+          }
         }
 
-        const catBodyDist = Math.hypot(
-          player.x - TEA_CABIN_2F_CAT.cx / TILE_SIZE,
-          player.y - TEA_CABIN_2F_CAT.baseY / TILE_SIZE
-        );
+        const catIsOnTree =
+          catPoseRef.current === 'climbing' &&
+          catPoseElapsedRef.current > 0.08 * catPoseDurationRef.current &&
+          catPoseElapsedRef.current < 0.92 * catPoseDurationRef.current;
+        const catBodyTileX = (catIsOnTree ? TEA_CABIN_2F_CAT_TREE.cx : TEA_CABIN_2F_CAT.cx) / TILE_SIZE;
+        const catBodyTileY =
+          (catIsOnTree ? TEA_CABIN_2F_CAT_TREE.baseY - 12 : TEA_CABIN_2F_CAT.baseY) / TILE_SIZE;
+        const catBodyDist = Math.hypot(player.x - catBodyTileX, player.y - catBodyTileY);
         const inCatProximity =
           !isTransitioningRef.current &&
           !showIntroRef.current &&
           catBodyDist <= TEA_CABIN_2F_CAT.proximityRadius;
-        if (inCatProximity && !catWasNearRef.current) {
+        if (inCatProximity && !catWasNearRef.current && !catOnCooldown) {
           if (timeSec - catLastSoundTimeRef.current >= 4.0) {
             catLastSoundTimeRef.current = timeSec;
             soundEngine.playCatProximityChirp();
             cabin.catHappyUntil = timeSec + 1.8;
             spawnParticle(
-              TEA_CABIN_2F_CAT.cx + (Math.random() - 0.5) * 6,
-              TEA_CABIN_2F_CAT.baseY - 17,
+              (catIsOnTree ? TEA_CABIN_2F_CAT_TREE.cx - 4 : TEA_CABIN_2F_CAT.cx) +
+                (Math.random() - 0.5) * 6,
+              catIsOnTree ? TEA_CABIN_2F_CAT_TREE.baseY - 36 : TEA_CABIN_2F_CAT.baseY - 17,
               'note',
               (Math.random() - 0.5) * 5,
               -10,
@@ -2275,9 +3426,21 @@ export default function App() {
         player.x - TEA_CABIN_2F_READING_NOOK.interactX,
         player.y - TEA_CABIN_2F_READING_NOOK.interactY
       );
+      const notebookDist = Math.hypot(
+        player.x - TEA_CABIN_2F_NOTEBOOK.interactX,
+        player.y - TEA_CABIN_2F_NOTEBOOK.interactY
+      );
+      const catIsPerched =
+        catPoseRef.current === 'climbing' &&
+        catPoseElapsedRef.current > 0.08 * catPoseDurationRef.current &&
+        catPoseElapsedRef.current < 0.92 * catPoseDurationRef.current;
       const catDist = Math.hypot(
-        player.x - TEA_CABIN_2F_CAT.interactX,
-        player.y - TEA_CABIN_2F_CAT.interactY
+        player.x - (catIsPerched ? TEA_CABIN_2F_CAT.climbInteractX : TEA_CABIN_2F_CAT.interactX),
+        player.y - (catIsPerched ? TEA_CABIN_2F_CAT.climbInteractY : TEA_CABIN_2F_CAT.interactY)
+      );
+      const catTreeDist = Math.hypot(
+        player.x - TEA_CABIN_2F_CAT_TREE.interactX,
+        player.y - TEA_CABIN_2F_CAT_TREE.interactY
       );
       const clothesRackDist = Math.hypot(
         player.x - TEA_CABIN_2F_CLOTHES_RACK.interactX,
@@ -2295,6 +3458,10 @@ export default function App() {
         player.x - TEA_CABIN_2F_CURTAIN.interactX,
         player.y - TEA_CABIN_2F_CURTAIN.interactY
       );
+      const windowCurtainDist = Math.hypot(
+        player.x - TEA_CABIN_2F_WINDOW_CURTAIN.interactX,
+        player.y - TEA_CABIN_2F_WINDOW_CURTAIN.interactY
+      );
       const floorLampDist = Math.hypot(
         player.x - TEA_CABIN_2F_FLOOR_LAMP.interactX,
         player.y - TEA_CABIN_2F_FLOOR_LAMP.interactY
@@ -2310,25 +3477,36 @@ export default function App() {
 
       type Target2FId =
         | 'nook'
+        | 'notebook'
         | 'cat'
+        | 'catTree'
         | 'rack'
         | 'wardrobe'
         | 'mirror'
         | 'curtain'
+        | 'windowCurtain'
         | 'lamp'
         | 'nightstand'
         | 'bed';
       let nearest2FTarget: Target2FId | null = null;
-      if (sceneRef.current === 'tea_cabin_2f' && !dialogueRef.current && !shelfStorageOpenRef.current) {
+      if (
+        sceneRef.current === 'tea_cabin_2f' &&
+        !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
+        !isSleepingInBedRef.current
+      ) {
         const inRange: Array<{ id: Target2FId; d: number }> = [];
         if (readingNookDist <= TEA_CABIN_2F_READING_NOOK.interactRadius) {
           inRange.push({ id: 'nook', d: readingNookDist });
         }
-        if (
-          catDist <= TEA_CABIN_2F_CAT.interactRadius &&
-          performance.now() >= catCooldownUntilRef.current
-        ) {
+        if (notebookDist <= TEA_CABIN_2F_NOTEBOOK.interactRadius) {
+          inRange.push({ id: 'notebook', d: notebookDist });
+        }
+        if (catDist <= TEA_CABIN_2F_CAT.interactRadius && !catOnCooldown) {
           inRange.push({ id: 'cat', d: catDist });
+        }
+        if (catTreeDist <= TEA_CABIN_2F_CAT_TREE.interactRadius) {
+          inRange.push({ id: 'catTree', d: catTreeDist + 0.12 });
         }
         if (clothesRackDist <= TEA_CABIN_2F_CLOTHES_RACK.interactRadius) {
           inRange.push({ id: 'rack', d: clothesRackDist });
@@ -2341,6 +3519,9 @@ export default function App() {
         }
         if (curtainDist <= TEA_CABIN_2F_CURTAIN.interactRadius) {
           inRange.push({ id: 'curtain', d: curtainDist });
+        }
+        if (windowCurtainDist <= TEA_CABIN_2F_WINDOW_CURTAIN.interactRadius) {
+          inRange.push({ id: 'windowCurtain', d: windowCurtainDist });
         }
         if (floorLampDist <= TEA_CABIN_2F_FLOOR_LAMP.interactRadius) {
           inRange.push({ id: 'lamp', d: floorLampDist });
@@ -2358,11 +3539,14 @@ export default function App() {
       }
 
       const nearTeaCabin2FReadingNook = nearest2FTarget === 'nook';
+      const nearTeaCabin2FNotebook = nearest2FTarget === 'notebook';
       const nearTeaCabin2FCat = nearest2FTarget === 'cat';
+      const nearTeaCabin2FCatTree = nearest2FTarget === 'catTree';
       const nearTeaCabin2FClothesRack = nearest2FTarget === 'rack';
       const nearTeaCabin2FWardrobe = nearest2FTarget === 'wardrobe';
       const nearTeaCabin2FMirror = nearest2FTarget === 'mirror';
       const nearTeaCabin2FCurtain = nearest2FTarget === 'curtain';
+      const nearTeaCabin2FWindowCurtain = nearest2FTarget === 'windowCurtain';
       const nearTeaCabin2FFloorLamp = nearest2FTarget === 'lamp';
       const nearTeaCabin2FNightstand = nearest2FTarget === 'nightstand';
       const nearTeaCabin2FBed = nearest2FTarget === 'bed';
@@ -2400,7 +3584,7 @@ export default function App() {
         ) <= TEA_CABIN_SCREEN.interactRadius;
 
       const nearestPlantMatch =
-        sceneRef.current === 'tea_cabin' && !dialogueRef.current
+        sceneRef.current === 'tea_cabin' && !dialogueRef.current && !nearTeaCabinDoor
           ? findNearestTeaCabinPlant(player.x, player.y)
           : null;
 
@@ -2480,7 +3664,45 @@ export default function App() {
               timeSec,
               cabin
             );
+          } else if (sceneRef.current === 'street') {
+            renderStreetScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearStreetSpot,
+              timeSec,
+              cabin
+            );
+          } else if (sceneRef.current === 'street_east') {
+            renderStreetEastScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearStreetEastSpot,
+              timeSec,
+              cabin
+            );
+          } else if (sceneRef.current === 'pasture') {
+            renderPastureScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearPastureSpot,
+              timeSec,
+              cabin
+            );
           } else if (sceneRef.current === 'tea_cabin') {
+            const cheganVisible =
+              cheganPhaseRef.current === 'entering' ||
+              cheganPhaseRef.current === 'waiting' ||
+              cheganPhaseRef.current === 'talking' ||
+              cheganPhaseRef.current === 'leaving';
+            const nearCheganNpc =
+              cheganPhaseRef.current === 'waiting' &&
+              !dialogueRef.current &&
+              !shelfStorageOpenRef.current &&
+              Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+                TEA_CABIN_CHEGAN_SPAWN.interactRadius;
             renderTeaCabinScene(
               ctx,
               player,
@@ -2496,7 +3718,16 @@ export default function App() {
               nearTeaCabinTable,
               nearTeaCabinMasterChair,
               nearTeaCabinPlant,
-              nearTeaCabinShelf
+              nearTeaCabinShelf,
+              {
+                npc: cheganNpcRef.current,
+                visible: cheganVisible,
+                opacity: cheganLeaveAlphaRef.current,
+                doorOpenProgress: cheganDoorOpenProgressRef.current,
+                nearNpc: nearCheganNpc,
+              },
+              nearTeaCabinDoor,
+              teaCabinDoorUnlockedRef.current
             );
           } else if (sceneRef.current === 'tea_cabin_2f') {
             const catPoseProgress =
@@ -2522,7 +3753,13 @@ export default function App() {
               nearTeaCabin2FBed,
               catPoseRef.current,
               catPoseProgress,
-              nearTeaCabin2FCat
+              nearTeaCabin2FCat,
+              nearTeaCabin2FCatTree,
+              catTreeBatTimerRef.current,
+              isSleepingInBedRef.current,
+              windowCurtainProgressRef.current,
+              nearTeaCabin2FWindowCurtain,
+              nearTeaCabin2FNotebook
             );
           } else {
             renderValleyScene(
@@ -2544,7 +3781,9 @@ export default function App() {
   }, [
     closeDialogue,
     enterScene,
+    inspectTeaCabin2FCatTree,
     inspectTeaCabin2FNightstand,
+    inspectTeaCabin2FNotebook,
     inspectTeaCabin2FReadingNook,
     inspectTeaCabinClock,
     inspectTeaCabinMasterChair,
@@ -2552,6 +3791,9 @@ export default function App() {
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactPasture,
+    interactStreet,
+    interactStreetEast,
     interactTeaCabin2FBed,
     interactTeaCabin2FCat,
     interactTeaCabin2FClothesRack,
@@ -2559,9 +3801,11 @@ export default function App() {
     interactTeaCabin2FWardrobe,
     openTeaCabinShelf,
     spawnParticle,
+    startCheganDialogue,
     talkToNpc,
     toggleTeaCabin2FCurtain,
     toggleTeaCabin2FFloorLamp,
+    toggleTeaCabin2FWindowCurtain,
     toggleTeaCabinFireplace,
     toggleTeaCabinWindow,
   ]);
@@ -2615,11 +3859,29 @@ export default function App() {
   };
 
   const isPointOnTeaCabin2FReadingNook = (tx: number, ty: number) => {
-    return tx >= 1.15 && tx <= 4.18 && ty >= 0.7 && ty <= 4.8;
+    return tx >= 1.15 && tx <= 3.75 && ty >= 0.7 && ty <= 4.35;
+  };
+
+  const isPointOnTeaCabin2FNotebook = (tx: number, ty: number) => {
+    return tx >= 2.25 && tx <= 3.40 && ty >= 4.40 && ty <= 5.45;
+  };
+
+  const isPointOnTeaCabin2FCatTree = (tx: number, ty: number) => {
+    return tx >= 3.82 && tx <= 5.58 && ty >= 0.65 && ty <= 3.05;
   };
 
   const isPointOnTeaCabin2FCat = (tx: number, ty: number) => {
-    return tx >= 4.18 && tx <= 5.38 && ty >= 2.55 && ty <= 4.05;
+    if (performance.now() < catCooldownUntilRef.current) {
+      return false;
+    }
+    const catOnTree =
+      catPoseRef.current === 'climbing' &&
+      catPoseElapsedRef.current > 0.08 * catPoseDurationRef.current &&
+      catPoseElapsedRef.current < 0.92 * catPoseDurationRef.current;
+    if (catOnTree) {
+      return tx >= 3.9 && tx <= 5.15 && ty >= 0.25 && ty <= 1.85;
+    }
+    return tx >= 3.78 && tx <= 4.78 && ty >= 2.85 && ty <= 4.18;
   };
 
   const isPointOnTeaCabin2FFloorLamp = (tx: number, ty: number) => {
@@ -2656,6 +3918,10 @@ export default function App() {
     return onTopRail || onLeftPanel || onRightPanel;
   };
 
+  const isPointOnTeaCabin2FWindowCurtain = (tx: number, ty: number) => {
+    return tx >= 6.2 && tx <= 9.8 && ty >= 0.1 && ty <= 2.35;
+  };
+
   const getTeaCabinClickedPlant = (tx: number, ty: number): TeaCabinPlantId | null => {
     const pxX = tx * TILE_SIZE;
     const pxY = ty * TILE_SIZE;
@@ -2670,6 +3936,29 @@ export default function App() {
     return null;
   };
 
+  const isPointOnTeaCabinChegan = (tx: number, ty: number) => {
+    if (cheganPhaseRef.current !== 'waiting') return false;
+    const chegan = cheganNpcRef.current;
+    return (
+      tx >= chegan.x - 0.65 &&
+      tx <= chegan.x + 0.65 &&
+      ty >= chegan.y - 1.5 &&
+      ty <= chegan.y + 0.25
+    );
+  };
+
+  const isPointOnTeaCabinDoor = (tx: number, ty: number) => {
+    return (
+      teaCabinDoorUnlockedRef.current &&
+      cheganPhaseRef.current !== 'entering' &&
+      cheganPhaseRef.current !== 'talking' &&
+      tx >= CABIN_DOOR.x - 1.0 &&
+      tx <= CABIN_DOOR.x + 1.0 &&
+      ty >= 10.25 &&
+      ty <= 12.0
+    );
+  };
+
   const getCourtyardClickedSpot = (tx: number, ty: number): CourtyardInteractId | null => {
     if (tx >= 7.1 && tx <= 8.9 && ty >= 1.9 && ty <= 3.55) return 'cabin_door';
     if (tx >= 3.6 && tx <= 4.8 && ty >= 4.4 && ty <= 6.2) return 'stone_lantern';
@@ -2678,15 +3967,47 @@ export default function App() {
     return null;
   };
 
+  const getStreetClickedSpot = (tx: number, ty: number): StreetInteractId | null => {
+    if (tx >= 3.7 && tx <= 5.3 && ty >= 1.7 && ty <= 3.65) return 'tea_cabin_door';
+    if (tx >= 6.0 && tx <= 7.2 && ty >= 2.8 && ty <= 3.9) return 'milk_crate';
+    if (tx >= 1.5 && tx <= 2.85 && ty >= 7.65 && ty <= 9.35) return 'street_sign';
+    if (tx >= 10.3 && tx <= 15.2 && ty >= 1.2 && ty <= 3.6) return 'bakery_shop';
+    if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_street';
+    return null;
+  };
+
+  const getStreetEastClickedSpot = (tx: number, ty: number): StreetEastInteractId | null => {
+    if (tx >= 0.0 && tx <= 2.0 && ty >= 4.4 && ty <= 9.2) return 'west_street';
+    if (tx >= 2.2 && tx <= 5.6 && ty >= 1.8 && ty <= 4.1) return 'flower_stall';
+    if (tx >= 7.9 && tx <= 10.6 && ty >= 2.8 && ty <= 4.6) return 'fountain';
+    if (tx >= 12.2 && tx <= 14.6 && ty >= 2.1 && ty <= 4.1) return 'postbox';
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 9.6 && ty <= 12.0) return 'south_pasture';
+    return null;
+  };
+
+  const getPastureClickedSpot = (tx: number, ty: number): PastureInteractId | null => {
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 0.0 && ty <= 3.1) return 'north_street';
+    if (tx >= 1.1 && tx <= 5.5 && ty >= 0.8 && ty <= 4.15) return 'barn_door';
+    if (tx >= 5.6 && tx <= 6.85 && ty >= 2.8 && ty <= 4.1) return 'milk_cans';
+    if (tx >= 10.6 && tx <= 14.5 && ty >= 2.9 && ty <= 4.5) return 'hay_bales';
+    if (
+      (tx >= 4.2 && tx <= 6.2 && ty >= 6.3 && ty <= 7.8) ||
+      (tx >= 10.5 && tx <= 12.3 && ty >= 6.8 && ty <= 8.2)
+    ) {
+      return 'dairy_cow';
+    }
+    return null;
+  };
+
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (isTransitioningRef.current || shelfStorageOpenRef.current) return;
-    const coords = getTileCoords(e);
-    if (!coords) return;
-
     if (dialogue) {
       advanceDialogue();
       return;
     }
+    if (isSleepingInBedRef.current) return;
+    const coords = getTileCoords(e);
+    if (!coords) return;
 
     const player = playerRef.current;
 
@@ -2733,6 +4054,51 @@ export default function App() {
     }
 
     if (sceneRef.current === 'tea_cabin') {
+      if (cheganPhaseRef.current === 'entering') return;
+      if (isPointOnTeaCabinDoor(coords.tx, coords.ty)) {
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        pendingTeaTableRef.current = false;
+        pendingCheganTalkRef.current = false;
+        pendingPlantRef.current = null;
+        const dist = Math.hypot(
+          player.x - CABIN_DOOR.interactX,
+          player.y - CABIN_DOOR.interactY
+        );
+        if (dist <= CABIN_DOOR.interactRadius) {
+          enterScene('street');
+        } else {
+          player.targetX = CABIN_DOOR.interactX;
+          player.targetY = CABIN_DOOR.interactY;
+          pendingTeaCabinDoorRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabinChegan(coords.tx, coords.ty)) {
+        pendingTeaCabinDoorRef.current = false;
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        pendingTeaTableRef.current = false;
+        pendingPlantRef.current = null;
+        const dist = Math.hypot(
+          player.x - cheganNpcRef.current.x,
+          player.y - cheganNpcRef.current.y
+        );
+        if (dist <= TEA_CABIN_CHEGAN_SPAWN.interactRadius) {
+          startCheganDialogue();
+        } else {
+          player.targetX = TEA_CABIN_CHEGAN_SPAWN.playerMeetX;
+          player.targetY = TEA_CABIN_CHEGAN_SPAWN.playerMeetY;
+          pendingCheganTalkRef.current = true;
+        }
+        return;
+      }
       if (isPointOnTeaCabinStairs(coords.tx, coords.ty)) {
         pendingWindowRef.current = false;
         pendingClockRef.current = false;
@@ -2875,6 +4241,8 @@ export default function App() {
       pendingFireplaceRef.current = false;
       pendingShelfRef.current = false;
       pendingTeaTableRef.current = false;
+      pendingCheganTalkRef.current = false;
+      pendingTeaCabinDoorRef.current = false;
       pendingPlantRef.current = null;
       player.targetX = Math.max(1.25, Math.min(14.75, coords.tx));
       player.targetY = Math.max(2.5, Math.min(10.65, coords.ty));
@@ -2885,15 +4253,33 @@ export default function App() {
       const clear2FPending = () => {
         pendingStairsRef.current = false;
         pendingReadingNookRef.current = false;
+        pendingNotebookRef.current = false;
         pendingClothesRackRef.current = false;
         pendingWardrobeRef.current = false;
         pendingMirrorRef.current = false;
         pendingCurtainRef.current = false;
+        pendingWindowCurtainRef.current = false;
         pendingFloorLampRef.current = false;
         pendingNightstandRef.current = false;
         pendingBedRef.current = false;
         pendingCatRef.current = false;
+        pendingCatTreeRef.current = false;
       };
+      if (isPointOnTeaCabin2FWindowCurtain(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_WINDOW_CURTAIN.interactX,
+          player.y - TEA_CABIN_2F_WINDOW_CURTAIN.interactY
+        );
+        if (dist <= TEA_CABIN_2F_WINDOW_CURTAIN.interactRadius) {
+          toggleTeaCabin2FWindowCurtain();
+        } else {
+          player.targetX = TEA_CABIN_2F_WINDOW_CURTAIN.interactX;
+          player.targetY = TEA_CABIN_2F_WINDOW_CURTAIN.interactY;
+          pendingWindowCurtainRef.current = true;
+        }
+        return;
+      }
       if (isPointOnTeaCabinStairs(coords.tx, coords.ty)) {
         clear2FPending();
         const dist = Math.hypot(
@@ -2911,16 +4297,49 @@ export default function App() {
       }
       if (isPointOnTeaCabin2FCat(coords.tx, coords.ty)) {
         clear2FPending();
-        const dist = Math.hypot(
-          player.x - TEA_CABIN_2F_CAT.interactX,
-          player.y - TEA_CABIN_2F_CAT.interactY
-        );
+        const catOnTree =
+          catPoseRef.current === 'climbing' &&
+          catPoseElapsedRef.current > 0.08 * catPoseDurationRef.current &&
+          catPoseElapsedRef.current < 0.92 * catPoseDurationRef.current;
+        const targetX = catOnTree ? TEA_CABIN_2F_CAT.climbInteractX : TEA_CABIN_2F_CAT.interactX;
+        const targetY = catOnTree ? TEA_CABIN_2F_CAT.climbInteractY : TEA_CABIN_2F_CAT.interactY;
+        const dist = Math.hypot(player.x - targetX, player.y - targetY);
         if (dist <= TEA_CABIN_2F_CAT.interactRadius) {
           interactTeaCabin2FCat();
         } else {
-          player.targetX = TEA_CABIN_2F_CAT.interactX;
-          player.targetY = TEA_CABIN_2F_CAT.interactY;
+          player.targetX = targetX;
+          player.targetY = targetY;
           pendingCatRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FCatTree(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_CAT_TREE.interactX,
+          player.y - TEA_CABIN_2F_CAT_TREE.interactY
+        );
+        if (dist <= TEA_CABIN_2F_CAT_TREE.interactRadius) {
+          inspectTeaCabin2FCatTree();
+        } else {
+          player.targetX = TEA_CABIN_2F_CAT_TREE.interactX;
+          player.targetY = TEA_CABIN_2F_CAT_TREE.interactY;
+          pendingCatTreeRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabin2FNotebook(coords.tx, coords.ty)) {
+        clear2FPending();
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_2F_NOTEBOOK.interactX,
+          player.y - TEA_CABIN_2F_NOTEBOOK.interactY
+        );
+        if (dist <= TEA_CABIN_2F_NOTEBOOK.interactRadius) {
+          inspectTeaCabin2FNotebook();
+        } else {
+          player.targetX = TEA_CABIN_2F_NOTEBOOK.interactX;
+          player.targetY = TEA_CABIN_2F_NOTEBOOK.interactY;
+          pendingNotebookRef.current = true;
         }
         return;
       }
@@ -3050,6 +4469,80 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'street') {
+      const spotId = getStreetClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = STREET_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactStreet(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingStreetSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+
+      pendingStreetSpotRef.current = null;
+      player.targetX = Math.max(0.95, Math.min(15.05, coords.tx));
+      player.targetY = Math.max(3.65, Math.min(9.55, coords.ty));
+      return;
+    }
+
+    if (sceneRef.current === 'street_east') {
+      const spotId = getStreetEastClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = STREET_EAST_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactStreetEast(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingStreetEastSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+
+      pendingStreetEastSpotRef.current = null;
+      if (coords.tx >= 7.0 && coords.tx <= 9.0 && coords.ty > 9.55) {
+        player.targetX = Math.max(7.3, Math.min(8.7, coords.tx));
+        player.targetY = Math.min(11.15, coords.ty);
+      } else {
+        player.targetX = Math.max(0.95, Math.min(15.05, coords.tx));
+        player.targetY = Math.max(3.65, Math.min(9.55, coords.ty));
+      }
+      return;
+    }
+
+    if (sceneRef.current === 'pasture') {
+      const spotId = getPastureClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = PASTURE_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactPasture(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingPastureSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+
+      pendingPastureSpotRef.current = null;
+      player.targetX = Math.max(1.15, Math.min(14.85, coords.tx));
+      player.targetY = Math.max(2.65, Math.min(10.65, coords.ty));
+      return;
+    }
+
     // Courtyard click handling
     const spotId = getCourtyardClickedSpot(coords.tx, coords.ty);
     if (spotId) {
@@ -3085,9 +4578,17 @@ export default function App() {
       );
     } else if (sceneRef.current === 'courtyard') {
       setIsHoveringInteractive(getCourtyardClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'street') {
+      setIsHoveringInteractive(getStreetClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'street_east') {
+      setIsHoveringInteractive(getStreetEastClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'pasture') {
+      setIsHoveringInteractive(getPastureClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'tea_cabin') {
       setIsHoveringInteractive(
-        isPointOnTeaCabinWindow(coords.tx, coords.ty) ||
+        isPointOnTeaCabinDoor(coords.tx, coords.ty) ||
+          isPointOnTeaCabinChegan(coords.tx, coords.ty) ||
+          isPointOnTeaCabinWindow(coords.tx, coords.ty) ||
           isPointOnTeaCabinStairs(coords.tx, coords.ty) ||
           isPointOnTeaCabinShelf(coords.tx, coords.ty) ||
           isPointOnTeaCabinClock(coords.tx, coords.ty) ||
@@ -3100,11 +4601,14 @@ export default function App() {
       setIsHoveringInteractive(
         isPointOnTeaCabinStairs(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FReadingNook(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FNotebook(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FCat(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FCatTree(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FFloorLamp(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FNightstand(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FBed(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FCurtain(coords.tx, coords.ty) ||
+          isPointOnTeaCabin2FWindowCurtain(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FWardrobe(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FClothesRack(coords.tx, coords.ty) ||
           isPointOnTeaCabin2FMirror(coords.tx, coords.ty)
@@ -3138,6 +4642,9 @@ export default function App() {
                 { id: 'valley', label: '山谷' },
                 { id: 'tea_cabin', label: '茶室 1F' },
                 { id: 'tea_cabin_2f', label: '茶室 2F' },
+                { id: 'street', label: '街道' },
+                { id: 'street_east', label: '下段街道' },
+                { id: 'pasture', label: '奶爸牧场' },
               ] as const
             ).map((s) => (
               <button
@@ -3222,7 +4729,7 @@ export default function App() {
               )}
               {dialogue.position !== 'top' && (dialogue.playerPortrait || dialogue.npcId) && (
                 <img
-                  src={dialogue.playerPortrait ?? PLAYER_PORTRAIT_PATH}
+                  src={dialogue.playerPortrait ?? resolvePlayerPortrait(playerRef.current.outfitId)}
                   alt="主角立绘"
                   referrerPolicy="no-referrer"
                   className={`pixel-canvas pointer-events-none absolute bottom-[calc(100%-3px)] right-3 sm:right-4 h-28 sm:h-36 w-auto object-contain drop-shadow-[2px_3px_0_rgba(40,18,8,0.45)] z-10 transition-transform duration-150 ${

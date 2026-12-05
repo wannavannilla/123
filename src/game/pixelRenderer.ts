@@ -6,12 +6,14 @@ import {
   TEA_CABIN_2F_BED,
   TEA_CABIN_2F_BED_RUG,
   TEA_CABIN_2F_CAT,
+  TEA_CABIN_2F_CAT_TREE,
   TEA_CABIN_2F_CLOTHES_RACK,
   TEA_CABIN_2F_CURTAIN,
   TEA_CABIN_2F_DRESSING_RUG,
   TEA_CABIN_2F_FLOOR_LAMP,
   TEA_CABIN_2F_MIRROR,
   TEA_CABIN_2F_NIGHTSTAND,
+  TEA_CABIN_2F_NOTEBOOK,
   TEA_CABIN_2F_READING_NOOK,
   TEA_CABIN_2F_WARDROBE,
   TEA_CABIN_CLOCK,
@@ -442,6 +444,256 @@ function drawNpc(
   }
 }
 
+export interface TeaCabinCheganRenderState {
+  npc: NpcState;
+  visible: boolean;
+  opacity: number;
+  doorOpenProgress: number;
+  nearNpc: boolean;
+}
+
+function drawCheganNpc(
+  ctx: CanvasRenderingContext2D,
+  npc: NpcState,
+  timeSec: number,
+  opacity = 1
+) {
+  if (opacity <= 0.01) return;
+  const cx = Math.round(npc.x * TILE_SIZE);
+  const cy = Math.round(npc.y * TILE_SIZE);
+  const pose = getWalkPose(npc.walkFrame, npc.isMoving, timeSec, 1.45);
+
+  const isSide = npc.dir === 'left' || npc.dir === 'right';
+  const facingLeft = npc.dir === 'left';
+  const dirSign = facingLeft ? -1 : 1;
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
+
+  // Soft floor shadow
+  const shadowW = isSide ? (pose.stride !== 0 ? 11 : 9) : pose.bob ? 10 : 12;
+  px(ctx, cx - Math.floor(shadowW / 2), cy - 2, shadowW, 4, 'rgba(42, 24, 14, 0.28)');
+
+  const baseY = cy - 22;
+  const legBaseY = baseY - pose.bob;
+  const upperY = baseY - pose.bob - pose.breath;
+  const bodyX = cx - 7;
+
+  const HAIR = '#1D1B22';
+  const HAIR_LIGHT = '#3C3947';
+  const HAIR_DARK = '#110F15';
+  const SKIN = '#FFD0A4';
+  const SKIN_SHADE = '#E3A474';
+  const COAT = '#2E4558';
+  const COAT_HIGHLIGHT = '#426079';
+  const COAT_DARK = '#1E2F3D';
+  const COAT_OUTLINE = '#151E28';
+  const INNER = '#E6D8BE';
+  const INNER_SHADE = '#BFA986';
+  const CLASP = '#99632B';
+  const CLASP_LIGHT = '#C98C45';
+  const PANTS = '#242630';
+  const PANTS_DARK = '#161820';
+  const BOOT_MAIN = '#261B1E';
+  const BOOT_BACK = '#171012';
+  const BOOT_LIGHT = '#453237';
+
+  const blink = Math.floor(timeSec * 1.05) % 9 === 0 && (timeSec * 1.05) % 1 < 0.14;
+
+  if (isSide) {
+    // Side trousers & boots
+    const footCx = bodyX + 6;
+    px(ctx, footCx - 1, legBaseY + 16, 4, 3, PANTS);
+    if (!npc.isMoving) {
+      px(ctx, footCx, cy - 3, 3, 3, BOOT_MAIN);
+      px(ctx, footCx + (facingLeft ? 0 : 2), cy - 3, 1, 1, BOOT_LIGHT);
+    } else if (pose.frame === 0) {
+      px(ctx, footCx - dirSign, legBaseY + 18, 3, 3, BOOT_BACK);
+      px(ctx, footCx, legBaseY + 19, 3, 3, BOOT_MAIN);
+    } else if (pose.frame === 1) {
+      px(ctx, footCx - dirSign * 2, legBaseY + 18, 3, 3, BOOT_BACK);
+      px(ctx, footCx + dirSign * 2, legBaseY + 19, 3, 3, BOOT_MAIN);
+      px(ctx, footCx + dirSign * 2 + (facingLeft ? 0 : 2), legBaseY + 19, 1, 1, BOOT_LIGHT);
+    } else if (pose.frame === 2) {
+      px(ctx, footCx, legBaseY + 19, 3, 3, BOOT_BACK);
+      px(ctx, footCx + dirSign, legBaseY + 18, 3, 3, BOOT_MAIN);
+    } else {
+      px(ctx, footCx + dirSign * 2, legBaseY + 19, 3, 3, BOOT_BACK);
+      px(ctx, footCx - dirSign * 2, legBaseY + 18, 3, 3, BOOT_MAIN);
+      px(ctx, footCx - dirSign * 2 + (facingLeft ? 0 : 2), legBaseY + 18, 1, 1, BOOT_LIGHT);
+    }
+
+    // Far arm peeking on backswing
+    if (npc.isMoving && pose.frame === 1) {
+      const farX = facingLeft ? bodyX + 2 : bodyX + 10;
+      px(ctx, farX, upperY + 12, 3, 5, COAT_OUTLINE);
+      px(ctx, farX + (facingLeft ? 1 : 0), upperY + 12, 2, 4, COAT_DARK);
+      px(ctx, farX + (facingLeft ? 0 : 2), upperY + 16, 1, 1, SKIN_SHADE);
+    }
+
+    // Slate-indigo stand-collar coat torso (side view)
+    drawOutlinedRect(ctx, bodyX + 4, upperY + 11, 7, 8, COAT, COAT_OUTLINE);
+    px(ctx, bodyX + 5, upperY + 12, 5, 2, COAT_HIGHLIGHT);
+    px(ctx, bodyX + 5, upperY + 16, 5, 2, COAT_DARK);
+    // Stand collar accent
+    px(ctx, bodyX + (facingLeft ? 4 : 8), upperY + 10, 2, 2, COAT);
+    px(ctx, bodyX + (facingLeft ? 4 : 9), upperY + 10, 1, 1, INNER);
+
+    // Near sleeve & hand
+    const armOffsetX =
+      !npc.isMoving ? 0 : pose.frame === 1 ? -dirSign * 2 : pose.frame === 3 ? dirSign * 2 : 0;
+    const armY = upperY + 12 + (npc.isMoving && pose.frame === 3 ? 1 : 0);
+    const armX = bodyX + 6 + armOffsetX;
+    px(ctx, armX, armY, 3, 6, COAT_OUTLINE);
+    px(ctx, armX + (facingLeft ? 1 : 0), armY, 2, 5, COAT);
+    px(ctx, armX + (facingLeft ? 0 : 1), armY + 5, 2, 1, SKIN);
+  } else {
+    const isUp = npc.dir === 'up';
+    let leftBootY = cy - 3;
+    let rightBootY = cy - 3;
+    let leftColor = BOOT_MAIN;
+    let rightColor = BOOT_MAIN;
+
+    if (npc.isMoving) {
+      if (pose.frame === 0) {
+        leftBootY = legBaseY + 19;
+        rightBootY = legBaseY + 18;
+        rightColor = BOOT_BACK;
+      } else if (pose.frame === 1) {
+        leftBootY = isUp ? legBaseY + 18 : legBaseY + 20;
+        rightBootY = isUp ? legBaseY + 20 : legBaseY + 18;
+        leftColor = isUp ? BOOT_BACK : BOOT_MAIN;
+        rightColor = isUp ? BOOT_MAIN : BOOT_BACK;
+      } else if (pose.frame === 2) {
+        leftBootY = legBaseY + 18;
+        rightBootY = legBaseY + 19;
+        leftColor = BOOT_BACK;
+      } else {
+        leftBootY = isUp ? legBaseY + 20 : legBaseY + 18;
+        rightBootY = isUp ? legBaseY + 18 : legBaseY + 20;
+        leftColor = isUp ? BOOT_MAIN : BOOT_BACK;
+        rightColor = isUp ? BOOT_BACK : BOOT_MAIN;
+      }
+    }
+
+    // Charcoal trousers above boots
+    px(ctx, bodyX + 4, legBaseY + 16, 3, 3, PANTS);
+    px(ctx, bodyX + 8, legBaseY + 16, 3, 3, PANTS_DARK);
+    px(ctx, bodyX + 4, leftBootY, 3, 3, leftColor);
+    px(ctx, bodyX + 8, rightBootY, 3, 3, rightColor);
+    if (pose.frame === 1 && !isUp) {
+      px(ctx, bodyX + 4, leftBootY, 2, 1, BOOT_LIGHT);
+    } else if (pose.frame === 3 && !isUp) {
+      px(ctx, bodyX + 9, rightBootY, 2, 1, BOOT_LIGHT);
+    }
+
+    // Slate-indigo coat torso
+    drawOutlinedRect(ctx, bodyX + 3, upperY + 11, 9, 8, COAT, COAT_OUTLINE);
+    px(ctx, bodyX + 4, upperY + 12, 7, 2, COAT_HIGHLIGHT);
+    px(ctx, bodyX + 4, upperY + 16, 7, 2, COAT_DARK);
+
+    // Sleeves with opposite arm swing
+    const leftArmForward = npc.isMoving && pose.frame === 3;
+    const leftArmBack = npc.isMoving && pose.frame === 1;
+    const rightArmForward = npc.isMoving && pose.frame === 1;
+    const rightArmBack = npc.isMoving && pose.frame === 3;
+
+    const lArmY = upperY + 12 + (leftArmForward ? 1 : leftArmBack ? -1 : 0);
+    const lArmH = leftArmBack ? 5 : 6;
+    px(ctx, bodyX + 1, lArmY, 3, lArmH, COAT_OUTLINE);
+    px(ctx, bodyX + 2, lArmY, 2, lArmH - 1, leftArmBack ? COAT_DARK : COAT);
+    px(ctx, bodyX + 2, lArmY + lArmH - 1, 1, 1, SKIN);
+
+    const rArmY = upperY + 12 + (rightArmForward ? 1 : rightArmBack ? -1 : 0);
+    const rArmH = rightArmBack ? 5 : 6;
+    px(ctx, bodyX + 11, rArmY, 3, rArmH, COAT_OUTLINE);
+    px(ctx, bodyX + 11, rArmY, 2, rArmH - 1, rightArmBack ? COAT_DARK : COAT);
+    px(ctx, bodyX + 12, rArmY + rArmH - 1, 1, 1, SKIN);
+
+    if (npc.dir === 'down') {
+      // Oatmeal stand-collar lining + center placket + bronze frog-button clasp
+      px(ctx, bodyX + 6, upperY + 11, 3, 2, INNER);
+      px(ctx, bodyX + 7, upperY + 11, 1, 2, INNER_SHADE);
+      px(ctx, bodyX + 5, upperY + 11, 1, 2, COAT_HIGHLIGHT);
+      px(ctx, bodyX + 9, upperY + 11, 1, 2, COAT_HIGHLIGHT);
+      px(ctx, bodyX + 7, upperY + 14, 1, 4, COAT_DARK);
+      px(ctx, bodyX + 6, upperY + 13, 3, 1, CLASP);
+      px(ctx, bodyX + 7, upperY + 13, 1, 1, CLASP_LIGHT);
+    }
+  }
+
+  // Head & Short Layered Ink-Black Hair (matching chegan_portrait.png)
+  if (npc.dir === 'up') {
+    px(ctx, bodyX + 2, upperY + 1, 11, 9, HAIR_DARK);
+    px(ctx, bodyX + 3, upperY + 1, 9, 8, HAIR);
+    px(ctx, bodyX + 4, upperY + 0, 7, 2, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 1, 7, 2, HAIR);
+    px(ctx, bodyX + 5, upperY + 2, 4, 1, HAIR_LIGHT);
+    px(ctx, bodyX + 6, upperY + 5, 3, 2, HAIR_LIGHT);
+    // Clean short nape taper
+    px(ctx, bodyX + 4, upperY + 9, 7, 2, HAIR_DARK);
+    px(ctx, bodyX + 5, upperY + 10, 5, 1, SKIN_SHADE);
+  } else if (npc.dir === 'left') {
+    drawOutlinedRect(ctx, bodyX + 3, upperY + 4, 8, 7, SKIN, COAT_OUTLINE);
+    px(ctx, bodyX + 4, upperY + 10, 4, 1, SKIN_SHADE);
+    px(ctx, bodyX + 3, upperY + 0, 9, 4, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 1, 7, 3, HAIR);
+    px(ctx, bodyX + 5, upperY + 2, 4, 1, HAIR_LIGHT);
+    // Short back hair & sideburns
+    px(ctx, bodyX + 8, upperY + 3, 4, 7, HAIR_DARK);
+    px(ctx, bodyX + 8, upperY + 4, 3, 5, HAIR);
+    px(ctx, bodyX + 3, upperY + 3, 3, 3, HAIR);
+    px(ctx, bodyX + 4, upperY + 6, 2, 1, HAIR_DARK);
+    if (!blink) {
+      px(ctx, bodyX + 4, upperY + 7, 2, 2, '#4A2310');
+      px(ctx, bodyX + 4, upperY + 8, 1, 1, '#8C471E');
+    }
+  } else if (npc.dir === 'right') {
+    drawOutlinedRect(ctx, bodyX + 4, upperY + 4, 8, 7, SKIN, COAT_OUTLINE);
+    px(ctx, bodyX + 7, upperY + 10, 4, 1, SKIN_SHADE);
+    px(ctx, bodyX + 3, upperY + 0, 9, 4, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 1, 7, 3, HAIR);
+    px(ctx, bodyX + 6, upperY + 2, 4, 1, HAIR_LIGHT);
+    px(ctx, bodyX + 3, upperY + 3, 4, 7, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 4, 3, 5, HAIR);
+    px(ctx, bodyX + 9, upperY + 3, 3, 3, HAIR);
+    px(ctx, bodyX + 9, upperY + 6, 2, 1, HAIR_DARK);
+    if (!blink) {
+      px(ctx, bodyX + 9, upperY + 7, 2, 2, '#4A2310');
+      px(ctx, bodyX + 10, upperY + 8, 1, 1, '#8C471E');
+    }
+  } else {
+    drawOutlinedRect(ctx, bodyX + 3, upperY + 4, 9, 7, SKIN, COAT_OUTLINE);
+    px(ctx, bodyX + 5, upperY + 10, 5, 1, SKIN_SHADE);
+    // Hair crown & neat parted bangs
+    px(ctx, bodyX + 3, upperY + 0, 9, 3, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 1, 7, 3, HAIR);
+    px(ctx, bodyX + 5, upperY + 1, 2, 1, HAIR_LIGHT);
+    px(ctx, bodyX + 9, upperY + 2, 2, 1, HAIR_LIGHT);
+    // Side locks framing face cleanly (short hair)
+    px(ctx, bodyX + 2, upperY + 2, 3, 5, HAIR_DARK);
+    px(ctx, bodyX + 3, upperY + 2, 2, 4, HAIR);
+    px(ctx, bodyX + 10, upperY + 2, 3, 5, HAIR_DARK);
+    px(ctx, bodyX + 10, upperY + 2, 2, 4, HAIR);
+    // Soft parted fringe locks
+    px(ctx, bodyX + 4, upperY + 4, 2, 2, HAIR);
+    px(ctx, bodyX + 6, upperY + 4, 1, 2, HAIR_DARK);
+    px(ctx, bodyX + 9, upperY + 4, 2, 2, HAIR);
+    // Brows
+    px(ctx, bodyX + 4, upperY + 6, 2, 1, HAIR_DARK);
+    px(ctx, bodyX + 9, upperY + 6, 2, 1, HAIR_DARK);
+    if (!blink) {
+      // Both warm dark-amber eyes visible
+      px(ctx, bodyX + 4, upperY + 7, 2, 2, '#4A2310');
+      px(ctx, bodyX + 5, upperY + 8, 1, 1, '#8C471E');
+      px(ctx, bodyX + 9, upperY + 7, 2, 2, '#4A2310');
+      px(ctx, bodyX + 9, upperY + 8, 1, 1, '#8C471E');
+    }
+  }
+
+  ctx.restore();
+}
+
 function drawSilkFan(
   ctx: CanvasRenderingContext2D,
   fx: number,
@@ -869,7 +1121,8 @@ function drawSouthExitDoorFrame(
   ctx: CanvasRenderingContext2D,
   appearProgress: number,
   timeSec: number,
-  showExitArrow = true
+  showExitArrow = true,
+  doorOpenProgress = 0
 ) {
   if (appearProgress <= 0.01) return;
   const cx = Math.round(CABIN_DOOR.x * TILE_SIZE); // 128
@@ -885,25 +1138,40 @@ function drawSouthExitDoorFrame(
   px(ctx, cx - 14, 175, 3, 16, '#8F4E24');
   px(ctx, cx + 11, 175, 3, 16, '#8F4E24');
 
-  // Door inner recess / wooden door leaf seen from top-down front angle
+  // Door inner recess / outdoor mist-light when swung open
   px(ctx, cx - 11, 176, 22, 15, '#592B14');
-  px(ctx, cx - 10, 177, 20, 13, '#7C401D');
-  // Vertical plank grooves & highlights
-  px(ctx, cx - 6, 177, 1, 13, '#4B220F');
-  px(ctx, cx - 1, 177, 2, 13, '#4B220F');
-  px(ctx, cx + 5, 177, 1, 13, '#4B220F');
-  px(ctx, cx - 9, 178, 2, 11, '#9A542B');
-  px(ctx, cx + 2, 178, 2, 11, '#9A542B');
+  if (doorOpenProgress > 0.02) {
+    ctx.fillStyle = `rgba(222, 232, 224, ${(0.88 * Math.min(1, doorOpenProgress)).toFixed(2)})`;
+    ctx.fillRect(cx - 10, 177, 20, 13);
+    ctx.fillStyle = `rgba(255, 244, 214, ${(0.35 * Math.min(1, doorOpenProgress)).toFixed(2)})`;
+    ctx.fillRect(cx - 12, 164, 24, 13);
+  }
+
+  // Wooden door leaf pivoting open toward the left jamb
+  const leafW = Math.max(4, Math.round(20 * (1 - doorOpenProgress * 0.8)));
+  px(ctx, cx - 10, 177, leafW, 13, '#7C401D');
+  if (leafW >= 6) {
+    px(ctx, cx - 6, 177, 1, 13, '#4B220F');
+  }
+  if (leafW >= 12) {
+    px(ctx, cx - 1, 177, 2, 13, '#4B220F');
+  }
+  if (leafW >= 17) {
+    px(ctx, cx + 5, 177, 1, 13, '#4B220F');
+    px(ctx, cx + 2, 178, 2, 11, '#9A542B');
+  }
+  px(ctx, cx - 9, 178, Math.min(2, leafW - 2), 11, '#9A542B');
 
   // Warm outdoor breeze / mist glow seeping along threshold crack
   const glow = 0.65 + Math.sin(timeSec * 3.1) * 0.2;
   ctx.fillStyle = `rgba(255, 240, 196, ${glow.toFixed(2)})`;
   ctx.fillRect(cx - 10, 176, 20, 1);
 
-  // Brass doorknob & keyhole plate
-  px(ctx, cx + 7, 182, 2, 3, '#3B1D0D');
-  px(ctx, cx + 7, 182, 2, 2, '#F2C94C');
-  px(ctx, cx + 7, 182, 1, 1, '#FFF3B0');
+  // Brass doorknob & keyhole plate (tracks door leaf edge)
+  const knobX = cx - 10 + leafW - 3;
+  px(ctx, knobX, 182, 2, 3, '#3B1D0D');
+  px(ctx, knobX, 182, 2, 2, '#F2C94C');
+  px(ctx, knobX, 182, 1, 1, '#FFF3B0');
 
   // Subtle downward exit arrow on stone doorstep when ready
   if (showExitArrow && appearProgress > 0.85) {
@@ -1150,36 +1418,10 @@ export function renderCabinScene(
 
   drawParticles(ctx, particles);
 
-  // Global ambient light overlay simulating outdoor time-of-day shifts
-  ctx.save();
-  const ambientGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
-  if (cabin.timeOfDay === 'morning') {
-    ambientGrad.addColorStop(0, 'rgba(255, 248, 215, 0.12)');
-    ambientGrad.addColorStop(1, 'rgba(210, 235, 255, 0.04)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  } else if (cabin.timeOfDay === 'afternoon') {
-    ambientGrad.addColorStop(0, 'rgba(255, 240, 185, 0.08)');
-    ambientGrad.addColorStop(1, 'rgba(255, 220, 160, 0.02)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  } else if (cabin.timeOfDay === 'sunset') {
-    ambientGrad.addColorStop(0, 'rgba(255, 148, 66, 0.24)');
-    ambientGrad.addColorStop(0.6, 'rgba(235, 108, 48, 0.20)');
-    ambientGrad.addColorStop(1, 'rgba(165, 62, 42, 0.22)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  } else {
-    ambientGrad.addColorStop(0, 'rgba(18, 26, 64, 0.46)');
-    ambientGrad.addColorStop(1, 'rgba(10, 14, 38, 0.62)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  }
-  if (cabin.weather === 'rainy' && cabin.timeOfDay !== 'night') {
-    ctx.fillStyle = 'rgba(72, 104, 145, 0.14)';
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  }
-  ctx.restore();
+  drawCabinAmbientLight(ctx, cabin, timeSec, {
+    fogIntensity,
+    doorUnlocked: doorState.unlocked,
+  });
 
   drawGrayFogOverlay(ctx, player, fogIntensity, timeSec);
 
@@ -1207,26 +1449,30 @@ export function renderCabinScene(
 function drawWindowFloorLight(
   ctx: CanvasRenderingContext2D,
   cabin: CabinState,
-  cx = Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE)
+  cx = Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE),
+  curtainProgress = 0,
+  timeSec = 0
 ) {
   const openBoost = cabin.windowOpen ? 1.25 : 1.0;
+  const sunnyBoost = cabin.weather === 'sunny' ? 1.28 : 1.0;
+  const curtainDim = Math.max(0.14, 1 - curtainProgress * 0.86);
 
   let rgb = '255, 238, 175';
   let alpha = 0.22;
   if (cabin.weather === 'rainy') {
     if (cabin.timeOfDay === 'night') {
       rgb = '118, 150, 210';
-      alpha = 0.1;
+      alpha = 0.11;
     } else if (cabin.timeOfDay === 'sunset') {
       rgb = '195, 145, 145';
-      alpha = 0.12;
+      alpha = 0.13;
     } else {
       rgb = '175, 208, 240';
-      alpha = 0.13;
+      alpha = 0.14;
     }
   } else if (cabin.timeOfDay === 'morning') {
     rgb = '255, 246, 200';
-    alpha = 0.21;
+    alpha = 0.22;
   } else if (cabin.timeOfDay === 'afternoon') {
     rgb = '255, 236, 165';
     alpha = 0.25;
@@ -1238,9 +1484,9 @@ function drawWindowFloorLight(
     alpha = 0.16;
   }
 
-  const finalAlpha = Math.min(0.36, alpha * openBoost);
+  const finalAlpha = Math.min(0.42, alpha * openBoost * sunnyBoost) * curtainDim;
   ctx.save();
-  const grad = ctx.createLinearGradient(cx, 37, cx, 82);
+  const grad = ctx.createLinearGradient(cx, 37, cx, 88);
   grad.addColorStop(0, `rgba(${rgb}, ${finalAlpha.toFixed(3)})`);
   grad.addColorStop(0.65, `rgba(${rgb}, ${(finalAlpha * 0.55).toFixed(3)})`);
   grad.addColorStop(1, `rgba(${rgb}, 0)`);
@@ -1250,8 +1496,8 @@ function drawWindowFloorLight(
     ctx.beginPath();
     ctx.moveTo(cx - 20, 37);
     ctx.lineTo(cx + 20, 37);
-    ctx.lineTo(cx + 27, 82);
-    ctx.lineTo(cx - 27, 82);
+    ctx.lineTo(cx + 29, 86);
+    ctx.lineTo(cx - 29, 86);
     ctx.closePath();
     ctx.fill();
   } else {
@@ -1259,18 +1505,46 @@ function drawWindowFloorLight(
     ctx.beginPath();
     ctx.moveTo(cx - 19, 37);
     ctx.lineTo(cx - 2, 37);
-    ctx.lineTo(cx - 2, 80);
-    ctx.lineTo(cx - 25, 80);
+    ctx.lineTo(cx - 2, 82);
+    ctx.lineTo(cx - 26, 82);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
     ctx.moveTo(cx + 2, 37);
     ctx.lineTo(cx + 19, 37);
-    ctx.lineTo(cx + 25, 80);
-    ctx.lineTo(cx + 2, 80);
+    ctx.lineTo(cx + 26, 82);
+    ctx.lineTo(cx + 2, 82);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // Sunny indoor dust motes dancing inside the sunlit floor patch
+  if (cabin.weather === 'sunny' && curtainDim > 0.25) {
+    const moteAlpha = (cabin.timeOfDay === 'night' ? 0.35 : 0.62) * curtainDim;
+    const moteCol = cabin.timeOfDay === 'night' ? '210, 232, 255' : '255, 248, 198';
+    for (let i = 0; i < 6; i++) {
+      const mx = Math.round(cx - 16 + ((i * 9 + timeSec * (3 + (i % 2))) % 32));
+      const my = Math.round(42 + ((i * 11 + Math.sin(timeSec * 1.4 + i) * 5) % 30));
+      const pulse = 0.45 + 0.55 * Math.sin(timeSec * 3.1 + i * 1.7);
+      ctx.fillStyle = `rgba(${moteCol}, ${(moteAlpha * pulse).toFixed(2)})`;
+      ctx.fillRect(mx, my, 1, 1);
+    }
+  }
+
+  // Rainy open-window damp floor reflection sheen & tiny splash puddles on floorboards
+  if (cabin.weather === 'rainy' && cabin.windowOpen && curtainDim > 0.25) {
+    const sheenAlpha = cabin.timeOfDay === 'night' ? 0.22 : 0.28;
+    ctx.fillStyle = `rgba(145, 192, 235, ${(sheenAlpha * curtainDim).toFixed(2)})`;
+    ctx.fillRect(cx - 14, 41, 11, 4);
+    ctx.fillRect(cx + 2, 43, 12, 4);
+    ctx.fillRect(cx - 8, 48, 15, 3);
+    const ripPhase = (timeSec * 2.4) % 1;
+    if (ripPhase < 0.5) {
+      const rr = Math.round(ripPhase * 6);
+      ctx.fillStyle = `rgba(218, 242, 255, ${(0.48 * (1 - ripPhase * 2)).toFixed(2)})`;
+      ctx.fillRect(cx - 5 - rr, 45, Math.max(1, rr * 2), 1);
+    }
   }
   ctx.restore();
 }
@@ -1534,19 +1808,29 @@ function drawDoubleCasementWindow(
     px(ctx, glassX + 1, glassY + 7, 17, 1, '#6E381A');
     px(ctx, cx + 2, glassY + 7, 17, 1, '#6E381A');
 
-    // Diagonal glass specular glint streaks
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.fillRect(glassX + 3, glassY + 2, 2, 1);
-    ctx.fillRect(glassX + 2, glassY + 3, 2, 1);
-    ctx.fillRect(glassX + 2, glassY + 4, 1, 1);
-    ctx.fillRect(glassX + 4, glassY + 10, 2, 1);
-    ctx.fillRect(glassX + 3, glassY + 11, 2, 1);
+    // Diagonal glass specular glint streaks (or rainy glass water streaks)
+    if (cabin.weather === 'rainy') {
+      ctx.fillStyle = 'rgba(210, 236, 255, 0.45)';
+      for (let i = 0; i < 6; i++) {
+        const sx = glassX + 3 + ((i * 6) % (glassW - 6));
+        const sy = glassY + 1 + ((i * 5 + Math.floor(timeSec * 12)) % (glassH - 4));
+        ctx.fillRect(sx, sy, 1, 3);
+      }
+    } else {
+      ctx.fillStyle =
+        cabin.weather === 'sunny' ? 'rgba(255, 252, 220, 0.36)' : 'rgba(255, 255, 255, 0.25)';
+      ctx.fillRect(glassX + 3, glassY + 2, 2, 1);
+      ctx.fillRect(glassX + 2, glassY + 3, 2, 1);
+      ctx.fillRect(glassX + 2, glassY + 4, 1, 1);
+      ctx.fillRect(glassX + 4, glassY + 10, 2, 1);
+      ctx.fillRect(glassX + 3, glassY + 11, 2, 1);
 
-    ctx.fillRect(cx + 4, glassY + 2, 2, 1);
-    ctx.fillRect(cx + 3, glassY + 3, 2, 1);
-    ctx.fillRect(cx + 3, glassY + 4, 1, 1);
-    ctx.fillRect(cx + 5, glassY + 10, 2, 1);
-    ctx.fillRect(cx + 4, glassY + 11, 2, 1);
+      ctx.fillRect(cx + 4, glassY + 2, 2, 1);
+      ctx.fillRect(cx + 3, glassY + 3, 2, 1);
+      ctx.fillRect(cx + 3, glassY + 4, 1, 1);
+      ctx.fillRect(cx + 5, glassY + 10, 2, 1);
+      ctx.fillRect(cx + 4, glassY + 11, 2, 1);
+    }
 
     // Central twin brass casement latches
     px(ctx, cx - 2, glassY + 6, 4, 3, '#3B1D0D');
@@ -1591,6 +1875,115 @@ function drawDoubleCasementWindow(
   px(ctx, frameX + frameW - 3, glassY + 12, 1, 1, '#FCE068');
 
   if (nearWindow) {
+    drawPromptBubble(ctx, cx, 33, timeSec);
+  }
+}
+
+function drawStardew2FWindowCurtains(
+  ctx: CanvasRenderingContext2D,
+  cabin: CabinState,
+  timeSec: number,
+  curtainProgress: number, // 0 = tied open, 1 = drawn closed
+  nearCurtain: boolean,
+  cx = 128
+) {
+  const innerLeft = cx - 25; // 103
+  const innerRight = cx + 25; // 153
+  const drapeTop = 4;
+  const drapeH = 29; // y: 4..33 (clears y: 35 floor line)
+  const panelW = Math.round(8 + curtainProgress * 17); // 8px open -> 25px closed
+  const breezeActive = cabin.windowOpen || cabin.weather === 'breezy';
+  const sway = breezeActive ? Math.round(Math.sin(timeSec * 2.7) * 0.7) : 0;
+
+  // 1. Turned walnut & brass curtain rod above window header (y: 2..4)
+  px(ctx, cx - 27, 2, 54, 3, '#3B1D0D');
+  px(ctx, cx - 26, 3, 52, 1, '#D8A23C');
+  px(ctx, cx - 24, 3, 48, 1, '#FCE068');
+  // Brass ball finials at both ends
+  px(ctx, cx - 28, 2, 2, 3, '#3B1D0D');
+  px(ctx, cx - 28, 2, 2, 2, '#E5B94C');
+  px(ctx, cx - 28, 2, 1, 1, '#FFF5B8');
+  px(ctx, cx + 26, 2, 2, 3, '#3B1D0D');
+  px(ctx, cx + 26, 2, 2, 2, '#E5B94C');
+  px(ctx, cx + 26, 2, 1, 1, '#FFF5B8');
+
+  // Subtle wall shadow cast beneath curtain panels
+  px(ctx, innerLeft, drapeTop + drapeH, panelW, 2, 'rgba(46, 18, 8, 0.22)');
+  px(ctx, innerRight - panelW, drapeTop + drapeH, panelW, 2, 'rgba(46, 18, 8, 0.22)');
+
+  // When night & room lamp lit behind drawn curtains, warm cream fabric glows subtly warmer
+  const isWarmLit = cabin.timeOfDay !== 'night' || cabin.lampOn;
+  const baseTone = isWarmLit ? '#EFE4CA' : '#CFC5B2';
+  const hiTone = isWarmLit ? '#FFF9EC' : '#E5DDD0';
+  const midTone = isWarmLit ? '#DFCEAC' : '#B8AE9B';
+  const shadowTone = isWarmLit ? '#C1AB84' : '#968D7C';
+
+  const drawPanel = (xStart: number, pw: number, isLeft: boolean) => {
+    const tiePinch = curtainProgress < 0.45 ? Math.round((1 - curtainProgress / 0.45) * 2) : 0;
+
+    for (let dy = 0; dy < drapeH; dy++) {
+      const y = drapeTop + dy;
+      // Hourglass cinch around tie-back band (dy: 12..17) when gathered open
+      const inPinch = dy >= 11 && dy <= 18;
+      const pinchAmt =
+        tiePinch > 0 && inPinch
+          ? dy >= 13 && dy <= 16
+            ? tiePinch
+            : Math.max(0, tiePinch - 1)
+          : 0;
+      const hemSway = dy >= drapeH - 5 ? sway : 0;
+      const rowW = Math.max(4, pw - pinchAmt);
+      const rowX = isLeft
+        ? xStart + (dy >= drapeH - 5 && curtainProgress < 0.5 ? hemSway : 0)
+        : xStart + (pw - rowW) + (dy >= drapeH - 5 && curtainProgress < 0.5 ? hemSway : 0);
+
+      // Crisp dark outline
+      px(ctx, rowX, y, rowW, 1, '#3E281C');
+      if (rowW <= 2) continue;
+      // Main linen body
+      px(ctx, rowX + 1, y, rowW - 2, 1, baseTone);
+
+      // Vertical pleated folds
+      for (let ox = 2; ox < rowW - 2; ox += 3) {
+        px(ctx, rowX + ox, y, 1, 1, ox % 6 === 2 ? shadowTone : midTone);
+        if (ox + 1 < rowW - 1) {
+          px(ctx, rowX + ox + 1, y, 1, 1, hiTone);
+        }
+      }
+
+      // Sage-celadon inner border piping matching the bed quilt
+      const innerTrimX = isLeft ? rowX + rowW - 2 : rowX + 1;
+      px(ctx, innerTrimX, y, 1, 1, '#5A8261');
+
+      // Decorative woven sage & gold hem along bottom 4 rows
+      if (dy === drapeH - 5) {
+        px(ctx, rowX + 1, y, rowW - 2, 1, '#DFB154');
+      } else if (dy >= drapeH - 4 && dy <= drapeH - 2) {
+        px(ctx, rowX + 1, y, rowW - 2, 1, dy === drapeH - 4 ? '#628F6B' : '#4C7354');
+      } else if (dy === drapeH - 1) {
+        px(ctx, rowX, y, rowW, 1, '#3E281C');
+      }
+    }
+
+    // Golden cord tie-back & tassel when gathered open
+    if (curtainProgress < 0.55) {
+      const tieY = drapeTop + 14;
+      const tieX = isLeft ? xStart + 1 : xStart + pw - Math.max(4, pw - tiePinch);
+      const tieW = Math.max(2, pw - tiePinch - 2);
+      px(ctx, tieX, tieY, tieW, 1, '#E5B94C');
+      px(ctx, isLeft ? xStart + 1 : xStart + pw - 3, tieY + 1, 2, 2, '#FFF3B0');
+    }
+
+    // Brass curtain rings along top edge
+    for (let rx = xStart + 1; rx <= xStart + pw - 2; rx += 3) {
+      px(ctx, rx, drapeTop - 1, 1, 2, '#F2C94C');
+    }
+  };
+
+  drawPanel(innerLeft, panelW, true);
+  drawPanel(innerRight - panelW, panelW, false);
+
+  if (nearCurtain) {
     drawPromptBubble(ctx, cx, 33, timeSec);
   }
 }
@@ -2939,7 +3332,23 @@ function drawStardewTeaPlant(
   }
 }
 
-function drawCabinAmbientLight(ctx: CanvasRenderingContext2D, cabin: CabinState) {
+interface CabinAmbientOptions {
+  windowCx?: number;
+  curtainProgress?: number;
+  fogIntensity?: number;
+  doorUnlocked?: boolean;
+}
+
+function drawCabinAmbientLight(
+  ctx: CanvasRenderingContext2D,
+  cabin: CabinState,
+  timeSec = 0,
+  opts: CabinAmbientOptions = {}
+) {
+  const { windowCx, curtainProgress = 0, fogIntensity = 0, doorUnlocked = false } = opts;
+  const curtainDim = Math.max(0.18, 1 - curtainProgress * 0.82);
+  const fogDim = Math.max(0.15, 1 - fogIntensity * 0.85);
+
   ctx.save();
   const ambientGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
   if (cabin.timeOfDay === 'morning') {
@@ -2965,10 +3374,87 @@ function drawCabinAmbientLight(ctx: CanvasRenderingContext2D, cabin: CabinState)
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   }
 
-  if (cabin.weather === 'rainy' && cabin.timeOfDay !== 'night') {
-    ctx.fillStyle = 'rgba(72, 104, 145, 0.14)';
+  if (cabin.weather === 'rainy') {
+    if (cabin.timeOfDay !== 'night') {
+      ctx.fillStyle = 'rgba(68, 100, 142, 0.16)';
+      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+    }
+    // Cool rainy window / doorway reflection mist sheen
+    if (windowCx !== undefined) {
+      const rainHalo = ctx.createRadialGradient(windowCx, 18, 4, windowCx, 26, 56);
+      rainHalo.addColorStop(
+        0,
+        `rgba(168, 206, 244, ${(0.16 * curtainDim * (cabin.windowOpen ? 1.3 : 1)).toFixed(3)})`
+      );
+      rainHalo.addColorStop(1, 'rgba(130, 172, 220, 0)');
+      ctx.fillStyle = rainHalo;
+      ctx.fillRect(windowCx - 58, 0, 116, 86);
+    }
+    if (doorUnlocked) {
+      // Damp rainy threshold reflection near south doorway
+      ctx.fillStyle = 'rgba(155, 198, 238, 0.20)';
+      ctx.fillRect(118, 166, 20, 4);
+      ctx.fillRect(121, 161, 14, 3);
+    }
+  } else if (cabin.weather === 'sunny') {
+    // Sunny golden light halo (or clear moonlit halo at night)
+    const haloCx = windowCx !== undefined ? windowCx : doorUnlocked ? 128 : 96;
+    const haloCy = windowCx !== undefined ? 18 : doorUnlocked ? 170 : 28;
+    const pulse = 0.92 + Math.sin(timeSec * 1.45) * 0.08;
+    const strength =
+      (windowCx !== undefined ? curtainDim * (cabin.windowOpen ? 1.2 : 1.0) : fogDim) * pulse;
+
+    const innerColor =
+      cabin.timeOfDay === 'night'
+        ? `rgba(195, 226, 255, ${(0.22 * strength).toFixed(3)})`
+        : cabin.timeOfDay === 'sunset'
+        ? `rgba(255, 196, 112, ${(0.34 * strength).toFixed(3)})`
+        : `rgba(255, 246, 182, ${(0.34 * strength).toFixed(3)})`;
+    const midColor =
+      cabin.timeOfDay === 'night'
+        ? `rgba(145, 186, 245, ${(0.10 * strength).toFixed(3)})`
+        : cabin.timeOfDay === 'sunset'
+        ? `rgba(255, 148, 72, ${(0.14 * strength).toFixed(3)})`
+        : `rgba(255, 224, 130, ${(0.14 * strength).toFixed(3)})`;
+
+    const haloGrad = ctx.createRadialGradient(haloCx, haloCy, 4, haloCx, haloCy + 14, 88);
+    haloGrad.addColorStop(0, innerColor);
+    haloGrad.addColorStop(0.5, midColor);
+    haloGrad.addColorStop(1, 'rgba(255, 230, 150, 0)');
+    ctx.fillStyle = haloGrad;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    // Subtle soft sunbeam shaft + floating sunlit dust motes
+    if (windowCx !== undefined && cabin.timeOfDay !== 'night' && curtainDim > 0.25) {
+      ctx.fillStyle = `rgba(255, 245, 192, ${(0.07 * strength).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(windowCx - 18, 12);
+      ctx.lineTo(windowCx + 18, 12);
+      ctx.lineTo(windowCx + 42, 122);
+      ctx.lineTo(windowCx - 30, 122);
+      ctx.closePath();
+      ctx.fill();
+    } else if (windowCx === undefined && cabin.timeOfDay !== 'night' && fogDim > 0.3) {
+      for (let i = 0; i < 6; i++) {
+        const mx = Math.round(48 + ((i * 31 + timeSec * 4) % 160));
+        const my = Math.round(48 + ((i * 23 + Math.sin(timeSec * 1.2 + i) * 6) % 90));
+        ctx.fillStyle = `rgba(255, 246, 190, ${(0.28 * fogDim).toFixed(2)})`;
+        ctx.fillRect(mx, my, 1, 1);
+      }
+    }
+  } else if (cabin.weather === 'breezy') {
+    // Gentle drifting indoor air ribbons & light pollen/dust motes
+    const wBoost = cabin.windowOpen ? 1.35 : 0.7;
+    const startX = windowCx !== undefined ? windowCx - 30 : 32;
+    for (let i = 0; i < 3; i++) {
+      const wy = 42 + i * 26;
+      const wx = Math.round(((startX + timeSec * (22 + i * 5) + i * 48) % (VIRTUAL_WIDTH + 30)) - 20);
+      ctx.fillStyle = `rgba(235, 248, 255, ${(0.12 * wBoost * fogDim * curtainDim).toFixed(3)})`;
+      ctx.fillRect(wx, wy, 14, 1);
+      ctx.fillRect(wx + 4, wy + 1, 8, 1);
+    }
   }
+
   ctx.restore();
 }
 
@@ -2987,14 +3473,17 @@ export function renderTeaCabinScene(
   nearTeaTable = false,
   nearMasterChair = false,
   nearPlantId: TeaCabinPlantId | null = null,
-  nearShelf = false
+  nearShelf = false,
+  chegan?: TeaCabinCheganRenderState,
+  nearDoor = false,
+  doorUnlocked = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
   drawFloorAndWalls(ctx);
   drawStardewHearthRug(ctx);
-  drawWindowFloorLight(ctx, cabin);
+  drawWindowFloorLight(ctx, cabin, Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE), 0, timeSec);
   drawFireplaceFloorGlow(ctx, cabin, timeSec);
   drawDoubleCasementWindow(ctx, cabin, timeSec, nearWindow);
   drawSouthExitDoorMat(ctx, 1, timeSec);
@@ -3065,14 +3554,29 @@ export function renderTeaCabinScene(
       draw: () => drawPlayer(ctx, player, timeSec, 0),
     },
   ];
+  if (chegan?.visible && chegan.opacity > 0.01) {
+    depthDrawables.push({
+      y: chegan.npc.y,
+      draw: () => drawCheganNpc(ctx, chegan.npc, timeSec, chegan.opacity),
+    });
+  }
   depthDrawables.sort((a, b) => a.y - b.y);
   for (const item of depthDrawables) {
     item.draw();
   }
 
-  drawSouthExitDoorFrame(ctx, 1, timeSec, false);
+  drawSouthExitDoorFrame(ctx, 1, timeSec, doorUnlocked, chegan?.doorOpenProgress ?? 0);
+  if (chegan?.visible && chegan.nearNpc) {
+    drawNpcPrompt(ctx, chegan.npc, timeSec);
+  }
   drawParticles(ctx, particles);
-  drawCabinAmbientLight(ctx, cabin);
+  drawCabinAmbientLight(ctx, cabin, timeSec, {
+    windowCx: Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE),
+    doorUnlocked,
+  });
+  if (doorUnlocked && nearDoor) {
+    drawPromptBubble(ctx, CABIN_DOOR.x * TILE_SIZE, 162, timeSec);
+  }
 }
 
 function drawStardewReadingNookMat(ctx: CanvasRenderingContext2D) {
@@ -3199,6 +3703,51 @@ function drawStardewReadingBookshelf(
   if (nearReadingNook) {
     drawPromptBubble(ctx, cx, top - 10, timeSec);
   }
+}
+
+function drawStardewOpenNotebook(ctx: CanvasRenderingContext2D) {
+  const cx = TEA_CABIN_2F_NOTEBOOK.cx; // 45
+  const baseY = TEA_CABIN_2F_NOTEBOOK.baseY; // 82
+  const left = cx - 8; // 37
+  const top = baseY - 10; // 72
+
+  // Soft floor contact shadow beneath open journal
+  px(ctx, left - 1, baseY - 2, 18, 3, 'rgba(48, 20, 8, 0.25)');
+
+  // Mahogany leather outer cover framing open pages
+  drawOutlinedRect(ctx, left, top, 16, 10, '#6E381E', '#2E1409');
+  px(ctx, left + 1, top + 1, 14, 1, '#9E5832');
+
+  // Left & right ivory parchment pages spread open
+  px(ctx, left + 1, top + 1, 6, 7, '#FFF4DC');
+  px(ctx, left + 6, top + 1, 1, 7, '#EAD2AA'); // subtle page-curve shade toward spine
+  px(ctx, left + 9, top + 1, 6, 7, '#FFF9EA');
+  px(ctx, left + 9, top + 1, 1, 7, '#E0C69B');
+  // Bottom crisp page thickness edge
+  px(ctx, left + 1, top + 8, 6, 1, '#D5B98D');
+  px(ctx, left + 9, top + 8, 6, 1, '#D5B98D');
+
+  // Center bound spine crease
+  px(ctx, cx - 1, top + 1, 2, 8, '#875C38');
+  px(ctx, cx - 1, top, 2, 1, '#3A190A');
+  px(ctx, cx - 1, top + 9, 2, 1, '#3A190A');
+
+  // Graceful tiny calligraphy ink lines & small vermilion seal mark
+  px(ctx, left + 2, top + 2, 4, 1, '#583A27');
+  px(ctx, left + 2, top + 4, 3, 1, '#75523A');
+  px(ctx, left + 2, top + 6, 4, 1, '#583A27');
+  px(ctx, left + 10, top + 2, 4, 1, '#583A27');
+  px(ctx, left + 10, top + 4, 4, 1, '#75523A');
+  px(ctx, left + 10, top + 6, 2, 1, '#583A27');
+  px(ctx, left + 13, top + 6, 1, 1, '#B63E34');
+
+  // Crimson silk bookmark ribbon peeking from bottom spine
+  px(ctx, cx - 1, baseY - 1, 1, 3, '#A83832');
+  px(ctx, cx - 1, baseY + 1, 1, 1, '#D85E52');
+
+  // Tiny resting bamboo/brass dip pen at bottom-right page edge
+  px(ctx, left + 13, top + 8, 4, 1, '#D6A03B');
+  px(ctx, left + 16, top + 7, 1, 1, '#2D1A10');
 }
 
 function drawStardewDressingRug(ctx: CanvasRenderingContext2D) {
@@ -3755,7 +4304,9 @@ function drawStardewNightstand(
 function drawStardewBedroomBed(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
-  nearBed: boolean
+  nearBed: boolean,
+  isSleepingInBed = false,
+  outfitId: OutfitId = 'teal'
 ) {
   const cx = TEA_CABIN_2F_BED.cx; // 214
   const baseY = TEA_CABIN_2F_BED.baseY; // 65
@@ -3807,6 +4358,33 @@ function drawStardewBedroomBed(
   drawPillow(left + 5, 15);
   drawPillow(left + 23, 15);
 
+  const sleepBreath = isSleepingInBed && Math.sin(timeSec * 2.1) > 0.25 ? 1 : 0;
+  if (isSleepingInBed) {
+    const bowColors: Record<OutfitId, string> = {
+      teal: '#208892',
+      crimson: '#C94248',
+      ivory: '#90B394',
+      indigo: '#5A79AB',
+    };
+    const hx = left + 7;
+    const hy = topY + 8;
+    // Soft shadow under sleeping head on left pillow
+    px(ctx, hx + 1, hy + 7, 10, 2, '#C7B48E');
+    // Chestnut hair halo & bangs resting on pillow
+    px(ctx, hx, hy, 11, 6, '#1A0E11');
+    px(ctx, hx + 1, hy + 1, 9, 4, '#2F1D21');
+    px(ctx, hx + 3, hy + 1, 5, 1, '#4E3338');
+    // Cozy sleeping face & peaceful closed eyes
+    drawOutlinedRect(ctx, hx + 2, hy + 3, 7, 5, '#FFD2A6', '#1E1114');
+    px(ctx, hx + 3, hy + 2, 5, 2, '#2F1D21');
+    px(ctx, hx + 3, hy + 5, 2, 1, '#4A200E');
+    px(ctx, hx + 6, hy + 5, 2, 1, '#4A200E');
+    px(ctx, hx + 3, hy + 6, 1, 1, '#F59B8C');
+    px(ctx, hx + 7, hy + 6, 1, 1, '#F59B8C');
+    // Ribbon bow tucked beside her hair on the pillow
+    px(ctx, hx + 9, hy + 2, 2, 2, bowColors[outfitId]);
+  }
+
   // --- 4. Crisp Turned-Down Ivory Top Sheet Cuff (y: 32..36) ---
   px(ctx, left + 3, topY + 16, w - 6, 5, '#FFF8E8');
   px(ctx, left + 3, topY + 16, w - 6, 1, '#E6D6B3');
@@ -3821,8 +4399,12 @@ function drawStardewBedroomBed(
   const quiltH = 22;
   drawOutlinedRect(ctx, left + 2, quiltTop, w - 4, quiltH, '#517A5A', '#2B4230');
   px(ctx, left + 3, quiltTop + 1, w - 6, quiltH - 4, '#628F6B');
-  // Puffy vertical & quilted top highlights
-  px(ctx, left + 5, quiltTop + 2, w - 10, 4, '#79A880');
+  // Puffy vertical & quilted top highlights (with gentle breathing rise when sleeping)
+  px(ctx, left + 5, quiltTop + 2 - sleepBreath, isSleepingInBed ? 16 : w - 10, 4 + sleepBreath, '#79A880');
+  if (isSleepingInBed) {
+    px(ctx, left + 7, quiltTop + 3 - sleepBreath, 12, 3, '#8DBA92');
+    px(ctx, left + 21, quiltTop + 2, w - 26, 4, '#79A880');
+  }
   px(ctx, left + 5, quiltTop + 8, w - 10, 3, '#6F9E77');
   // Subtle diamond quilt stitch dots
   for (let qy = quiltTop + 3; qy < quiltTop + quiltH - 8; qy += 4) {
@@ -3863,8 +4445,95 @@ function drawStardewBedroomBed(
   // Dark gap beneath bed frame between sturdy legs
   px(ctx, left + 5, baseY - 2, w - 10, 2, '#2B1308');
 
-  if (nearBed) {
+  if (nearBed && !isSleepingInBed) {
     drawPromptBubble(ctx, cx, topY - 8, timeSec);
+  }
+}
+
+function drawStardewCatTree(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  catPlayingOnTree: boolean,
+  pomPomBoostTimer: number,
+  nearCatTree: boolean
+) {
+  const cx = TEA_CABIN_2F_CAT_TREE.cx; // 75
+  const baseY = TEA_CABIN_2F_CAT_TREE.baseY; // 48
+  const outline = '#3A190A';
+
+  // Soft floor contact shadow
+  px(ctx, cx - 13, baseY - 2, 26, 4, 'rgba(46, 18, 8, 0.28)');
+
+  // Sturdy oak baseboard plinth (y: 43..48)
+  drawOutlinedRect(ctx, cx - 12, baseY - 5, 24, 5, '#8D4B22', outline);
+  px(ctx, cx - 11, baseY - 4, 22, 1, '#C67E45');
+  px(ctx, cx - 11, baseY - 2, 22, 1, '#6A3416');
+  // Tiny brass paw badge centered on baseboard
+  px(ctx, cx - 1, baseY - 3, 2, 1, '#E2B44B');
+
+  // Left tall sisal scratching post (y: 22..43)
+  px(ctx, cx - 8, baseY - 26, 4, 21, outline);
+  for (let sy = baseY - 25; sy < baseY - 5; sy += 2) {
+    px(ctx, cx - 7, sy, 2, 1, '#E9CF96');
+    px(ctx, cx - 7, sy + 1, 2, 1, '#B58B49');
+  }
+  px(ctx, cx - 6, baseY - 25, 1, 20, '#8B642D'); // right cylinder shading
+
+  // Right shorter sisal support post (y: 29..43)
+  px(ctx, cx + 4, baseY - 19, 4, 14, outline);
+  for (let sy = baseY - 18; sy < baseY - 5; sy += 2) {
+    px(ctx, cx + 5, sy, 2, 1, '#E9CF96');
+    px(ctx, cx + 5, sy + 1, 2, 1, '#B58B49');
+  }
+
+  // Mid-left plush stepping perch (y: 32..36)
+  drawOutlinedRect(ctx, cx - 13, baseY - 15, 12, 3, '#8D4B22', outline);
+  px(ctx, cx - 12, baseY - 14, 10, 1, '#C67E45');
+  px(ctx, cx - 12, baseY - 16, 10, 2, outline);
+  px(ctx, cx - 11, baseY - 16, 8, 2, '#F3E5C7');
+  px(ctx, cx - 11, baseY - 16, 8, 1, '#FFF8E6');
+
+  // Mid-right cozy wooden cat cubby condo with arched cat-ear doorway (y: 23..33)
+  drawOutlinedRect(ctx, cx - 1, baseY - 24, 12, 10, '#9C5528', outline);
+  px(ctx, cx, baseY - 23, 10, 1, '#D38B51');
+  px(ctx, cx, baseY - 16, 10, 1, '#6E3616');
+  // Recessed dark cat-ear doorway
+  px(ctx, cx + 2, baseY - 21, 6, 6, '#291107');
+  px(ctx, cx + 2, baseY - 22, 1, 1, '#291107');
+  px(ctx, cx + 7, baseY - 22, 1, 1, '#291107');
+  // Cozy terracotta blanket edge peeking inside doorway
+  px(ctx, cx + 3, baseY - 16, 4, 1, '#C7584A');
+
+  // Top crown lookout perch with sage-cream plush cushion (y: 18..23)
+  drawOutlinedRect(ctx, cx - 11, baseY - 28, 15, 3, '#8D4B22', outline);
+  px(ctx, cx - 10, baseY - 27, 13, 1, '#C67E45');
+  drawOutlinedRect(ctx, cx - 10, baseY - 30, 13, 3, '#EFE2C3', outline);
+  px(ctx, cx - 9, baseY - 29, 11, 1, '#FFF8E8');
+  px(ctx, cx - 9, baseY - 28, 11, 1, '#79946A');
+
+  // Curved wooden toy arm & dangling coral pom-pom ball
+  px(ctx, cx + 3, baseY - 32, 3, 2, outline);
+  px(ctx, cx + 5, baseY - 34, 5, 2, outline);
+  px(ctx, cx + 4, baseY - 32, 2, 1, '#C67E45');
+  px(ctx, cx + 6, baseY - 33, 3, 1, '#D7955B');
+
+  const isActiveSwing = catPlayingOnTree || pomPomBoostTimer > 0;
+  const swingDx = isActiveSwing
+    ? Math.round(Math.sin(timeSec * 14) * 2.2)
+    : Math.round(Math.sin(timeSec * 2.1) * 0.8);
+  const pxBall = cx + 9 + swingDx;
+  const pyBall = baseY - 26 - Math.abs(swingDx);
+  // String cord
+  px(ctx, cx + 9 + Math.round(swingDx * 0.4), baseY - 32, 1, 3, '#D8C094');
+  px(ctx, cx + 9 + Math.round(swingDx * 0.75), baseY - 29, 1, 3, '#D8C094');
+  // Plump coral pom-pom
+  px(ctx, pxBall - 1, pyBall - 1, 3, 3, outline);
+  px(ctx, pxBall - 1, pyBall, 3, 2, '#F07F7B');
+  px(ctx, pxBall, pyBall - 1, 2, 2, '#F07F7B');
+  px(ctx, pxBall, pyBall, 1, 1, '#FFD5CE');
+
+  if (nearCatTree) {
+    drawPromptBubble(ctx, cx, baseY - 39, timeSec);
   }
 }
 
@@ -3877,8 +4546,10 @@ function drawStardewReadingCat(
   nearCat: boolean,
   playerX: number
 ) {
-  const cx = TEA_CABIN_2F_CAT.cx; // 76
-  const baseY = TEA_CABIN_2F_CAT.baseY; // 60
+  const cx = TEA_CABIN_2F_CAT.cx; // 68
+  const baseY = TEA_CABIN_2F_CAT.baseY; // 64
+  const treeCx = TEA_CABIN_2F_CAT_TREE.cx; // 75
+  const treeBaseY = TEA_CABIN_2F_CAT_TREE.baseY; // 48
   const outline = '#2E140B';
   const fur = '#DC7F32';
   const furLight = '#F4AE5B';
@@ -3898,9 +4569,177 @@ function drawStardewReadingCat(
       : 0;
   const earTwitch = Math.sin(timeSec * 3.1) > 0.91 || happy ? 1 : 0;
   const blink = !happy && timeSec % 3.6 > 3.44;
-  let promptAnchorY = baseY - 19;
+  let promptAnchorX: number = cx;
+  let promptAnchorY: number = baseY - 19;
 
-  if (pose === 'stretching') {
+  if (pose === 'climbing') {
+    const midPerchX = treeCx - 7; // 68
+    const midPerchY = treeBaseY - 16; // 32
+    const topPerchX = treeCx - 4; // 71
+    const topPerchY = treeBaseY - 29; // 19
+
+    if (poseProgress < 0.06) {
+      // Phase 0: Quick pounce-ready crouch on the reading mat
+      const crouch = poseProgress > 0.02 ? 1 : 0;
+      px(ctx, cx - 6, baseY - 2, 12, 3, 'rgba(46, 18, 8, 0.25)');
+      px(ctx, cx + 4, baseY - 5, 4, 3, outline);
+      px(ctx, cx + 5, baseY - 4, 2, 1, fur);
+      px(ctx, cx - 5, baseY - 7 + crouch, 10, 6 - crouch, outline);
+      px(ctx, cx - 4, baseY - 6 + crouch, 8, 4 - crouch, fur);
+      px(ctx, cx - 3, baseY - 3, 2, 2, cream);
+      px(ctx, cx + 1, baseY - 3, 2, 2, cream);
+      const hy = baseY - 12 + crouch;
+      px(ctx, cx - 4, hy - 2, 3, 3, outline);
+      px(ctx, cx + 1, hy - 2, 3, 3, outline);
+      px(ctx, cx - 3, hy - 1, 2, 2, fur);
+      px(ctx, cx + 1, hy - 1, 2, 2, fur);
+      px(ctx, cx - 4, hy, 8, 6, outline);
+      px(ctx, cx - 3, hy, 6, 5, fur);
+      px(ctx, cx - 2, hy + 2, 2, 2, '#58A852');
+      px(ctx, cx + 1, hy + 2, 2, 2, '#58A852');
+      promptAnchorY = hy - 4;
+    } else if (poseProgress < 0.22 || poseProgress >= 0.88) {
+      // Phase 1 / Phase 4: Parabolic leap between reading mat and cat tree!
+      const isJumpUp = poseProgress < 0.22;
+      const t = isJumpUp
+        ? (poseProgress - 0.06) / 0.16
+        : (poseProgress - 0.88) / 0.12;
+      const startX = isJumpUp ? cx : topPerchX;
+      const startY = isJumpUp ? baseY : topPerchY;
+      const endX = isJumpUp ? midPerchX : cx;
+      const endY = isJumpUp ? midPerchY : baseY;
+      const arcHeight = isJumpUp ? 11 : 10;
+
+      const jx = Math.round(startX + (endX - startX) * t);
+      const jy = Math.round(startY + (endY - startY) * t - Math.sin(t * Math.PI) * arcHeight);
+
+      // Floor shadow tracking horizontally during jump
+      const shadowY = Math.round(baseY - 2 - (isJumpUp ? t : 1 - t) * 8);
+      px(ctx, jx - 4, shadowY, 8, 2, 'rgba(46, 18, 8, 0.18)');
+
+      // Trailing tail
+      px(ctx, jx + (isJumpUp ? -6 : 4), jy - 3, 4, 3, outline);
+      px(ctx, jx + (isJumpUp ? -5 : 5), jy - 2, 2, 1, fur);
+
+      // Stretched mid-air body
+      px(ctx, jx - 5, jy - 8, 10, 6, outline);
+      px(ctx, jx - 4, jy - 7, 8, 4, fur);
+      px(ctx, jx - 3, jy - 7, 6, 1, furLight);
+      px(ctx, jx - 2, jy - 5, 4, 2, cream);
+      // Outstretched leaping paws
+      px(ctx, jx - 6, jy - 4, 3, 2, cream);
+      px(ctx, jx + 3, jy - 3, 3, 2, cream);
+
+      // Perked alert head
+      const hx = jx + (isJumpUp ? 1 : -1);
+      const hy = jy - 13;
+      px(ctx, hx - 4, hy - 2, 3, 3, outline);
+      px(ctx, hx + 1, hy - 2, 3, 3, outline);
+      px(ctx, hx - 3, hy - 1, 2, 2, fur);
+      px(ctx, hx + 1, hy - 1, 2, 2, fur);
+      px(ctx, hx - 4, hy, 8, 6, outline);
+      px(ctx, hx - 3, hy, 6, 5, fur);
+      px(ctx, hx - 2, hy + 3, 5, 2, cream);
+      px(ctx, hx - 2, hy + 2, 1, 1, '#58A852');
+      px(ctx, hx + 1, hy + 2, 1, 1, '#58A852');
+      promptAnchorX = jx;
+      promptAnchorY = hy - 4;
+    } else if (poseProgress < 0.36) {
+      // Phase 2: Clinging & scrambling up the tall sisal post!
+      const t = (poseProgress - 0.22) / 0.14;
+      const climbX = treeCx - 6;
+      const climbY = Math.round(midPerchY + (topPerchY - midPerchY) * t);
+      const stepPhase = Math.sin(timeSec * 22) > 0 ? 1 : 0;
+
+      // Vertical clinging body
+      px(ctx, climbX - 4, climbY - 9, 8, 9, outline);
+      px(ctx, climbX - 3, climbY - 8, 6, 7, fur);
+      px(ctx, climbX - 3, climbY - 7, 2, 5, furLight);
+      px(ctx, climbX, climbY - 6, 2, 1, stripe);
+      // Alternating climbing paws gripping sisal rope
+      px(ctx, climbX - 4, climbY - 9 - stepPhase, 2, 2, cream);
+      px(ctx, climbX + 2, climbY - 8 + stepPhase, 2, 2, cream);
+      px(ctx, climbX - 3, climbY - 2 + stepPhase, 2, 2, cream);
+      px(ctx, climbX + 1, climbY - 1 - stepPhase, 2, 2, cream);
+      // Tail curved out behind
+      px(ctx, climbX - 6, climbY - 3, 3, 2, outline);
+      px(ctx, climbX - 5, climbY - 2, 2, 1, fur);
+
+      // Head looking eagerly upward
+      const hy = climbY - 14;
+      px(ctx, climbX - 4, hy - 2, 3, 3, outline);
+      px(ctx, climbX + 1, hy - 2, 3, 3, outline);
+      px(ctx, climbX - 3, hy - 1, 2, 2, fur);
+      px(ctx, climbX + 1, hy - 1, 2, 2, fur);
+      px(ctx, climbX - 4, hy, 8, 6, outline);
+      px(ctx, climbX - 3, hy, 6, 5, fur);
+      px(ctx, climbX - 2, hy + 2, 1, 1, '#58A852');
+      px(ctx, climbX + 1, hy + 2, 1, 1, '#58A852');
+      promptAnchorX = climbX;
+      promptAnchorY = hy - 4;
+    } else {
+      // Phase 3 (0.36..0.88): Perched proudly on top cushion, swatting at the dangling pom-pom!
+      const px0 = topPerchX;
+      const py0 = topPerchY;
+      const swatCycle = (timeSec * 2.2) % 1;
+      const isSwatting = poseProgress < 0.82 && swatCycle < 0.42;
+      const tailWag = Math.round(Math.sin(timeSec * 5.2) * 1.1);
+
+      // Happy waving tail hanging off left edge of top perch
+      px(ctx, px0 - 6, py0 - 4, 4, 3, outline);
+      px(ctx, px0 - 7 + tailWag, py0 - 8, 3, 5, outline);
+      px(ctx, px0 - 5, py0 - 3, 2, 1, furDark);
+      px(ctx, px0 - 6 + tailWag, py0 - 7, 1, 4, fur);
+      px(ctx, px0 - 6 + tailWag, py0 - 8, 1, 1, cream);
+
+      // Sitting body on top cushion facing slightly right toward pom-pom
+      px(ctx, px0 - 4, py0 - 8, 8, 8, outline);
+      px(ctx, px0 - 3, py0 - 7, 6, 6, fur);
+      px(ctx, px0 - 3, py0 - 7, 2, 4, furLight);
+      px(ctx, px0 - 1, py0 - 7, 3, 4, cream);
+      px(ctx, px0 - 2, py0 - 8, 5, 1, collar);
+      px(ctx, px0 + 1, py0 - 8, 1, 2, bell);
+
+      // Left paw planted; right paw raised to swat the pom-pom!
+      px(ctx, px0 - 3, py0 - 2, 2, 2, cream);
+      if (isSwatting) {
+        const reach = swatCycle < 0.2 ? 2 : 1;
+        px(ctx, px0 + 3, py0 - 8 - reach, 4, 3, outline);
+        px(ctx, px0 + 3, py0 - 7 - reach, 3, 1, cream);
+        px(ctx, px0 + 5, py0 - 7 - reach, 1, 1, pink);
+      } else {
+        px(ctx, px0 + 1, py0 - 2, 2, 2, cream);
+      }
+
+      // Perky head watching the swinging pom-pom (or looking down near end)
+      const hx = px0;
+      const hy = py0 - 14;
+      px(ctx, hx - 4, hy - 3 + earTwitch, 3, 4, outline);
+      px(ctx, hx + 1, hy - 3, 3, 4, outline);
+      px(ctx, hx - 3, hy - 2 + earTwitch, 2, 3, fur);
+      px(ctx, hx + 1, hy - 2, 2, 3, fur);
+      px(ctx, hx - 3, hy - 1 + earTwitch, 1, 2, pink);
+      px(ctx, hx + 2, hy - 1, 1, 2, pink);
+
+      px(ctx, hx - 4, hy, 9, 6, outline);
+      px(ctx, hx - 3, hy, 7, 5, fur);
+      px(ctx, hx - 2, hy, 5, 1, furLight);
+      px(ctx, hx - 1, hy, 2, 1, stripe);
+      px(ctx, hx - 2, hy + 3, 5, 2, cream);
+      px(ctx, hx + 2, hy + 3, 1, 1, pink);
+      if (happy) {
+        px(ctx, hx - 2, hy + 2, 2, 1, outline);
+        px(ctx, hx + 1, hy + 2, 2, 1, outline);
+      } else {
+        px(ctx, hx - 1, hy + 2, 2, 2, outline);
+        px(ctx, hx - 1, hy + 2, 1, 1, '#58A852');
+        px(ctx, hx + 2, hy + 2, 2, 2, outline);
+        px(ctx, hx + 2, hy + 2, 1, 1, '#58A852');
+      }
+      promptAnchorX = px0;
+      promptAnchorY = hy - 3;
+    }
+  } else if (pose === 'stretching') {
     // Classic feline front-bow stretch: extended cream forepaws, dipped chest, arched high rump & tail
     const stretchAmt =
       poseProgress < 0.22
@@ -4106,7 +4945,7 @@ function drawStardewReadingCat(
   }
 
   if (nearCat) {
-    drawPromptBubble(ctx, cx, promptAnchorY - 6, timeSec);
+    drawPromptBubble(ctx, promptAnchorX, Math.max(2, promptAnchorY - 6), timeSec);
   }
 }
 
@@ -4129,7 +4968,13 @@ export function renderTeaCabin2FScene(
   nearBed = false,
   catPose: CatPose = 'sitting',
   catPoseProgress = 0,
-  nearCat = false
+  nearCat = false,
+  nearCatTree = false,
+  pomPomBoostTimer = 0,
+  isSleepingInBed = false,
+  windowCurtainProgress = 0,
+  nearWindowCurtain = false,
+  nearNotebook = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -4137,18 +4982,20 @@ export function renderTeaCabin2FScene(
   drawFloorAndWalls(ctx);
 
   // Subtle 2F loft timber wall beams flanking the centered attic casement window
-  for (const bx of [92, 152]) {
+  for (const bx of [93, 156]) {
     px(ctx, bx, 4, 6, 32, '#4A2411');
     px(ctx, bx + 1, 5, 4, 30, '#8B4921');
     px(ctx, bx + 1, 5, 2, 29, '#B6703B');
   }
 
-  // Centered 2F double-casement window reflecting the exact same unified world weather & time
-  drawWindowFloorLight(ctx, cabin, 128);
+  // Centered 2F double-casement window + pleated linen window curtains
+  drawWindowFloorLight(ctx, cabin, 128, windowCurtainProgress, timeSec);
   drawDoubleCasementWindow(ctx, cabin, timeSec, false, 128);
+  drawStardew2FWindowCurtains(ctx, cabin, timeSec, windowCurtainProgress, nearWindowCurtain, 128);
 
-  // Flat woven reading mat, plump cushion & stacked ancient books in top-left corner
+  // Flat woven reading mat, plump cushion, stacked books & open journal in top-left corner
   drawStardewReadingNookMat(ctx);
+  drawStardewOpenNotebook(ctx);
 
   // Flat woven bedside rug & warm floor-lamp glow in top-right corner
   drawStardewBedRug(ctx);
@@ -4159,6 +5006,12 @@ export function renderTeaCabin2FScene(
 
   const breezeActive = cabin.windowOpen || cabin.weather === 'breezy';
   const catHappy = timeSec < cabin.catHappyUntil;
+  const catPlayingOnTree =
+    catPose === 'climbing' && catPoseProgress >= 0.36 && catPoseProgress <= 0.82;
+  const catSortY =
+    catPose === 'climbing' && catPoseProgress > 0.06 && catPoseProgress < 0.94
+      ? TEA_CABIN_2F_CAT_TREE.sortY + 0.04
+      : TEA_CABIN_2F_CAT.sortY;
 
   const depthItems: Array<{ y: number; draw: () => void }> = [
     {
@@ -4166,7 +5019,12 @@ export function renderTeaCabin2FScene(
       draw: () => drawStardewReadingBookshelf(ctx, timeSec, nearReadingNook),
     },
     {
-      y: TEA_CABIN_2F_CAT.sortY,
+      y: TEA_CABIN_2F_CAT_TREE.sortY,
+      draw: () =>
+        drawStardewCatTree(ctx, timeSec, catPlayingOnTree, pomPomBoostTimer, nearCatTree),
+    },
+    {
+      y: catSortY,
       draw: () =>
         drawStardewReadingCat(
           ctx,
@@ -4188,7 +5046,14 @@ export function renderTeaCabin2FScene(
     },
     {
       y: TEA_CABIN_2F_BED.sortY,
-      draw: () => drawStardewBedroomBed(ctx, timeSec, nearBed),
+      draw: () =>
+        drawStardewBedroomBed(
+          ctx,
+          timeSec,
+          nearBed,
+          isSleepingInBed,
+          player.outfitId ?? 'teal'
+        ),
     },
     {
       y: TEA_CABIN_2F_WARDROBE.sortY,
@@ -4222,18 +5087,29 @@ export function renderTeaCabin2FScene(
       y: 7.15,
       draw: () => drawStardewDownstairsStairwell(ctx, timeSec, nearStairs),
     },
-    {
-      y: player.y,
-      draw: () => drawPlayer(ctx, player, timeSec, 0),
-    },
+    ...(!isSleepingInBed
+      ? [
+          {
+            y: player.y,
+            draw: () => drawPlayer(ctx, player, timeSec, 0),
+          },
+        ]
+      : []),
   ];
   depthItems.sort((a, b) => a.y - b.y);
   for (const item of depthItems) {
     item.draw();
   }
 
+  if (nearNotebook) {
+    drawPromptBubble(ctx, TEA_CABIN_2F_NOTEBOOK.cx, TEA_CABIN_2F_NOTEBOOK.baseY - 14, timeSec);
+  }
+
   drawParticles(ctx, particles);
-  drawCabinAmbientLight(ctx, cabin);
+  drawCabinAmbientLight(ctx, cabin, timeSec, {
+    windowCx: 128,
+    curtainProgress: windowCurtainProgress,
+  });
 
   if (cabin.sleepFade > 0.01) {
     ctx.fillStyle = `rgba(12, 8, 18, ${Math.min(0.85, cabin.sleepFade).toFixed(3)})`;

@@ -8,7 +8,7 @@ export type TvChannel = 'off' | 'weather' | 'cooking' | 'tips';
 
 export type OutfitId = 'teal' | 'crimson' | 'ivory' | 'indigo';
 
-export type CatPose = 'sitting' | 'stretching' | 'loafing' | 'grooming';
+export type CatPose = 'sitting' | 'stretching' | 'loafing' | 'grooming' | 'climbing';
 
 export type FurnitureId =
   | 'window_left'
@@ -101,6 +101,8 @@ export interface CabinState {
   bookPage: number;
   sleepFade: number; // 0..1 for cozy nap transition
   dressingCurtainClosed: boolean;
+  windowCurtainClosed: boolean;
+  dayCount: number;
 }
 
 export interface Particle {
@@ -115,7 +117,15 @@ export interface Particle {
   color?: string;
 }
 
-export type SceneId = 'cabin' | 'courtyard' | 'valley' | 'tea_cabin' | 'tea_cabin_2f';
+export type SceneId =
+  | 'cabin'
+  | 'courtyard'
+  | 'valley'
+  | 'tea_cabin'
+  | 'tea_cabin_2f'
+  | 'street'
+  | 'street_east'
+  | 'pasture';
 
 export interface DialogueState {
   speaker: string;
@@ -127,6 +137,9 @@ export interface DialogueState {
   isNarration?: boolean;
   shockEffect?: boolean;
   unlockDoorOnClose?: boolean;
+  playDownstairsFootsteps?: boolean;
+  teleportToTeaCabinCheganEvent?: boolean;
+  cheganLeaveOnClose?: boolean;
   position?: 'bottom' | 'top';
 }
 

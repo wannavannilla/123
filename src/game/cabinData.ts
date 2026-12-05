@@ -11,9 +11,33 @@ export const VALLEY_HEIGHT = 384;
 
 export const PLAYER_PORTRAIT_PATH = '/assets/player_portrait.png';
 
+export const PLAYER_PORTRAIT_MAP: Record<OutfitId, string> = {
+  teal: '/assets/player_portrait.png',
+  crimson: '/assets/player_portrait_crimson.png',
+  ivory: '/assets/player_portrait_ivory.png',
+  indigo: '/assets/player_portrait_indigo.png',
+};
+
+export function resolvePlayerPortrait(outfitId: OutfitId = 'teal'): string {
+  return PLAYER_PORTRAIT_MAP[outfitId] ?? PLAYER_PORTRAIT_PATH;
+}
+
+export const CHEGAN_PORTRAIT_PATH = '/assets/chegan_portrait.png';
+
 export const NPC_PORTRAIT_MAP: Record<string, string> = {
   cabin_npc: '/assets/huacheng_portrait.png',
+  chegan_npc: CHEGAN_PORTRAIT_PATH,
 };
+
+export const TEA_CABIN_CHEGAN_SPAWN = {
+  x: 8.0,
+  y: 10.15,
+  dir: 'left' as const,
+  playerMeetX: 6.55,
+  playerMeetY: 9.95,
+  exitY: 11.15,
+  interactRadius: 1.5,
+} as const;
 
 export function resolveNpcPortrait(npc: Pick<NpcState, 'id' | 'portrait'>): string | undefined {
   return npc.portrait ?? NPC_PORTRAIT_MAP[npc.id];
@@ -80,19 +104,53 @@ export const TEA_CABIN_2F_READING_NOOK = {
   matY: 48,
   matW: 48,
   matH: 28,
-  interactX: 3.1,
-  interactY: 3.85,
-  interactRadius: 1.65,
+  interactX: 2.35,
+  interactY: 3.55,
+  interactRadius: 1.45,
+} as const;
+
+export const TEA_CABIN_2F_NOTEBOOK = {
+  cx: 45,
+  baseY: 82,
+  interactX: 2.81,
+  interactY: 5.15,
+  interactRadius: 1.25,
+} as const;
+
+export const TEA_CABIN_2F_CAT_TREE = {
+  cx: 75,
+  baseY: 48,
+  sortY: 3.0,
+  interactX: 4.85,
+  interactY: 3.5,
+  interactRadius: 1.3,
 } as const;
 
 export const TEA_CABIN_2F_CAT = {
-  cx: 76,
-  baseY: 60,
-  sortY: 3.75,
-  interactX: 4.75,
-  interactY: 4.35,
+  cx: 68,
+  baseY: 64,
+  sortY: 4.0,
+  interactX: 4.25,
+  interactY: 4.55,
+  climbInteractX: 4.7,
+  climbInteractY: 3.45,
   interactRadius: 1.25,
-  proximityRadius: 1.95,
+  proximityRadius: 2.0,
+} as const;
+
+export const TEA_CABIN_2F_CAT_FLOOR_COLLIDER: ColliderRect = {
+  x: 3.9,
+  y: 3.65,
+  w: 0.72,
+  h: 0.45,
+};
+
+export const TEA_CABIN_2F_WINDOW_CURTAIN = {
+  cx: 128,
+  y: 1.4,
+  interactX: 8.0,
+  interactY: 2.95,
+  interactRadius: 1.45,
 } as const;
 
 export const TEA_CABIN_2F_BED_RUG = {
@@ -370,9 +428,9 @@ export const TEA_CABIN_2F_COLLIDERS: ColliderRect[] = [
   ...WALL_COLLIDERS,
   // Front-left stairwell descending to 1F
   { x: 1.0, y: 7.05, w: 2.18, h: 3.7 },
-  // Top-left reading nook simple wooden bookshelf & companion cat
+  // Top-left reading nook simple wooden bookshelf & wooden cat climbing tree
   { x: 1.25, y: 2.05, w: 2.05, h: 0.85 },
-  { x: 4.38, y: 3.38, w: 0.74, h: 0.48 },
+  { x: 3.9, y: 2.05, w: 1.6, h: 0.95 },
   // Top-right bedroom area: floor lamp, wooden nightstand, and oak bed
   { x: 10.05, y: 2.25, w: 0.75, h: 0.65 },
   { x: 10.9, y: 2.25, w: 0.9, h: 0.65 },
@@ -450,3 +508,221 @@ export const COURTYARD_INTERACTABLES: CourtyardInteractSpot[] = [
     promptYOffset: -22,
   },
 ];
+
+export const STREET_COLLIDERS: ColliderRect[] = [
+  // North buildings: Tea Cabin exterior (left) & neighboring corner shop (right)
+  { x: 0, y: 0, w: MAP_COLS, h: 3.35 },
+  // Wooden milk crate beside Tea Cabin entrance
+  { x: 6.15, y: 3.2, w: 0.9, h: 0.65 },
+  // Cast-iron streetlamp base
+  { x: 8.4, y: 3.2, w: 0.8, h: 0.65 },
+  // Shopfront wooden bench
+  { x: 11.4, y: 3.3, w: 1.8, h: 0.65 },
+  // West & East lane borders
+  { x: 0, y: 0, w: 0.65, h: MAP_ROWS },
+  { x: 15.35, y: 0, w: 0.65, h: MAP_ROWS },
+  // South stone balustrade & shrub verge
+  { x: 0, y: 9.75, w: MAP_COLS, h: 2.25 },
+  // Wooden street signpost
+  { x: 1.75, y: 8.6, w: 0.75, h: 0.65 },
+];
+
+export type StreetInteractId =
+  | 'tea_cabin_door'
+  | 'milk_crate'
+  | 'street_sign'
+  | 'bakery_shop'
+  | 'east_street';
+
+export interface StreetInteractSpot {
+  id: StreetInteractId;
+  x: number;
+  y: number;
+  radius: number;
+  promptYOffset: number;
+}
+
+export const STREET_INTERACTABLES: readonly StreetInteractSpot[] = [
+  {
+    id: 'tea_cabin_door',
+    x: 4.5,
+    y: 3.85,
+    radius: 1.35,
+    promptYOffset: -24,
+  },
+  {
+    id: 'milk_crate',
+    x: 6.6,
+    y: 4.05,
+    radius: 1.25,
+    promptYOffset: -20,
+  },
+  {
+    id: 'street_sign',
+    x: 2.1,
+    y: 8.45,
+    radius: 1.25,
+    promptYOffset: -28,
+  },
+  {
+    id: 'bakery_shop',
+    x: 12.3,
+    y: 4.15,
+    radius: 1.4,
+    promptYOffset: -26,
+  },
+  {
+    id: 'east_street',
+    x: 15.15,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
+  },
+] as const;
+
+export const STREET_EAST_COLLIDERS: ColliderRect[] = [
+  // North buildings & market terrace border
+  { x: 0, y: 0, w: MAP_COLS, h: 3.35 },
+  // Flower stall awning & blossom buckets
+  { x: 2.5, y: 3.2, w: 3.0, h: 0.78 },
+  // Stone plaza fountain
+  { x: 8.1, y: 3.25, w: 2.3, h: 1.28 },
+  // Town noticeboard & painted postbox
+  { x: 12.6, y: 3.2, w: 1.85, h: 0.78 },
+  // West & East lane borders
+  { x: 0, y: 0, w: 0.65, h: MAP_ROWS },
+  { x: 15.35, y: 0, w: 0.65, h: MAP_ROWS },
+  // South stone balustrade & shrub verge (leaving central dirt path opening x: 7.0..9.0)
+  { x: 0, y: 9.75, w: 7.0, h: 2.25 },
+  { x: 9.0, y: 9.75, w: 7.0, h: 2.25 },
+  { x: 7.0, y: 11.45, w: 2.0, h: 0.55 },
+];
+
+export type StreetEastInteractId =
+  | 'west_street'
+  | 'flower_stall'
+  | 'fountain'
+  | 'postbox'
+  | 'south_pasture';
+
+export interface StreetEastInteractSpot {
+  id: StreetEastInteractId;
+  x: number;
+  y: number;
+  radius: number;
+  promptYOffset: number;
+}
+
+export const STREET_EAST_INTERACTABLES: readonly StreetEastInteractSpot[] = [
+  {
+    id: 'west_street',
+    x: 0.85,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
+  },
+  {
+    id: 'flower_stall',
+    x: 4.0,
+    y: 4.35,
+    radius: 1.35,
+    promptYOffset: -28,
+  },
+  {
+    id: 'fountain',
+    x: 9.25,
+    y: 4.85,
+    radius: 1.45,
+    promptYOffset: -30,
+  },
+  {
+    id: 'postbox',
+    x: 13.5,
+    y: 4.25,
+    radius: 1.35,
+    promptYOffset: -26,
+  },
+  {
+    id: 'south_pasture',
+    x: 8.0,
+    y: 11.0,
+    radius: 1.45,
+    promptYOffset: -24,
+  },
+] as const;
+
+export const PASTURE_COLLIDERS: ColliderRect[] = [
+  // North pasture fence & trees leaving dirt-path gate opening at x: 7.0..9.0
+  { x: 0, y: 0, w: 7.0, h: 3.1 },
+  { x: 9.0, y: 0, w: 7.0, h: 3.1 },
+  { x: 7.0, y: 0, w: 2.0, h: 2.35 },
+  // Red dairy barn & milk cans porch (north-left)
+  { x: 1.2, y: 2.9, w: 4.35, h: 1.25 },
+  { x: 5.55, y: 3.1, w: 1.3, h: 0.95 },
+  // Wooden water trough & stacked golden hay bales (north-right)
+  { x: 10.6, y: 3.55, w: 1.8, h: 0.95 },
+  { x: 12.6, y: 3.4, w: 1.9, h: 1.05 },
+  // Grazing spotted dairy cows
+  { x: 4.35, y: 6.75, w: 1.7, h: 1.1 },
+  { x: 10.6, y: 7.25, w: 1.6, h: 1.05 },
+  // West, East & South pasture wooden fences
+  { x: 0, y: 0, w: 0.85, h: MAP_ROWS },
+  { x: 15.15, y: 0, w: 0.85, h: MAP_ROWS },
+  { x: 0, y: 10.85, w: MAP_COLS, h: 1.15 },
+];
+
+export type PastureInteractId =
+  | 'north_street'
+  | 'barn_door'
+  | 'milk_cans'
+  | 'dairy_cow'
+  | 'hay_bales';
+
+export interface PastureInteractSpot {
+  id: PastureInteractId;
+  x: number;
+  y: number;
+  radius: number;
+  promptYOffset: number;
+}
+
+export const PASTURE_INTERACTABLES: readonly PastureInteractSpot[] = [
+  {
+    id: 'north_street',
+    x: 8.0,
+    y: 2.85,
+    radius: 1.45,
+    promptYOffset: -22,
+  },
+  {
+    id: 'barn_door',
+    x: 3.35,
+    y: 4.45,
+    radius: 1.4,
+    promptYOffset: -28,
+  },
+  {
+    id: 'milk_cans',
+    x: 6.2,
+    y: 4.35,
+    radius: 1.35,
+    promptYOffset: -26,
+  },
+  {
+    id: 'dairy_cow',
+    x: 5.2,
+    y: 8.15,
+    radius: 1.55,
+    promptYOffset: -30,
+  },
+  {
+    id: 'hay_bales',
+    x: 12.2,
+    y: 4.75,
+    radius: 1.45,
+    promptYOffset: -26,
+  },
+] as const;
+
+
+
