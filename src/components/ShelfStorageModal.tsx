@@ -1,11 +1,153 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Maximize2, X } from 'lucide-react';
 import { ShelfStorageItem } from '../game/types';
 
 interface ShelfStorageModalProps {
   items: ShelfStorageItem[];
   capacity?: number;
   onClose: () => void;
+}
+
+const cutoutImageCache = new Map<string, string>();
+
+function useTransparentSpriteSrc(src?: string): string | undefined {
+  const [resolved, setResolved] = useState<string | undefined>(() =>
+    src ? cutoutImageCache.get(src) ?? src : undefined
+  );
+
+  useEffect(() => {
+    if (!src) {
+      setResolved(undefined);
+      return;
+    }
+    const cached = cutoutImageCache.get(src);
+    if (cached) {
+      setResolved(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (!w || !h) return;
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const data = imageData.data;
+
+        const isOuterWhite = (idx: number) => {
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const a = data[idx + 3];
+          return a === 0 || (r >= 235 && g >= 235 && b >= 235);
+        };
+
+        // Flood-fill only from image boundaries so white/light-cyan glaze inside the cup stays intact
+        const visited = new Uint8Array(w * h);
+        const queue = new Int32Array(w * h);
+        let head = 0;
+        let tail = 0;
+
+        const enqueue = (x: number, y: number) => {
+          const p = y * w + x;
+          if (visited[p]) return;
+          if (!isOuterWhite(p * 4)) return;
+          visited[p] = 1;
+          queue[tail++] = p;
+        };
+
+        for (let x = 0; x < w; x++) {
+          enqueue(x, 0);
+          enqueue(x, h - 1);
+        }
+        for (let y = 0; y < h; y++) {
+          enqueue(0, y);
+          enqueue(w - 1, y);
+        }
+
+        while (head < tail) {
+          const p = queue[head++];
+          data[p * 4 + 3] = 0;
+          const x = p % w;
+          const y = (p - x) / w;
+          if (x > 0) enqueue(x - 1, y);
+          if (x + 1 < w) enqueue(x + 1, y);
+          if (y > 0) enqueue(x, y - 1);
+          if (y + 1 < h) enqueue(x, y + 1);
+        }
+
+        // Crop to tight non-transparent bounds for crisp shelf placement & large preview
+        let minX = w;
+        let minY = h;
+        let maxX = -1;
+        let maxY = -1;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            if (data[(y * w + x) * 4 + 3] > 0) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        let resultUrl: string;
+        if (maxX >= minX && maxY >= minY) {
+          const pad = 2;
+          const cw = maxX - minX + 1 + pad * 2;
+          const ch = maxY - minY + 1 + pad * 2;
+          const cropCanvas = document.createElement('canvas');
+          cropCanvas.width = cw;
+          cropCanvas.height = ch;
+          const cropCtx = cropCanvas.getContext('2d');
+          if (cropCtx) {
+            cropCtx.drawImage(
+              off,
+              minX,
+              minY,
+              maxX - minX + 1,
+              maxY - minY + 1,
+              pad,
+              pad,
+              maxX - minX + 1,
+              maxY - minY + 1
+            );
+            resultUrl = cropCanvas.toDataURL('image/png');
+          } else {
+            resultUrl = off.toDataURL('image/png');
+          }
+        } else {
+          resultUrl = off.toDataURL('image/png');
+        }
+
+        cutoutImageCache.set(src, resultUrl);
+        if (!cancelled) {
+          setResolved(resultUrl);
+        }
+      } catch {
+        if (!cancelled) {
+          setResolved(src);
+        }
+      }
+    };
+    img.src = src;
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  return resolved;
 }
 
 export function upsertShelfItem(
@@ -663,6 +805,30 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     items.length > 0 ? items[0].id : null
   );
+  const [previewItem, setPreviewItem] = useState<ShelfStorageItem | null>(null);
+
+  const selectedItem = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
+  const activeSpriteSrc = useTransparentSpriteSrc(
+    previewItem?.imageUrl ?? selectedItem?.imageUrl
+  );
+
+  useEffect(() => {
+    if (!selectedId && items.length > 0) {
+      setSelectedId(items[0].id);
+    }
+  }, [items, selectedId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'escape' && previewItem) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPreviewItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [previewItem]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -717,8 +883,14 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
             <button
               key={item ? item.id : `bogu-slot-${idx}`}
               type="button"
+              title={item?.imageUrl ? `${item.name}（点击查看大图）` : item?.name}
               onClick={() => {
-                if (item) setSelectedId(item.id);
+                if (!item) return;
+                if (isSelected && item.imageUrl) {
+                  setPreviewItem(item);
+                } else {
+                  setSelectedId(item.id);
+                }
               }}
               style={{
                 left: `${leftPct}%`,
@@ -735,14 +907,121 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
               }`}
             >
               {item ? (
-                <span className="text-lg sm:text-2xl md:text-[26px] leading-none drop-shadow-[0_2px_1px_rgba(20,7,2,0.85)] transition-transform group-hover:-translate-y-0.5">
-                  {item.icon}
-                </span>
+                <div className="relative flex items-center justify-center">
+                  {item.imageUrl ? (
+                    <ShelfSlotImage
+                      src={item.imageUrl}
+                      alt={item.name}
+                    />
+                  ) : (
+                    <span className="text-lg sm:text-2xl md:text-[26px] leading-none drop-shadow-[0_2px_1px_rgba(20,7,2,0.85)] transition-transform group-hover:-translate-y-0.5">
+                      {item.icon}
+                    </span>
+                  )}
+                  {item.quantity > 1 && (
+                    <span className="absolute -bottom-1 -right-2 px-1 rounded-xs text-[10px] font-bold bg-[#fff3d6] text-[#4d200a] border border-[#5c2b12] leading-tight">
+                      {item.quantity}
+                    </span>
+                  )}
+                </div>
               ) : null}
             </button>
           );
         })}
+
+        {selectedItem && (
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 max-w-[92%] rounded-sm border-2 border-[#4d2410] bg-[#fff3d6]/95 px-3 py-1.5 text-[11px] sm:text-xs text-[#4a220d] shadow-lg flex items-center gap-2">
+            {selectedItem.imageUrl ? (
+              <img
+                src={activeSpriteSrc ?? selectedItem.imageUrl}
+                alt=""
+                aria-hidden="true"
+                className="pixel-canvas w-5 h-5 object-contain shrink-0"
+              />
+            ) : (
+              <span>{selectedItem.icon}</span>
+            )}
+            <span className="font-bold whitespace-nowrap">{selectedItem.name}</span>
+            <span className="text-[#7d4923] whitespace-nowrap">×{selectedItem.quantity}</span>
+            <span className="hidden sm:inline text-[#6a4124] truncate">
+              — {selectedItem.description}
+            </span>
+            {selectedItem.imageUrl && (
+              <button
+                type="button"
+                onClick={() => setPreviewItem(selectedItem)}
+                className="stardew-btn ml-1 px-2 py-0.5 rounded-sm text-[11px] font-bold text-[#4d260e] cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
+              >
+                <Maximize2 className="w-3 h-3" />
+                查看大图
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Large Souvenir Inspection Modal */}
+      {previewItem && previewItem.imageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${previewItem.name} 纪念品大图`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setPreviewItem(null);
+          }}
+          className="absolute inset-0 z-50 flex items-center justify-center bg-[#120703]/72 backdrop-blur-[3px] p-3 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="stardew-panel relative w-full max-w-[380px] rounded-sm px-5 py-4 text-[#3d200d] shadow-2xl select-none"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <h4 className="text-base sm:text-lg font-bold text-[#6e2e11] truncate">
+                  {previewItem.name}
+                </h4>
+                <span className="text-xs font-semibold text-[#8c5429] whitespace-nowrap">
+                  · {previewItem.category}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                aria-label="关闭大图"
+                className="w-7 h-7 rounded-sm bg-gradient-to-b from-[#b86f3a] to-[#6e3116] hover:from-[#d18348] hover:to-[#843c1b] border-2 border-[#260e07] flex items-center justify-center text-[#fff2d2] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4 stroke-[2.6]" />
+              </button>
+            </div>
+
+            <div className="mt-3 rounded-sm border-2 border-[#7b3a1c] bg-gradient-to-b from-[#4a2212] to-[#32150a] p-6 flex flex-col items-center justify-center shadow-[inset_0_2px_10px_rgba(0,0,0,0.45)]">
+              <div className="w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center rounded-sm bg-[radial-gradient(circle,rgba(255,232,184,0.22)_0%,rgba(255,232,184,0)_72%)]">
+                <img
+                  src={activeSpriteSrc ?? previewItem.imageUrl}
+                  alt={previewItem.name}
+                  className="pixel-canvas w-36 h-36 sm:w-44 sm:h-44 object-contain drop-shadow-[0_6px_8px_rgba(12,4,1,0.75)]"
+                />
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs sm:text-sm leading-relaxed text-[#522e16]">
+              {previewItem.description}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
+  );
+};
+
+const ShelfSlotImage: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+  const spriteSrc = useTransparentSpriteSrc(src);
+  return (
+    <img
+      src={spriteSrc ?? src}
+      alt={alt}
+      className="pixel-canvas w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 object-contain drop-shadow-[0_2px_1px_rgba(20,7,2,0.85)] transition-transform group-hover:-translate-y-0.5"
+    />
   );
 };

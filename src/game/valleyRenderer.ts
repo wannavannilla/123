@@ -1736,16 +1736,18 @@ function drawParticlesAndBirds(ctx: CanvasRenderingContext2D, pan: number, timeS
     px(ctx, Math.round(pxPos), Math.round(pyPos), 2, 1, col);
   }
 
-  // Soaring flocks of morning birds across the sky
-  if (pan > 0.35) {
+  // Soaring flocks of sky birds with faint shadows projected across the hills below
+  if (pan > 0.25) {
     ctx.save();
-    ctx.globalAlpha = clamp01((pan - 0.35) * 1.6);
+    const fadeAlpha = clamp01((pan - 0.25) * 1.45);
     const birds = [
       { bx: 152, by: 102, sp: 7.5 },
       { bx: 164, by: 108, sp: 8.0 },
       { bx: 178, by: 98, sp: 7.2 },
       { bx: 392, by: 90, sp: -6.5 },
       { bx: 406, by: 96, sp: -6.0 },
+      { bx: 84, by: 76, sp: 14.5 },
+      { bx: 96, by: 82, sp: 14.2 },
     ];
     for (let i = 0; i < birds.length; i++) {
       const b = birds[i];
@@ -1755,7 +1757,17 @@ function drawParticlesAndBirds(ctx: CanvasRenderingContext2D, pan: number, timeS
           20
       );
       const y = Math.round(b.by + Math.sin(timeSec * 2.2 + i) * 3);
-      const flap = Math.floor(timeSec * 5 + i) % 2 === 0;
+      const flap = Math.floor(timeSec * 5.5 + i) % 2 === 0;
+
+      // Faint ground shadow gliding along valley terrain below
+      ctx.globalAlpha = fadeAlpha * 0.16;
+      const sx = x + 12;
+      const sy = Math.min(350, y + 132 + (i % 3) * 8);
+      px(ctx, sx - 2, sy, flap ? 4 : 5, 1, '#161C24');
+      px(ctx, sx - 1, sy - 1, 2, 2, '#161C24');
+
+      // Pixel bird overhead
+      ctx.globalAlpha = fadeAlpha;
       px(ctx, x - 2, y + (flap ? -1 : 0), 2, 1, '#3A2E46');
       px(ctx, x, y, 1, 1, '#3A2E46');
       px(ctx, x + 1, y + (flap ? -1 : 0), 2, 1, '#3A2E46');

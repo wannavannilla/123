@@ -140,6 +140,9 @@ export interface DialogueState {
   playDownstairsFootsteps?: boolean;
   teleportToTeaCabinCheganEvent?: boolean;
   cheganLeaveOnClose?: boolean;
+  cheganTeaCeremonyOnClose?: boolean;
+  sickBedRestOnClose?: boolean;
+  sickRecoveryFinishOnClose?: boolean;
   position?: 'bottom' | 'top';
 }
 
@@ -150,5 +153,22 @@ export interface ShelfStorageItem {
   description: string;
   quantity: number;
   icon: string;
+  imageUrl?: string;
+}
+
+export interface CaughtFishRecord {
+  id: string;
+  name: string;
+  rarityLabel: '常见' | '稀有' | '珍稀';
+  icon: string;
+  description: string;
+  firstCaughtDate: string;
+  catchCount: number;
+}
+
+export interface MilkBoxBottle {
+  id: string;
+  obtainedDay: number;
+  spoiled: boolean;
 }
 

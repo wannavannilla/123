@@ -1,4 +1,11 @@
-import { ColliderRect, NpcState, OutfitId, TimeOfDay, WeatherType } from './types';
+import {
+  ColliderRect,
+  NpcState,
+  OutfitId,
+  ShelfStorageItem,
+  TimeOfDay,
+  WeatherType,
+} from './types';
 
 export const TILE_SIZE = 16;
 export const MAP_COLS = 16;
@@ -23,10 +30,13 @@ export function resolvePlayerPortrait(outfitId: OutfitId = 'teal'): string {
 }
 
 export const CHEGAN_PORTRAIT_PATH = '/assets/chegan_portrait.png';
+export const NAIBA_PORTRAIT_PATH = '/assets/naiba_portrait.png';
+export const CHEGAN_MASTER_CUP_IMAGE_PATH = '/assets/aistudio/image_27499e32.png';
 
 export const NPC_PORTRAIT_MAP: Record<string, string> = {
   cabin_npc: '/assets/huacheng_portrait.png',
   chegan_npc: CHEGAN_PORTRAIT_PATH,
+  naiba_npc: NAIBA_PORTRAIT_PATH,
 };
 
 export const TEA_CABIN_CHEGAN_SPAWN = {
@@ -37,6 +47,31 @@ export const TEA_CABIN_CHEGAN_SPAWN = {
   playerMeetY: 9.95,
   exitY: 11.15,
   interactRadius: 1.5,
+} as const;
+
+export const TEA_CABIN_CHEGAN_SETTLED = {
+  x: 2.05,
+  y: 3.25,
+  dir: 'down' as const,
+  meetX: 3.05,
+  meetY: 3.45,
+  interactRadius: 1.55,
+} as const;
+
+export const PASTURE_NAIBA_SPAWN = {
+  x: 7.25,
+  y: 5.55,
+  dir: 'down' as const,
+  interactRadius: 1.5,
+} as const;
+
+export const PASTURE_CHEGAN_SPAWN = {
+  x: 8.75,
+  y: 5.55,
+  dir: 'up' as const,
+  playerMeetX: 8.0,
+  playerMeetY: 4.55,
+  exitY: 2.35,
 } as const;
 
 export function resolveNpcPortrait(npc: Pick<NpcState, 'id' | 'portrait'>): string | undefined {
@@ -665,6 +700,10 @@ export const PASTURE_COLLIDERS: ColliderRect[] = [
   // Grazing spotted dairy cows
   { x: 4.35, y: 6.75, w: 1.7, h: 1.1 },
   { x: 10.6, y: 7.25, w: 1.6, h: 1.05 },
+  // Clear-spring pasture pond (lower-left meadow, x: 25..67px, y: 135..160px)
+  { x: 1.55, y: 8.45, w: 2.65, h: 1.55 },
+  // Fishing encyclopedia display board beside the pond (x: 98..121px, y: 143..156px)
+  { x: 6.1, y: 8.95, w: 1.45, h: 0.78 },
   // West, East & South pasture wooden fences
   { x: 0, y: 0, w: 0.85, h: MAP_ROWS },
   { x: 15.15, y: 0, w: 0.85, h: MAP_ROWS },
@@ -676,7 +715,9 @@ export type PastureInteractId =
   | 'barn_door'
   | 'milk_cans'
   | 'dairy_cow'
-  | 'hay_bales';
+  | 'hay_bales'
+  | 'fishing_pond'
+  | 'fishing_board';
 
 export interface PastureInteractSpot {
   id: PastureInteractId;
@@ -721,6 +762,73 @@ export const PASTURE_INTERACTABLES: readonly PastureInteractSpot[] = [
     y: 4.75,
     radius: 1.45,
     promptYOffset: -26,
+  },
+  {
+    id: 'fishing_pond',
+    x: 4.55,
+    y: 9.45,
+    radius: 1.45,
+    promptYOffset: -24,
+  },
+  {
+    id: 'fishing_board',
+    x: 6.85,
+    y: 10.05,
+    radius: 1.35,
+    promptYOffset: -28,
+  },
+] as const;
+
+export interface PastureFishEntry extends Omit<ShelfStorageItem, 'quantity'> {
+  weight: number;
+  rarityLabel: '常见' | '稀有' | '珍稀';
+}
+
+export const PASTURE_FISH_POOL: readonly PastureFishEntry[] = [
+  {
+    id: 'fish_crucian',
+    name: '银鳞鲫鱼',
+    category: '鲜鱼',
+    description: '在牧场清澈池塘里悠游的肥美鲫鱼，银白鱼鳞在阳光下泛着细腻水光。',
+    icon: '🐟',
+    weight: 34,
+    rarityLabel: '常见',
+  },
+  {
+    id: 'fish_gold_carp',
+    name: '夕照金鲤',
+    category: '鲜鱼',
+    description: '尾巴带着暖橘金色的活力鲤鱼，经常在莲叶旁吐出一串晶莹气泡。',
+    icon: '🐠',
+    weight: 28,
+    rarityLabel: '常见',
+  },
+  {
+    id: 'fish_trout',
+    name: '溪谷彩鳟',
+    category: '鲜鱼',
+    description: '顺着山泉流入池塘的轻灵彩鳟，体侧闪耀着淡淡的虹彩纹路。',
+    icon: '🐟',
+    weight: 18,
+    rarityLabel: '稀有',
+  },
+  {
+    id: 'fish_bubble_puffer',
+    name: '鼓腮水泡鱼',
+    category: '鲜鱼',
+    description: '受惊时会把腮帮鼓成圆滚滚小球的憨态池塘鱼，摸起来滑溜冰凉。',
+    icon: '🐡',
+    weight: 13,
+    rarityLabel: '稀有',
+  },
+  {
+    id: 'fish_lucky_koi',
+    name: '牧场瑞锦鲤',
+    category: '鲜鱼',
+    description: '极少现身的红白花纹锦鲤，听说在晨雾或微雨时垂钓更容易与它相遇。',
+    icon: '🎏',
+    weight: 7,
+    rarityLabel: '珍稀',
   },
 ] as const;
 

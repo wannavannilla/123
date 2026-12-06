@@ -169,6 +169,12 @@ class SoundEngine {
     this.playTone(587, 0.14, 'sine', 0.05, 0.08, 784);
   }
 
+  public playStomachRumble() {
+    this.playTone(155, 0.16, 'triangle', 0.065, 0, 96);
+    this.playTone(122, 0.2, 'sawtooth', 0.032, 0.12, 74);
+    this.playTone(138, 0.22, 'triangle', 0.05, 0.26, 82);
+  }
+
   public playNapChime() {
     const notes = [392, 493.88, 587.33, 783.99];
     notes.forEach((n, idx) => {
@@ -275,6 +281,16 @@ class SoundEngine {
     for (const d of droplets) {
       this.playTone(d.f0, 0.075, 'sine', 0.022, d.delay, d.f1);
     }
+  }
+
+  public playTeaPourAndCupClink() {
+    this.playTeaPour();
+    // Porcelain cup placement / gentle rim clink & warm sip resonance
+    this.playTone(2380, 0.085, 'sine', 0.042, 1.24, 2290);
+    this.playTone(3760, 0.06, 'sine', 0.018, 1.24, 3680);
+    this.playTone(2640, 0.095, 'sine', 0.036, 1.52, 2560);
+    this.playTone(4120, 0.065, 'sine', 0.014, 1.52, 4020);
+    this.playTone(440, 0.14, 'sine', 0.024, 1.92, 587.33);
   }
 
   public playCurtainToggle(closed: boolean) {
@@ -1231,6 +1247,28 @@ class SoundEngine {
         this.teaBgmMasterGain = null;
       }
     }, Math.ceil((fadeOutSec + 0.08) * 1000));
+  }
+
+  public playFishingCast() {
+    this.playTone(320, 0.08, 'triangle', 0.04, 0, 540);
+    this.playTone(460, 0.09, 'sine', 0.045, 0.14, 240);
+  }
+
+  public playFishingBite() {
+    this.playTone(740, 0.07, 'sine', 0.06, 0, 920);
+    this.playTone(987.77, 0.11, 'sine', 0.06, 0.07, 1174.66);
+  }
+
+  public playFishingCatch() {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      this.playTone(n, idx === notes.length - 1 ? 0.24 : 0.12, 'sine', 0.06, idx * 0.08);
+    });
+  }
+
+  public playFishingMiss() {
+    this.playTone(360, 0.11, 'triangle', 0.045, 0, 210);
+    this.playTone(230, 0.14, 'sine', 0.04, 0.08, 140);
   }
 }
 

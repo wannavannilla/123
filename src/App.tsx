@@ -9,6 +9,7 @@ import { soundEngine } from './audio/soundEngine';
 import {
   BLANK_MAP_COLLIDERS,
   CABIN_DOOR,
+  CHEGAN_MASTER_CUP_IMAGE_PATH,
   CHEGAN_PORTRAIT_PATH,
   COURTYARD_COLLIDERS,
   COURTYARD_INTERACTABLES,
@@ -16,8 +17,12 @@ import {
   getGameClockInfo,
   OUTFIT_LIST,
   OUTFIT_META,
+  NAIBA_PORTRAIT_PATH,
+  PASTURE_CHEGAN_SPAWN,
   PASTURE_COLLIDERS,
   PASTURE_INTERACTABLES,
+  PASTURE_NAIBA_SPAWN,
+  PastureFishEntry,
   PastureInteractId,
   PLAYER_PORTRAIT_MAP,
   resolveNpcPortrait,
@@ -28,6 +33,7 @@ import {
   StreetEastInteractId,
   STREET_INTERACTABLES,
   StreetInteractId,
+  TEA_CABIN_CHEGAN_SETTLED,
   TEA_CABIN_CHEGAN_SPAWN,
   TEA_CABIN_2F_BED,
   TEA_CABIN_2F_CAT,
@@ -63,8 +69,11 @@ import {
   WALL_COLLIDERS,
   WEATHER_ORDER,
 } from './game/cabinData';
+import { FishingDexModal } from './components/FishingDexModal';
+import { FishingQteModal } from './components/FishingQteModal';
 import { MangaIntroCutscene } from './components/MangaIntroCutscene';
-import { ShelfStorageModal } from './components/ShelfStorageModal';
+import { MilkBoxModal } from './components/MilkBoxModal';
+import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
 import {
   renderCourtyardScene,
@@ -77,9 +86,11 @@ import { renderValleyScene } from './game/valleyRenderer';
 import {
   CabinState,
   CatPose,
+  CaughtFishRecord,
   ColliderRect,
   DialogueState,
   Direction,
+  MilkBoxBottle,
   NpcState,
   Particle,
   PlayerState,
@@ -107,6 +118,27 @@ function nextWeatherDurationSec(): number {
     WEATHER_MIN_INTERVAL_SEC +
     Math.random() * (WEATHER_MAX_INTERVAL_SEC - WEATHER_MIN_INTERVAL_SEC)
   );
+}
+
+const FISHING_DEX_STORAGE_KEY = 'tea_cabin_pasture_fishing_dex_v1';
+
+function formatCatchDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadFishingDexRecords(): Record<string, CaughtFishRecord> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(FISHING_DEX_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, CaughtFishRecord>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 type StartTarget = 'intro' | SceneId;
@@ -181,7 +213,7 @@ function collidesAt(
   scene: SceneId,
   dressingCurtainClosed = false,
   catOnFloor = true,
-  cheganNpc: NpcState | null = null
+  extraNpcs: NpcState[] = []
 ): boolean {
   const pxLeft = x - HITBOX_HALF_W;
   const pxTop = y - HITBOX_TOP;
@@ -220,15 +252,17 @@ function collidesAt(
     }
   }
 
-  if (scene === 'tea_cabin' && cheganNpc) {
-    const cheganCollider: ColliderRect = {
-      x: cheganNpc.x - 0.34,
-      y: cheganNpc.y - 0.3,
-      w: 0.68,
-      h: 0.48,
-    };
-    if (rectsOverlap(pxLeft, pxTop, pxW, pxH, cheganCollider)) {
-      return true;
+  if (scene === 'tea_cabin' || scene === 'pasture') {
+    for (const extraNpc of extraNpcs) {
+      const npcCollider: ColliderRect = {
+        x: extraNpc.x - 0.34,
+        y: extraNpc.y - 0.3,
+        w: 0.68,
+        h: 0.48,
+      };
+      if (rectsOverlap(pxLeft, pxTop, pxW, pxH, npcCollider)) {
+        return true;
+      }
     }
   }
 
@@ -428,6 +462,11 @@ export default function App() {
   const pendingDoorUnlockRef = useRef(false);
   const isTransitioningRef = useRef(false);
   const isSleepingInBedRef = useRef(false);
+  const isSickInBedRef = useRef(false);
+  const [isSickInBedState, setIsSickInBedState] = useState(false);
+  const pendingSickBedRestRef = useRef(false);
+  const pendingSickRecoveryFinishRef = useRef(false);
+  const lastCannotLeaveBedNoticeRef = useRef(0);
   const pendingSleepTransitionRef = useRef(false);
   const sleepPreFadeTimerRef = useRef<number | null>(null);
   const sleepBlackHoldTimerRef = useRef<number | null>(null);
@@ -447,9 +486,9 @@ export default function App() {
   const pendingTeleportToCheganRef = useRef(false);
   const pendingCheganLeaveRef = useRef(false);
   const pendingCheganTalkRef = useRef(false);
-  const cheganPhaseRef = useRef<'none' | 'entering' | 'waiting' | 'talking' | 'leaving' | 'gone'>(
-    'none'
-  );
+  const cheganPhaseRef = useRef<
+    'none' | 'entering' | 'waiting' | 'talking' | 'leaving' | 'gone' | 'settled'
+  >('none');
   const cheganNpcRef = useRef<NpcState>({
     id: 'chegan_npc',
     name: '车干',
@@ -466,6 +505,38 @@ export default function App() {
   const cheganDoorSoundPlayedRef = useRef(false);
   const cheganStepTimerRef = useRef(0);
   const cheganAutoStartTimerRef = useRef<number | null>(null);
+  const pastureIntroDoneRef = useRef(false);
+  const pasturePhaseRef = useRef<'idle' | 'entering' | 'talking' | 'chegan_leaving' | 'done'>(
+    'idle'
+  );
+  const pastureNaibaRef = useRef<NpcState>({
+    id: 'naiba_npc',
+    name: '奶爸',
+    x: PASTURE_NAIBA_SPAWN.x,
+    y: PASTURE_NAIBA_SPAWN.y,
+    dir: PASTURE_NAIBA_SPAWN.dir,
+    walkFrame: 0,
+    isMoving: false,
+    dialogueIndex: 0,
+    portrait: NAIBA_PORTRAIT_PATH,
+  });
+  const pastureCheganRef = useRef<NpcState>({
+    id: 'chegan_npc',
+    name: '车干',
+    x: PASTURE_CHEGAN_SPAWN.x,
+    y: PASTURE_CHEGAN_SPAWN.y,
+    dir: PASTURE_CHEGAN_SPAWN.dir,
+    walkFrame: 0,
+    isMoving: false,
+    dialogueIndex: 0,
+    portrait: CHEGAN_PORTRAIT_PATH,
+  });
+  const pastureCheganAlphaRef = useRef(0);
+  const pastureCheganStepTimerRef = useRef(0);
+  const pastureAutoStartTimerRef = useRef<number | null>(null);
+  const pendingPastureNaibaTalkRef = useRef(false);
+  const lastMilkClaimDayRef = useRef<number | null>(null);
+  const totalMilkClaimedRef = useRef(0);
 
   const [activeSceneState, setActiveSceneState] = useState<SceneId>(initialScene);
   const [showValleyTitle, setShowValleyTitle] = useState(false);
@@ -474,7 +545,23 @@ export default function App() {
   const [slowFadeTransition, setSlowFadeTransition] = useState(false);
   const [shelfStorageOpen, setShelfStorageOpen] = useState(false);
   const shelfStorageOpenRef = useRef(false);
-  const [shelfItems, _setShelfItems] = useState<ShelfStorageItem[]>([]);
+  const [fishingQteOpen, setFishingQteOpen] = useState(false);
+  const fishingQteOpenRef = useRef(false);
+  const [fishingDexOpen, setFishingDexOpen] = useState(false);
+  const fishingDexOpenRef = useRef(false);
+  const [milkBoxOpen, setMilkBoxOpen] = useState(false);
+  const milkBoxOpenRef = useRef(false);
+  const [milkBoxBottles, setMilkBoxBottles] = useState<MilkBoxBottle[]>([]);
+  const milkBoxBottlesRef = useRef<MilkBoxBottle[]>([]);
+  const [fishingDexRecords, setFishingDexRecords] = useState<Record<string, CaughtFishRecord>>(() =>
+    loadFishingDexRecords()
+  );
+  const fishingDexRecordsRef = useRef<Record<string, CaughtFishRecord>>(fishingDexRecords);
+  const [shelfItems, setShelfItems] = useState<ShelfStorageItem[]>([]);
+  const cheganCupClaimedRef = useRef(false);
+  const pendingCheganTeaCeremonyRef = useRef(false);
+  const teaCeremonyTimersRef = useRef<number[]>([]);
+  const [blackScreenCaption, setBlackScreenCaption] = useState<string | null>(null);
   const showIntroRef = useRef(initialTarget === 'intro');
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [visibleChars, setVisibleChars] = useState(0);
@@ -505,6 +592,56 @@ export default function App() {
   useEffect(() => {
     shelfStorageOpenRef.current = shelfStorageOpen;
   }, [shelfStorageOpen]);
+
+  useEffect(() => {
+    fishingQteOpenRef.current = fishingQteOpen;
+  }, [fishingQteOpen]);
+
+  useEffect(() => {
+    fishingDexOpenRef.current = fishingDexOpen;
+  }, [fishingDexOpen]);
+
+  useEffect(() => {
+    milkBoxOpenRef.current = milkBoxOpen;
+  }, [milkBoxOpen]);
+
+  const updateMilkBoxBottles = useCallback(
+    (updater: (prev: MilkBoxBottle[]) => MilkBoxBottle[]) => {
+      setMilkBoxBottles((prev) => {
+        const next = updater(prev);
+        milkBoxBottlesRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
+  const rollDailyMilkSpoilage = useCallback(
+    (newDayCount: number) => {
+      updateMilkBoxBottles((prev) =>
+        prev.map((bottle) => {
+          if (bottle.spoiled || bottle.obtainedDay >= newDayCount) {
+            return bottle;
+          }
+          const ageDays = newDayCount - bottle.obtainedDay;
+          if (ageDays >= 2 || Math.random() < 0.65) {
+            return { ...bottle, spoiled: true };
+          }
+          return bottle;
+        })
+      );
+    },
+    [updateMilkBoxBottles]
+  );
+
+  useEffect(() => {
+    fishingDexRecordsRef.current = fishingDexRecords;
+    try {
+      window.localStorage.setItem(FISHING_DEX_STORAGE_KEY, JSON.stringify(fishingDexRecords));
+    } catch {
+      // ignore storage quota / privacy mode errors
+    }
+  }, [fishingDexRecords]);
 
   useEffect(() => {
     if (
@@ -585,6 +722,8 @@ export default function App() {
     });
     const cheganImg = new Image();
     cheganImg.src = CHEGAN_PORTRAIT_PATH;
+    const naibaImg = new Image();
+    naibaImg.src = NAIBA_PORTRAIT_PATH;
   }, []);
 
   useEffect(() => {
@@ -613,6 +752,13 @@ export default function App() {
       if (cheganAutoStartTimerRef.current !== null) {
         clearTimeout(cheganAutoStartTimerRef.current);
       }
+      if (pastureAutoStartTimerRef.current !== null) {
+        clearTimeout(pastureAutoStartTimerRef.current);
+      }
+      for (const timerId of teaCeremonyTimersRef.current) {
+        clearTimeout(timerId);
+      }
+      teaCeremonyTimersRef.current = [];
     };
   }, []);
 
@@ -822,7 +968,17 @@ export default function App() {
       pendingTeleportToCheganRef.current = false;
       pendingCheganLeaveRef.current = false;
       isSleepingInBedRef.current = false;
+      isSickInBedRef.current = false;
+      setIsSickInBedState(false);
+      pendingSickBedRestRef.current = false;
+      pendingSickRecoveryFinishRef.current = false;
       pendingSleepTransitionRef.current = false;
+      pendingCheganTeaCeremonyRef.current = false;
+      for (const timerId of teaCeremonyTimersRef.current) {
+        clearTimeout(timerId);
+      }
+      teaCeremonyTimersRef.current = [];
+      setBlackScreenCaption(null);
       if (cheganAutoStartTimerRef.current !== null) {
         clearTimeout(cheganAutoStartTimerRef.current);
         cheganAutoStartTimerRef.current = null;
@@ -830,7 +986,8 @@ export default function App() {
       if (
         prevScene === 'tea_cabin' &&
         nextScene !== 'tea_cabin' &&
-        cheganPhaseRef.current !== 'none'
+        cheganPhaseRef.current !== 'none' &&
+        cheganPhaseRef.current !== 'settled'
       ) {
         cheganPhaseRef.current = 'gone';
         cheganDoorOpenProgressRef.current = 0;
@@ -854,12 +1011,20 @@ export default function App() {
       pendingStreetSpotRef.current = null;
       pendingStreetEastSpotRef.current = null;
       pendingPastureSpotRef.current = null;
+      pendingPastureNaibaTalkRef.current = false;
       pendingTeaCabinDoorRef.current = false;
+      if (pastureAutoStartTimerRef.current !== null) {
+        clearTimeout(pastureAutoStartTimerRef.current);
+        pastureAutoStartTimerRef.current = null;
+      }
       playerRef.current.targetX = null;
       playerRef.current.targetY = null;
       playerRef.current.isMoving = false;
       playerRef.current.walkFrame = 0;
       setShelfStorageOpen(false);
+      setFishingQteOpen(false);
+      setFishingDexOpen(false);
+      setMilkBoxOpen(false);
       setSlowFadeTransition(isValleyToTeaCabin);
       setWakeFadeOpacity(1);
 
@@ -914,6 +1079,18 @@ export default function App() {
             cabinRef.current.windowOpen,
             isValleyToTeaCabin ? 2.4 : 1.8
           );
+          if (totalMilkClaimedRef.current > 0) {
+            const chegan = cheganNpcRef.current;
+            chegan.x = TEA_CABIN_CHEGAN_SETTLED.x;
+            chegan.y = TEA_CABIN_CHEGAN_SETTLED.y;
+            chegan.dir = TEA_CABIN_CHEGAN_SETTLED.dir;
+            chegan.walkFrame = 0;
+            chegan.isMoving = false;
+            cheganLeaveAlphaRef.current = 1;
+            cheganDoorOpenProgressRef.current = 0;
+            cheganDoorSoundPlayedRef.current = false;
+            cheganPhaseRef.current = 'settled';
+          }
           if (prevScene === 'tea_cabin_2f') {
             player.x = 3.85;
             player.y = 9.8;
@@ -989,6 +1166,40 @@ export default function App() {
           player.x = 8.0;
           player.y = 3.25;
           player.dir = 'down';
+
+          const naiba = pastureNaibaRef.current;
+          naiba.x = PASTURE_NAIBA_SPAWN.x;
+          naiba.y = PASTURE_NAIBA_SPAWN.y;
+          naiba.isMoving = false;
+          naiba.walkFrame = 0;
+
+          if (!pastureIntroDoneRef.current) {
+            naiba.dir = 'up';
+            const pastureChegan = pastureCheganRef.current;
+            pastureChegan.x = PASTURE_CHEGAN_SPAWN.x;
+            pastureChegan.y = PASTURE_CHEGAN_SPAWN.y;
+            pastureChegan.dir = PASTURE_CHEGAN_SPAWN.dir;
+            pastureChegan.isMoving = false;
+            pastureChegan.walkFrame = 0;
+            pastureCheganAlphaRef.current = 1;
+            pasturePhaseRef.current = 'entering';
+
+            if (pastureAutoStartTimerRef.current !== null) {
+              clearTimeout(pastureAutoStartTimerRef.current);
+            }
+            pastureAutoStartTimerRef.current = window.setTimeout(() => {
+              pastureAutoStartTimerRef.current = null;
+              if (sceneRef.current === 'pasture' && pasturePhaseRef.current === 'entering') {
+                playerRef.current.targetX = PASTURE_CHEGAN_SPAWN.playerMeetX;
+                playerRef.current.targetY = PASTURE_CHEGAN_SPAWN.playerMeetY;
+              }
+            }, 460);
+          } else {
+            naiba.dir = PASTURE_NAIBA_SPAWN.dir;
+            pastureCheganAlphaRef.current = 0;
+            pasturePhaseRef.current = 'done';
+          }
+
           showAreaBanner('奶爸的牧场');
         } else {
           soundEngine.stopTeaCabinMusic(0.5);
@@ -1087,12 +1298,12 @@ export default function App() {
       soundEngine.playClick();
       if (spotId === 'milk_crate') {
         playerRef.current.dir = 'up';
-        setDialogue({
-          speaker: '旁白',
-          text: '木箱里整整齐齐码着几瓶清晨刚送来的鲜牛奶，玻璃瓶壁上还凝着细细的水珠，纸条上写着“奶爸今早现挤”。',
-          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
-          isNarration: true,
-        });
+        playerRef.current.targetX = null;
+        playerRef.current.targetY = null;
+        keysRef.current.clear();
+        soundEngine.playClick();
+        setMilkBoxOpen(true);
+        return;
       } else if (spotId === 'street_sign') {
         playerRef.current.dir = 'down';
         setDialogue({
@@ -1154,10 +1365,184 @@ export default function App() {
     [enterScene]
   );
 
+  const handleCatchFish = useCallback((fish: PastureFishEntry) => {
+    const today = formatCatchDate(new Date());
+    setFishingDexRecords((prev) => {
+      const existing = prev[fish.id];
+      return {
+        ...prev,
+        [fish.id]: {
+          id: fish.id,
+          name: fish.name,
+          rarityLabel: fish.rarityLabel,
+          icon: fish.icon,
+          description: fish.description,
+          firstCaughtDate: existing ? existing.firstCaughtDate : today,
+          catchCount: existing ? existing.catchCount + 1 : 1,
+        },
+      };
+    });
+  }, []);
+
+  const startPastureArrivalDialogue = useCallback(() => {
+    if (pasturePhaseRef.current === 'talking' || pastureIntroDoneRef.current) return;
+    if (pastureAutoStartTimerRef.current !== null) {
+      clearTimeout(pastureAutoStartTimerRef.current);
+      pastureAutoStartTimerRef.current = null;
+    }
+    const player = playerRef.current;
+    const naiba = pastureNaibaRef.current;
+    const chegan = pastureCheganRef.current;
+
+    pasturePhaseRef.current = 'talking';
+    player.targetX = null;
+    player.targetY = null;
+    player.isMoving = false;
+    player.walkFrame = 0;
+    player.dir = 'down';
+    naiba.dir = 'up';
+    chegan.dir = 'up';
+
+    const playerPortrait = resolvePlayerPortrait(player.outfitId);
+    const entries: DialogueState[] = [
+      {
+        speaker: '奶爸',
+        text: '“社长，干，你们来了！”',
+        npcId: 'naiba_npc',
+        npcPortrait: NAIBA_PORTRAIT_PATH,
+        playerPortrait,
+      },
+      {
+        speaker: '车干',
+        text: '“又来品鉴奶爸的好奶了（喜）。”',
+        npcId: 'chegan_npc',
+        npcPortrait: CHEGAN_PORTRAIT_PATH,
+        playerPortrait,
+      },
+      {
+        speaker: '蒜泥',
+        text: '（好大的牧场）',
+        npcId: 'naiba_npc',
+        npcPortrait: NAIBA_PORTRAIT_PATH,
+        playerPortrait,
+      },
+      {
+        speaker: '奶爸',
+        text: '“以后每天都可以来我这领取一瓶鲜奶哦，别忘了。”',
+        npcId: 'naiba_npc',
+        npcPortrait: NAIBA_PORTRAIT_PATH,
+        playerPortrait,
+      },
+    ];
+
+    soundEngine.playClick();
+    dialogueQueueRef.current = entries.slice(1);
+    setDialogue(entries[0]);
+  }, []);
+
+  const beginPastureCheganDeparture = useCallback(() => {
+    pastureIntroDoneRef.current = true;
+    pastureNaibaRef.current.dir = PASTURE_NAIBA_SPAWN.dir;
+    if (pasturePhaseRef.current === 'chegan_leaving' || pasturePhaseRef.current === 'done') {
+      return;
+    }
+    const chegan = pastureCheganRef.current;
+    pasturePhaseRef.current = 'chegan_leaving';
+    chegan.dir = 'up';
+    chegan.isMoving = true;
+    chegan.walkFrame = 0;
+    pastureCheganAlphaRef.current = 1;
+    pastureCheganStepTimerRef.current = 0.2;
+  }, []);
+
+  const interactPastureNaiba = useCallback(() => {
+    const player = playerRef.current;
+    const naiba = pastureNaibaRef.current;
+    player.dir = directionToward(player.x, player.y, naiba.x, naiba.y);
+    naiba.dir = directionToward(naiba.x, naiba.y, player.x, player.y);
+
+    const playerPortrait = resolvePlayerPortrait(player.outfitId);
+    const currentDay = cabinRef.current.dayCount;
+
+    if (lastMilkClaimDayRef.current !== currentDay) {
+      lastMilkClaimDayRef.current = currentDay;
+      totalMilkClaimedRef.current += 1;
+
+      updateMilkBoxBottles((prev) => [
+        ...prev,
+        {
+          id: `milk-day-${currentDay}-${totalMilkClaimedRef.current}`,
+          obtainedDay: currentDay,
+          spoiled: false,
+        },
+      ]);
+
+      soundEngine.playSipOrEat();
+      for (let i = 0; i < 4; i++) {
+        spawnParticle(
+          naiba.x * TILE_SIZE + (Math.random() - 0.5) * 14,
+          naiba.y * TILE_SIZE - 18 - Math.random() * 6,
+          i % 2 === 0 ? 'sparkle' : 'heart',
+          (Math.random() - 0.5) * 10,
+          -14 - Math.random() * 6,
+          0.95 + Math.random() * 0.2,
+          i % 2 === 0 ? '#FFE885' : '#F46A84'
+        );
+      }
+
+      const entries: DialogueState[] = [
+        {
+          speaker: '奶爸',
+          text: `“早呀，蒜泥！这是第 ${currentDay} 天刚挤好装瓶的牧场鲜奶，我已经帮你放到茶屋门口的奶箱里啦，记得及时去取哦！”`,
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '旁白',
+          text: `今日的【牧场现挤鲜奶 ×1】已存入街道茶屋门口的奶箱（累计领取 ${totalMilkClaimedRef.current} 瓶；不会摆在博古架上，若未及时取走隔日可能会变质）。`,
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+          isNarration: true,
+        },
+      ];
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+      return;
+    }
+
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '奶爸',
+      text: `“第 ${currentDay} 天的鲜奶我已经送到你茶屋门口的奶箱里啦！记得早点回去喝，放久了可是会变质的。”`,
+      npcId: 'naiba_npc',
+      npcPortrait: NAIBA_PORTRAIT_PATH,
+      playerPortrait,
+    });
+  }, [spawnParticle, updateMilkBoxBottles]);
+
   const interactPasture = useCallback(
     (spotId: PastureInteractId) => {
       if (spotId === 'north_street') {
         enterScene('street_east');
+        return;
+      }
+      if (spotId === 'fishing_pond') {
+        playerRef.current.dir = 'left';
+        playerRef.current.targetX = null;
+        playerRef.current.targetY = null;
+        keysRef.current.clear();
+        setFishingQteOpen(true);
+        return;
+      }
+      if (spotId === 'fishing_board') {
+        playerRef.current.dir = 'up';
+        playerRef.current.targetX = null;
+        playerRef.current.targetY = null;
+        keysRef.current.clear();
+        soundEngine.playClick();
+        setFishingDexOpen(true);
         return;
       }
       if (spotId === 'dairy_cow') {
@@ -1269,39 +1654,104 @@ export default function App() {
     [triggerPlayerShock]
   );
 
-  const beginNightToMorningSleep = useCallback(() => {
-    pendingSleepTransitionRef.current = false;
+  const beginNightToMorningSleep = useCallback(
+    (fromSickRecovery = false) => {
+      pendingSleepTransitionRef.current = false;
+      isTransitioningRef.current = true;
+      keysRef.current.clear();
+      setSlowFadeTransition(false);
+      setWakeFadeOpacity(1);
+
+      if (sleepBlackHoldTimerRef.current !== null) {
+        clearTimeout(sleepBlackHoldTimerRef.current);
+      }
+      if (sleepWakeDoneTimerRef.current !== null) {
+        clearTimeout(sleepWakeDoneTimerRef.current);
+      }
+
+      sleepBlackHoldTimerRef.current = window.setTimeout(() => {
+        sleepBlackHoldTimerRef.current = null;
+        const cabin = cabinRef.current;
+        const player = playerRef.current;
+
+        cabin.dayCount += 1;
+        rollDailyMilkSpoilage(cabin.dayCount);
+        cabin.dayProgress = 0.02; // Next morning ~06:12 AM
+        cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
+        midnightChimedRef.current = false;
+        cabin.weather = pickRandomWeather();
+        weatherTimerRef.current = nextWeatherDurationSec();
+
+        // Fresh morning resets daily tiredness cooldowns
+        catCooldownUntilRef.current = 0;
+        catInteractCountRef.current = 0;
+        teaCooldownUntilRef.current = 0;
+        teaInteractCountRef.current = 0;
+
+        isSleepingInBedRef.current = false;
+        isSickInBedRef.current = false;
+        setIsSickInBedState(false);
+        player.x = TEA_CABIN_2F_BED.walkX;
+        player.y = TEA_CABIN_2F_BED.walkY;
+        player.dir = 'down';
+        player.targetX = null;
+        player.targetY = null;
+        player.isMoving = false;
+        player.walkFrame = 0;
+
+        showAreaBanner(
+          fromSickRecovery
+            ? `第 ${cabin.dayCount} 天 · 清晨（大病初愈）`
+            : `第 ${cabin.dayCount} 天 · 清晨`,
+          3200
+        );
+        setWakeFadeOpacity(0);
+
+        sleepWakeDoneTimerRef.current = window.setTimeout(() => {
+          sleepWakeDoneTimerRef.current = null;
+          isTransitioningRef.current = false;
+          if (fromSickRecovery) {
+            soundEngine.playNapChime();
+            setDialogue({
+              speaker: '蒜泥',
+              text: '“呼——在床上好好修养了一整天，肚子总算完全恢复了！以后一定记得及时从门口奶箱取走鲜奶，再也不喝变质的奶了。”',
+              playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+            });
+          }
+        }, 550);
+      }, 850);
+    },
+    [rollDailyMilkSpoilage, showAreaBanner]
+  );
+
+  const enterSickBedRestDay = useCallback(() => {
+    pendingSickBedRestRef.current = false;
     isTransitioningRef.current = true;
     keysRef.current.clear();
+    setMilkBoxOpen(false);
     setSlowFadeTransition(false);
     setWakeFadeOpacity(1);
 
-    if (sleepBlackHoldTimerRef.current !== null) {
-      clearTimeout(sleepBlackHoldTimerRef.current);
+    if (sceneTransitionTimerRef.current !== null) {
+      clearTimeout(sceneTransitionTimerRef.current);
     }
-    if (sleepWakeDoneTimerRef.current !== null) {
-      clearTimeout(sleepWakeDoneTimerRef.current);
-    }
+    sceneTransitionTimerRef.current = window.setTimeout(() => {
+      sceneTransitionTimerRef.current = null;
+      if (canvasRef.current) {
+        canvasRef.current.width = VIRTUAL_WIDTH;
+        canvasRef.current.height = VIRTUAL_HEIGHT;
+      }
+      sceneRef.current = 'tea_cabin_2f';
+      setActiveSceneState('tea_cabin_2f');
+      particlesRef.current = [];
+      soundEngine.stopTeaCabinMusic(0.5);
+      soundEngine.startMusic();
 
-    sleepBlackHoldTimerRef.current = window.setTimeout(() => {
-      sleepBlackHoldTimerRef.current = null;
       const cabin = cabinRef.current;
+      cabin.dayProgress = 0.08;
+      cabin.timeOfDay = 'morning';
+
       const player = playerRef.current;
-
-      cabin.dayCount += 1;
-      cabin.dayProgress = 0.02; // Next morning ~06:12 AM
-      cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
-      midnightChimedRef.current = false;
-      cabin.weather = pickRandomWeather();
-      weatherTimerRef.current = nextWeatherDurationSec();
-
-      // Fresh morning resets daily tiredness cooldowns
-      catCooldownUntilRef.current = 0;
-      catInteractCountRef.current = 0;
-      teaCooldownUntilRef.current = 0;
-      teaInteractCountRef.current = 0;
-
-      isSleepingInBedRef.current = false;
       player.x = TEA_CABIN_2F_BED.walkX;
       player.y = TEA_CABIN_2F_BED.walkY;
       player.dir = 'down';
@@ -1310,15 +1760,168 @@ export default function App() {
       player.isMoving = false;
       player.walkFrame = 0;
 
-      showAreaBanner(`第 ${cabin.dayCount} 天 · 清晨`, 3200);
-      setWakeFadeOpacity(0);
+      isSleepingInBedRef.current = true;
+      isSickInBedRef.current = true;
+      setIsSickInBedState(true);
+      sleepZzzTimerRef.current = 0.9;
 
-      sleepWakeDoneTimerRef.current = window.setTimeout(() => {
-        sleepWakeDoneTimerRef.current = null;
-        isTransitioningRef.current = false;
-      }, 550);
-    }, 850);
+      showAreaBanner('生病中 · 在床上修养一天', 3400);
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setWakeFadeOpacity(0);
+          isTransitioningRef.current = false;
+          const playerPortrait = resolvePlayerPortrait(player.outfitId);
+          const entries: DialogueState[] = [
+            {
+              speaker: '旁白',
+              text: '你捂着翻腾作痛的肚子回到茶室二楼，额头上敷了条凉丝丝的湿毛巾，虚弱地钻进了被窝里。',
+              playerPortrait,
+              isNarration: true,
+            },
+            {
+              speaker: '蒜泥',
+              text: '“好难受……今天看来必须在床上修养一天了，现在完全没有力气下床。”',
+              playerPortrait,
+            },
+          ];
+          soundEngine.playStomachRumble();
+          dialogueQueueRef.current = entries.slice(1);
+          setDialogue(entries[0]);
+        });
+      });
+    }, 520);
   }, [showAreaBanner]);
+
+  const showCannotLeaveBedNotice = useCallback(() => {
+    const now = performance.now();
+    if (now - lastCannotLeaveBedNoticeRef.current < 900) return;
+    lastCannotLeaveBedNoticeRef.current = now;
+    soundEngine.playStomachRumble();
+    setDialogue({
+      speaker: '蒜泥',
+      text: '“唔……现在还在生病拉肚子，浑身一点力气也没有，修养期间无法下床……先点击床铺或按 E 键继续在床上休息吧。”',
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+    });
+  }, []);
+
+  const advanceSickBedRestStory = useCallback(() => {
+    if (!isSickInBedRef.current || isTransitioningRef.current || dialogueRef.current) return;
+    const cabin = cabinRef.current;
+    cabin.dayProgress = 0.66;
+    cabin.timeOfDay = 'sunset';
+
+    const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+    pendingSickRecoveryFinishRef.current = true;
+    const entries: DialogueState[] = [
+      {
+        speaker: '旁白',
+        text: '漫长的午后慢慢滑向黄昏。三花小猫轻手轻脚跃上床尾蜷成一团陪着你；车干得知消息后，也悄悄在门口留了一壶温水与几片苏打饼干。',
+        playerPortrait,
+        isNarration: true,
+      },
+      {
+        speaker: '车干',
+        text: '“社长，喝了变质的奶最伤肠胃，今天就安心在床上躺一整天吧！铺子里的事交给我和奶爸照看就好。”',
+        npcId: 'chegan_npc',
+        npcPortrait: CHEGAN_PORTRAIT_PATH,
+        playerPortrait,
+      },
+      {
+        speaker: '旁白',
+        text: '夜色温柔地漫进窗棂，喝完温水后腹部的绞痛终于逐渐消散。你在松软的棉被中沉沉睡去，直到次日清晨……',
+        playerPortrait,
+        isNarration: true,
+        sickRecoveryFinishOnClose: true,
+      },
+    ];
+    soundEngine.playClick();
+    dialogueQueueRef.current = entries.slice(1);
+    setDialogue(entries[0]);
+  }, []);
+
+  const handleDrinkMilkBottle = useCallback(
+    (bottleId: string) => {
+      const target = milkBoxBottlesRef.current.find((b) => b.id === bottleId);
+      if (!target) return;
+      updateMilkBoxBottles((prev) => prev.filter((b) => b.id !== bottleId));
+      setMilkBoxOpen(false);
+
+      const player = playerRef.current;
+      const playerPortrait = resolvePlayerPortrait(player.outfitId);
+
+      if (!target.spoiled) {
+        soundEngine.playSipOrEat();
+        for (let i = 0; i < 4; i++) {
+          spawnParticle(
+            player.x * TILE_SIZE + (Math.random() - 0.5) * 12,
+            player.y * TILE_SIZE - 16 - Math.random() * 6,
+            i % 2 === 0 ? 'heart' : 'sparkle',
+            (Math.random() - 0.5) * 8,
+            -12 - Math.random() * 6,
+            0.9,
+            i % 2 === 0 ? '#F46A84' : '#FFF4B8'
+          );
+        }
+        setDialogue({
+          speaker: '蒜泥',
+          text: `“咕咚咕咚——第 ${target.obtainedDay} 天的牧场鲜奶还是那么香醇冰凉，喝完瞬间觉得神清气爽！”`,
+          playerPortrait,
+        });
+        return;
+      }
+
+      // Drinking spoiled milk carries a probabilistic risk of getting sick & diarrhea
+      const gotSick = Math.random() < 0.65;
+      soundEngine.playStomachRumble();
+      triggerPlayerShock();
+
+      if (!gotSick) {
+        setDialogue({
+          speaker: '蒜泥',
+          text: '“噗……好酸好怪的味道！肚子咕噜咕噜抗议了好半天，幸好好像勉强扛过去了……下次绝对不能再喝变质的奶了！”',
+          playerPortrait,
+          shockEffect: true,
+        });
+        return;
+      }
+
+      pendingSickBedRestRef.current = true;
+      const entries: DialogueState[] = [
+        {
+          speaker: '旁白',
+          text: '喝下这瓶已经变质的牛奶后没过多久，腹中忽然涌起一阵剧烈的绞痛，冷汗瞬间浸湿了额角……',
+          playerPortrait,
+          isNarration: true,
+        },
+        {
+          speaker: '蒜泥',
+          text: '“唔——糟糕！吃坏肚子闹起拉肚子来了，浑身软绵绵的一点力气也没有……得赶紧回茶室二楼躺下修养才行！”',
+          playerPortrait,
+          shockEffect: true,
+          sickBedRestOnClose: true,
+        },
+      ];
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+    },
+    [spawnParticle, triggerPlayerShock, updateMilkBoxBottles]
+  );
+
+  const handleDiscardMilkBottle = useCallback(
+    (bottleId: string) => {
+      updateMilkBoxBottles((prev) => prev.filter((b) => b.id !== bottleId));
+      setMilkBoxOpen(false);
+      soundEngine.playWaterSplash();
+      setDialogue({
+        speaker: '旁白',
+        text: '把发酸变质的牛奶妥善倒掉了，以后每日从牧场领完鲜奶可要记得尽早回来喝掉哦。',
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+        isNarration: true,
+      });
+    },
+    [updateMilkBoxBottles]
+  );
 
   const startCheganDialogue = useCallback(() => {
     if (
@@ -1366,7 +1969,13 @@ export default function App() {
   }, []);
 
   const beginCheganDeparture = useCallback(() => {
-    if (cheganPhaseRef.current === 'leaving' || cheganPhaseRef.current === 'gone') return;
+    if (
+      cheganPhaseRef.current === 'leaving' ||
+      cheganPhaseRef.current === 'gone' ||
+      cheganPhaseRef.current === 'settled'
+    ) {
+      return;
+    }
     const chegan = cheganNpcRef.current;
     cheganPhaseRef.current = 'leaving';
     chegan.dir = 'down';
@@ -1375,6 +1984,111 @@ export default function App() {
     cheganLeaveAlphaRef.current = 1;
     cheganDoorSoundPlayedRef.current = false;
     cheganStepTimerRef.current = 0.22;
+  }, []);
+
+  const startCheganTeaCeremony = useCallback(() => {
+    pendingCheganTeaCeremonyRef.current = false;
+    cheganCupClaimedRef.current = true;
+    isTransitioningRef.current = true;
+    keysRef.current.clear();
+
+    setShelfItems((prev) =>
+      upsertShelfItem(prev, {
+        id: 'chegan_master_cup',
+        name: '车干的主人杯',
+        category: '纪念品',
+        description:
+          '青花云纹描金边瓷杯，杯壁绘有翻涌浪云纹样。车干赠予你的茶屋纪念品，陈列在博古架上可点击查看大图。',
+        icon: '🍵',
+        imageUrl: CHEGAN_MASTER_CUP_IMAGE_PATH,
+      })
+    );
+
+    for (const timerId of teaCeremonyTimersRef.current) {
+      clearTimeout(timerId);
+    }
+    teaCeremonyTimersRef.current = [];
+
+    setSlowFadeTransition(false);
+    setWakeFadeOpacity(1);
+
+    const tShowCaption = window.setTimeout(() => {
+      setBlackScreenCaption('愉快地品茗，众宾欢也。');
+      soundEngine.playTeaPourAndCupClink();
+    }, 460);
+
+    const tFadeBack = window.setTimeout(() => {
+      setBlackScreenCaption(null);
+      setWakeFadeOpacity(0);
+    }, 2950);
+
+    const tFinish = window.setTimeout(() => {
+      teaCeremonyTimersRef.current = [];
+      isTransitioningRef.current = false;
+      cheganNpcRef.current.dir = TEA_CABIN_CHEGAN_SETTLED.dir;
+      soundEngine.playNapChime();
+      setDialogue({
+        speaker: '',
+        text: '获得“车干的主人杯”',
+        isNarration: true,
+      });
+    }, 3480);
+
+    teaCeremonyTimersRef.current = [tShowCaption, tFadeBack, tFinish];
+  }, []);
+
+  const interactSettledChegan = useCallback(() => {
+    if (cheganPhaseRef.current !== 'settled') return;
+    const chegan = cheganNpcRef.current;
+    const player = playerRef.current;
+    player.targetX = null;
+    player.targetY = null;
+    player.isMoving = false;
+    player.walkFrame = 0;
+    player.dir = directionToward(player.x, player.y, chegan.x, chegan.y);
+    chegan.dir = directionToward(chegan.x, chegan.y, player.x, player.y);
+
+    const playerPortrait = resolvePlayerPortrait(player.outfitId);
+    if (!cheganCupClaimedRef.current) {
+      const entries: DialogueState[] = [
+        {
+          speaker: '车干',
+          text: '“社长，泡茶吗？”',
+          npcId: chegan.id,
+          npcPortrait: CHEGAN_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '蒜泥',
+          text: '“泡！今天喝什么？”',
+          npcId: chegan.id,
+          npcPortrait: CHEGAN_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '车干',
+          text: '“就喝乌东单丛吧，这是大家的最爱啊。”',
+          npcId: chegan.id,
+          npcPortrait: CHEGAN_PORTRAIT_PATH,
+          playerPortrait,
+          cheganTeaCeremonyOnClose: true,
+        },
+      ];
+      pendingCheganTeaCeremonyRef.current = false;
+      soundEngine.playClick();
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+      return;
+    }
+
+    soundEngine.playClick();
+    setDialogue({
+      speaker: '车干',
+      text: '“那只青花主人杯就摆在博古架上，社长想仔细端详花纹的话，随时打开博古架查看大图就好。”',
+      npcId: chegan.id,
+      npcPortrait: CHEGAN_PORTRAIT_PATH,
+      playerPortrait,
+    });
   }, []);
 
   const teleportToTeaCabinCheganEvent = useCallback(() => {
@@ -1390,6 +2104,8 @@ export default function App() {
     window.setTimeout(() => soundEngine.playFootstep(), 140);
 
     setShelfStorageOpen(false);
+    setFishingQteOpen(false);
+    setFishingDexOpen(false);
     setSlowFadeTransition(false);
     setWakeFadeOpacity(1);
 
@@ -1478,6 +2194,13 @@ export default function App() {
     if (pendingSleepTransitionRef.current) {
       beginNightToMorningSleep();
     }
+    if (pendingSickBedRestRef.current) {
+      enterSickBedRestDay();
+    }
+    if (pendingSickRecoveryFinishRef.current) {
+      pendingSickRecoveryFinishRef.current = false;
+      beginNightToMorningSleep(true);
+    }
     if (pendingTeleportToCheganRef.current) {
       pendingTeleportToCheganRef.current = false;
       teleportToTeaCabinCheganEvent();
@@ -1485,6 +2208,14 @@ export default function App() {
     if (pendingCheganLeaveRef.current || cheganPhaseRef.current === 'talking') {
       pendingCheganLeaveRef.current = false;
       beginCheganDeparture();
+    }
+    if (pendingCheganTeaCeremonyRef.current) {
+      startCheganTeaCeremony();
+    } else if (cheganPhaseRef.current === 'settled') {
+      cheganNpcRef.current.dir = TEA_CABIN_CHEGAN_SETTLED.dir;
+    }
+    if (pasturePhaseRef.current === 'talking') {
+      beginPastureCheganDeparture();
     }
     if (sceneRef.current === 'valley' && !valleyFlyoverStartedRef.current) {
       valleyFlyoverStartedRef.current = true;
@@ -1494,6 +2225,9 @@ export default function App() {
   }, [
     beginCheganDeparture,
     beginNightToMorningSleep,
+    beginPastureCheganDeparture,
+    enterSickBedRestDay,
+    startCheganTeaCeremony,
     teleportToTeaCabinCheganEvent,
     unlockCabinExitDoor,
   ]);
@@ -1518,6 +2252,15 @@ export default function App() {
       }
       if (nextEntry.cheganLeaveOnClose) {
         pendingCheganLeaveRef.current = true;
+      }
+      if (nextEntry.cheganTeaCeremonyOnClose) {
+        pendingCheganTeaCeremonyRef.current = true;
+      }
+      if (nextEntry.sickBedRestOnClose) {
+        pendingSickBedRestRef.current = true;
+      }
+      if (nextEntry.sickRecoveryFinishOnClose) {
+        pendingSickRecoveryFinishRef.current = true;
       }
       if (nextEntry.playDownstairsFootsteps) {
         notebookStoryTriggeredRef.current = true;
@@ -1753,7 +2496,7 @@ export default function App() {
     );
     soundEngine.playClick();
     const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
-    if (!notebookStoryTriggeredRef.current) {
+    if (!notebookStoryTriggeredRef.current && totalMilkClaimedRef.current === 0) {
       dialogueQueueRef.current = [
         {
           speaker: '旁白',
@@ -2028,13 +2771,23 @@ export default function App() {
   }, [spawnParticle]);
 
   const triggerInteraction = useCallback(() => {
-    if (isTransitioningRef.current) return;
+    if (
+      isTransitioningRef.current ||
+      fishingQteOpenRef.current ||
+      fishingDexOpenRef.current ||
+      milkBoxOpenRef.current
+    )
+      return;
     if (shelfStorageOpenRef.current) {
       closeTeaCabinShelf();
       return;
     }
     if (dialogueRef.current) {
       advanceDialogue();
+      return;
+    }
+    if (isSickInBedRef.current) {
+      advanceSickBedRestStory();
       return;
     }
     if (isSleepingInBedRef.current) return;
@@ -2069,8 +2822,15 @@ export default function App() {
         interactStreetEast(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
+      const naiba = pastureNaibaRef.current;
+      const distNaiba = Math.hypot(player.x - naiba.x, player.y - naiba.y);
       const spotId = findNearestPastureSpot(player.x, player.y);
-      if (spotId) {
+      const spotObj = spotId ? PASTURE_INTERACTABLES.find((s) => s.id === spotId) : null;
+      const distSpot = spotObj ? Math.hypot(player.x - spotObj.x, player.y - spotObj.y) : Infinity;
+
+      if (distNaiba <= PASTURE_NAIBA_SPAWN.interactRadius && distNaiba <= distSpot) {
+        interactPastureNaiba();
+      } else if (spotId) {
         interactPasture(spotId);
       }
     } else if (sceneRef.current === 'tea_cabin') {
@@ -2080,6 +2840,14 @@ export default function App() {
           TEA_CABIN_CHEGAN_SPAWN.interactRadius
       ) {
         startCheganDialogue();
+        return;
+      }
+      if (
+        cheganPhaseRef.current === 'settled' &&
+        Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+          TEA_CABIN_CHEGAN_SETTLED.interactRadius
+      ) {
+        interactSettledChegan();
         return;
       }
       if (
@@ -2269,6 +3037,7 @@ export default function App() {
     }
   }, [
     advanceDialogue,
+    advanceSickBedRestStory,
     closeTeaCabinShelf,
     enterScene,
     inspectTeaCabin2FCatTree,
@@ -2282,6 +3051,8 @@ export default function App() {
     inspectTeaCabinTable,
     interactCourtyard,
     interactPasture,
+    interactPastureNaiba,
+    interactSettledChegan,
     interactStreet,
     interactStreetEast,
     interactTeaCabin2FBed,
@@ -2337,7 +3108,12 @@ export default function App() {
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
         e.preventDefault();
       }
-      if (showIntroRef.current) {
+      if (
+        showIntroRef.current ||
+        fishingQteOpenRef.current ||
+        fishingDexOpenRef.current ||
+        milkBoxOpenRef.current
+      ) {
         return;
       }
       if (key === 'e' || key === ' ' || key === 'enter') {
@@ -2352,6 +3128,16 @@ export default function App() {
           return;
         }
         closeDialogue();
+        return;
+      }
+      if (isSickInBedRef.current) {
+        if (
+          !e.repeat &&
+          !dialogueRef.current &&
+          ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)
+        ) {
+          showCannotLeaveBedNotice();
+        }
         return;
       }
       if (
@@ -2395,7 +3181,15 @@ export default function App() {
       soundEngine.stopTeaCabinMusic(0.15);
       soundEngine.setRainAmbience(false);
     };
-  }, [closeDialogue, closeTeaCabinShelf, cycleTimeOfDay, cycleWeather, toggleHat, triggerInteraction]);
+  }, [
+    closeDialogue,
+    closeTeaCabinShelf,
+    cycleTimeOfDay,
+    cycleWeather,
+    showCannotLeaveBedNotice,
+    toggleHat,
+    triggerInteraction,
+  ]);
 
   // Main 60fps Game & Render Loop
   useEffect(() => {
@@ -2413,8 +3207,10 @@ export default function App() {
       const keys = keysRef.current;
 
       const cutsceneLocked =
-        sceneRef.current === 'tea_cabin' &&
-        (cheganPhaseRef.current === 'entering' || cheganPhaseRef.current === 'talking');
+        (sceneRef.current === 'tea_cabin' &&
+          (cheganPhaseRef.current === 'entering' || cheganPhaseRef.current === 'talking')) ||
+        (sceneRef.current === 'pasture' &&
+          (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking'));
 
       let moveX = 0;
       let moveY = 0;
@@ -2422,6 +3218,9 @@ export default function App() {
         !isTransitioningRef.current &&
         !isSleepingInBedRef.current &&
         !shelfStorageOpenRef.current &&
+        !fishingQteOpenRef.current &&
+        !fishingDexOpenRef.current &&
+        !milkBoxOpenRef.current &&
         !cutsceneLocked &&
         sceneRef.current !== 'valley'
       ) {
@@ -2436,6 +3235,7 @@ export default function App() {
         player.targetY = null;
         pendingTalkRef.current = false;
         pendingCheganTalkRef.current = false;
+        pendingPastureNaibaTalkRef.current = false;
         pendingExitDoorRef.current = false;
         pendingWindowRef.current = false;
         pendingStairsRef.current = false;
@@ -2467,6 +3267,9 @@ export default function App() {
       } else if (
         !isTransitioningRef.current &&
         !shelfStorageOpenRef.current &&
+        !fishingQteOpenRef.current &&
+        !fishingDexOpenRef.current &&
+        !milkBoxOpenRef.current &&
         player.targetX !== null &&
         player.targetY !== null
       ) {
@@ -2484,9 +3287,21 @@ export default function App() {
             cheganPhaseRef.current === 'entering'
           ) {
             startCheganDialogue();
+          } else if (
+            sceneRef.current === 'pasture' &&
+            pasturePhaseRef.current === 'entering'
+          ) {
+            startPastureArrivalDialogue();
           } else if (pendingCheganTalkRef.current) {
             pendingCheganTalkRef.current = false;
-            startCheganDialogue();
+            if (cheganPhaseRef.current === 'settled') {
+              interactSettledChegan();
+            } else {
+              startCheganDialogue();
+            }
+          } else if (pendingPastureNaibaTalkRef.current) {
+            pendingPastureNaibaTalkRef.current = false;
+            interactPastureNaiba();
           } else if (pendingExitDoorRef.current) {
             pendingExitDoorRef.current = false;
             enterScene('courtyard');
@@ -2592,11 +3407,21 @@ export default function App() {
           catPoseRef.current !== 'climbing' ||
           catPoseElapsedRef.current < 0.08 * catPoseDurationRef.current ||
           catPoseElapsedRef.current > 0.92 * catPoseDurationRef.current;
-        const blockingChegan =
+        const blockingExtraNpcs: NpcState[] =
           activeScene === 'tea_cabin' &&
-          (cheganPhaseRef.current === 'waiting' || cheganPhaseRef.current === 'talking')
-            ? cheganNpcRef.current
-            : null;
+          (cheganPhaseRef.current === 'waiting' ||
+            cheganPhaseRef.current === 'talking' ||
+            cheganPhaseRef.current === 'settled')
+            ? [cheganNpcRef.current]
+            : activeScene === 'pasture'
+            ? [
+                pastureNaibaRef.current,
+                ...(pasturePhaseRef.current === 'entering' ||
+                pasturePhaseRef.current === 'talking'
+                  ? [pastureCheganRef.current]
+                  : []),
+              ]
+            : [];
 
         let moved = false;
         if (
@@ -2607,7 +3432,7 @@ export default function App() {
             activeScene,
             cabin.dressingCurtainClosed,
             catOnFloor,
-            blockingChegan
+            blockingExtraNpcs
           )
         ) {
           player.x += stepX;
@@ -2621,7 +3446,7 @@ export default function App() {
             activeScene,
             cabin.dressingCurtainClosed,
             catOnFloor,
-            blockingChegan
+            blockingExtraNpcs
           )
         ) {
           player.y += stepY;
@@ -2909,14 +3734,21 @@ export default function App() {
           } else if (
             activeScene === 'tea_cabin' &&
             pendingCheganTalkRef.current &&
-            cheganPhaseRef.current === 'waiting' &&
-            Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
-              TEA_CABIN_CHEGAN_SPAWN.interactRadius
+            ((cheganPhaseRef.current === 'waiting' &&
+              Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+                TEA_CABIN_CHEGAN_SPAWN.interactRadius) ||
+              (cheganPhaseRef.current === 'settled' &&
+                Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+                  TEA_CABIN_CHEGAN_SETTLED.interactRadius))
           ) {
             player.targetX = null;
             player.targetY = null;
             pendingCheganTalkRef.current = false;
-            startCheganDialogue();
+            if (cheganPhaseRef.current === 'settled') {
+              interactSettledChegan();
+            } else {
+              startCheganDialogue();
+            }
           } else if (
             activeScene === 'tea_cabin' &&
             pendingTeaCabinDoorRef.current &&
@@ -3054,6 +3886,40 @@ export default function App() {
         }
       }
 
+      // Advance Che Gan north-gate departure animation in pasture
+      if (sceneRef.current === 'pasture' && pasturePhaseRef.current === 'chegan_leaving') {
+        const pastureChegan = pastureCheganRef.current;
+        pastureChegan.dir = 'up';
+        pastureChegan.isMoving = true;
+        pastureChegan.walkFrame += dt * 16;
+        pastureChegan.y -= 2.25 * dt;
+
+        pastureCheganStepTimerRef.current += dt;
+        if (pastureCheganStepTimerRef.current >= 0.28) {
+          pastureCheganStepTimerRef.current = 0;
+          soundEngine.playFootstep();
+          spawnParticle(
+            pastureChegan.x * TILE_SIZE + (Math.random() - 0.5) * 4,
+            pastureChegan.y * TILE_SIZE,
+            'dust',
+            0,
+            4,
+            0.36
+          );
+        }
+
+        if (pastureChegan.y <= 3.35) {
+          pastureCheganAlphaRef.current = Math.max(0, (pastureChegan.y - 2.35) / 1.0);
+        }
+
+        if (pastureChegan.y <= PASTURE_CHEGAN_SPAWN.exitY) {
+          pastureChegan.isMoving = false;
+          pastureChegan.walkFrame = 0;
+          pastureCheganAlphaRef.current = 0;
+          pasturePhaseRef.current = 'done';
+        }
+      }
+
       // Update particles
       const alive: Particle[] = [];
       for (const p of particlesRef.current) {
@@ -3116,6 +3982,7 @@ export default function App() {
         const nextProgress = cabin.dayProgress + dt / STARDEW_DAY_SECONDS;
         if (nextProgress >= 1) {
           cabin.dayCount += 1;
+          rollDailyMilkSpoilage(cabin.dayCount);
         }
         cabin.dayProgress = nextProgress % 1;
         cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
@@ -3254,10 +4121,35 @@ export default function App() {
           ? findNearestStreetEastSpot(player.x, player.y)
           : null;
 
-      const nearPastureSpot =
-        sceneRef.current === 'pasture' && !dialogueRef.current
+      const pastureCutsceneActive =
+        pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking';
+      const rawNearPastureSpot =
+        sceneRef.current === 'pasture' &&
+        !pastureCutsceneActive &&
+        !dialogueRef.current &&
+        !fishingQteOpenRef.current &&
+        !fishingDexOpenRef.current
           ? findNearestPastureSpot(player.x, player.y)
           : null;
+      const distToPastureNaiba = Math.hypot(
+        player.x - pastureNaibaRef.current.x,
+        player.y - pastureNaibaRef.current.y
+      );
+      const rawSpotObj = rawNearPastureSpot
+        ? PASTURE_INTERACTABLES.find((s) => s.id === rawNearPastureSpot)
+        : null;
+      const distToRawSpot = rawSpotObj
+        ? Math.hypot(player.x - rawSpotObj.x, player.y - rawSpotObj.y)
+        : Infinity;
+      const nearPastureNaiba =
+        sceneRef.current === 'pasture' &&
+        !pastureCutsceneActive &&
+        !dialogueRef.current &&
+        !fishingQteOpenRef.current &&
+        !fishingDexOpenRef.current &&
+        distToPastureNaiba <= PASTURE_NAIBA_SPAWN.interactRadius &&
+        distToPastureNaiba <= distToRawSpot;
+      const nearPastureSpot = nearPastureNaiba ? null : rawNearPastureSpot;
 
       const nearTeaCabinDoor =
         sceneRef.current === 'tea_cabin' &&
@@ -3665,13 +4557,17 @@ export default function App() {
               cabin
             );
           } else if (sceneRef.current === 'street') {
+            const bottles = milkBoxBottlesRef.current;
+            const freshCount = bottles.filter((b) => !b.spoiled).length;
+            const spoiledCount = bottles.length - freshCount;
             renderStreetScene(
               ctx,
               player,
               particlesRef.current,
               nearStreetSpot,
               timeSec,
-              cabin
+              cabin,
+              { freshCount, spoiledCount }
             );
           } else if (sceneRef.current === 'street_east') {
             renderStreetEastScene(
@@ -3683,26 +4579,46 @@ export default function App() {
               cabin
             );
           } else if (sceneRef.current === 'pasture') {
+            const pastureCheganVisible =
+              pasturePhaseRef.current === 'entering' ||
+              pasturePhaseRef.current === 'talking' ||
+              pasturePhaseRef.current === 'chegan_leaving';
             renderPastureScene(
               ctx,
               player,
               particlesRef.current,
               nearPastureSpot,
               timeSec,
-              cabin
+              cabin,
+              fishingQteOpenRef.current,
+              Object.keys(fishingDexRecordsRef.current).length,
+              {
+                naiba: pastureNaibaRef.current,
+                chegan: pastureCheganRef.current,
+                cheganVisible: pastureCheganVisible,
+                cheganOpacity: pastureCheganAlphaRef.current,
+                nearNaiba: nearPastureNaiba,
+                dailyMilkAvailable:
+                  pastureIntroDoneRef.current &&
+                  lastMilkClaimDayRef.current !== cabin.dayCount,
+              }
             );
           } else if (sceneRef.current === 'tea_cabin') {
             const cheganVisible =
               cheganPhaseRef.current === 'entering' ||
               cheganPhaseRef.current === 'waiting' ||
               cheganPhaseRef.current === 'talking' ||
-              cheganPhaseRef.current === 'leaving';
+              cheganPhaseRef.current === 'leaving' ||
+              cheganPhaseRef.current === 'settled';
             const nearCheganNpc =
-              cheganPhaseRef.current === 'waiting' &&
               !dialogueRef.current &&
               !shelfStorageOpenRef.current &&
-              Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
-                TEA_CABIN_CHEGAN_SPAWN.interactRadius;
+              ((cheganPhaseRef.current === 'waiting' &&
+                Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+                  TEA_CABIN_CHEGAN_SPAWN.interactRadius) ||
+                (cheganPhaseRef.current === 'settled' &&
+                  Math.hypot(player.x - cheganNpcRef.current.x, player.y - cheganNpcRef.current.y) <=
+                    TEA_CABIN_CHEGAN_SETTLED.interactRadius));
             renderTeaCabinScene(
               ctx,
               player,
@@ -3759,7 +4675,8 @@ export default function App() {
               isSleepingInBedRef.current,
               windowCurtainProgressRef.current,
               nearTeaCabin2FWindowCurtain,
-              nearTeaCabin2FNotebook
+              nearTeaCabin2FNotebook,
+              isSickInBedRef.current
             );
           } else {
             renderValleyScene(
@@ -3792,6 +4709,8 @@ export default function App() {
     inspectTeaCabinTable,
     interactCourtyard,
     interactPasture,
+    interactPastureNaiba,
+    interactSettledChegan,
     interactStreet,
     interactStreetEast,
     interactTeaCabin2FBed,
@@ -3800,8 +4719,10 @@ export default function App() {
     interactTeaCabin2FMirror,
     interactTeaCabin2FWardrobe,
     openTeaCabinShelf,
+    rollDailyMilkSpoilage,
     spawnParticle,
     startCheganDialogue,
+    startPastureArrivalDialogue,
     talkToNpc,
     toggleTeaCabin2FCurtain,
     toggleTeaCabin2FFloorLamp,
@@ -3937,13 +4858,28 @@ export default function App() {
   };
 
   const isPointOnTeaCabinChegan = (tx: number, ty: number) => {
-    if (cheganPhaseRef.current !== 'waiting') return false;
+    if (cheganPhaseRef.current !== 'waiting' && cheganPhaseRef.current !== 'settled') {
+      return false;
+    }
     const chegan = cheganNpcRef.current;
     return (
       tx >= chegan.x - 0.65 &&
       tx <= chegan.x + 0.65 &&
       ty >= chegan.y - 1.5 &&
       ty <= chegan.y + 0.25
+    );
+  };
+
+  const isPointOnPastureNaiba = (tx: number, ty: number) => {
+    if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') {
+      return false;
+    }
+    const naiba = pastureNaibaRef.current;
+    return (
+      tx >= naiba.x - 0.65 &&
+      tx <= naiba.x + 0.65 &&
+      ty >= naiba.y - 1.5 &&
+      ty <= naiba.y + 0.25
     );
   };
 
@@ -3990,6 +4926,8 @@ export default function App() {
     if (tx >= 1.1 && tx <= 5.5 && ty >= 0.8 && ty <= 4.15) return 'barn_door';
     if (tx >= 5.6 && tx <= 6.85 && ty >= 2.8 && ty <= 4.1) return 'milk_cans';
     if (tx >= 10.6 && tx <= 14.5 && ty >= 2.9 && ty <= 4.5) return 'hay_bales';
+    if (tx >= 1.4 && tx <= 4.8 && ty >= 8.2 && ty <= 10.3) return 'fishing_pond';
+    if (tx >= 6.0 && tx <= 7.65 && ty >= 8.35 && ty <= 10.05) return 'fishing_board';
     if (
       (tx >= 4.2 && tx <= 6.2 && ty >= 6.3 && ty <= 7.8) ||
       (tx >= 10.5 && tx <= 12.3 && ty >= 6.8 && ty <= 8.2)
@@ -4000,9 +4938,25 @@ export default function App() {
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (isTransitioningRef.current || shelfStorageOpenRef.current) return;
+    if (
+      isTransitioningRef.current ||
+      shelfStorageOpenRef.current ||
+      fishingQteOpenRef.current ||
+      fishingDexOpenRef.current ||
+      milkBoxOpenRef.current
+    )
+      return;
     if (dialogue) {
       advanceDialogue();
+      return;
+    }
+    if (isSickInBedRef.current) {
+      const sickCoords = getTileCoords(e);
+      if (sickCoords && isPointOnTeaCabin2FBed(sickCoords.tx, sickCoords.ty)) {
+        advanceSickBedRestStory();
+      } else {
+        showCannotLeaveBedNotice();
+      }
       return;
     }
     if (isSleepingInBedRef.current) return;
@@ -4090,7 +5044,15 @@ export default function App() {
           player.x - cheganNpcRef.current.x,
           player.y - cheganNpcRef.current.y
         );
-        if (dist <= TEA_CABIN_CHEGAN_SPAWN.interactRadius) {
+        if (cheganPhaseRef.current === 'settled') {
+          if (dist <= TEA_CABIN_CHEGAN_SETTLED.interactRadius) {
+            interactSettledChegan();
+          } else {
+            player.targetX = TEA_CABIN_CHEGAN_SETTLED.meetX;
+            player.targetY = TEA_CABIN_CHEGAN_SETTLED.meetY;
+            pendingCheganTalkRef.current = true;
+          }
+        } else if (dist <= TEA_CABIN_CHEGAN_SPAWN.interactRadius) {
           startCheganDialogue();
         } else {
           player.targetX = TEA_CABIN_CHEGAN_SPAWN.playerMeetX;
@@ -4521,8 +5483,24 @@ export default function App() {
     }
 
     if (sceneRef.current === 'pasture') {
+      if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
+      if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
+        pendingPastureSpotRef.current = null;
+        const naiba = pastureNaibaRef.current;
+        const dist = Math.hypot(player.x - naiba.x, player.y - naiba.y);
+        if (dist <= PASTURE_NAIBA_SPAWN.interactRadius) {
+          interactPastureNaiba();
+        } else {
+          player.targetX = naiba.x;
+          player.targetY = naiba.y + 0.9;
+          pendingPastureNaibaTalkRef.current = true;
+        }
+        return;
+      }
+
       const spotId = getPastureClickedSpot(coords.tx, coords.ty);
       if (spotId) {
+        pendingPastureNaibaTalkRef.current = false;
         const spot = PASTURE_INTERACTABLES.find((s) => s.id === spotId);
         if (spot) {
           const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
@@ -4537,6 +5515,7 @@ export default function App() {
         }
       }
 
+      pendingPastureNaibaTalkRef.current = false;
       pendingPastureSpotRef.current = null;
       player.targetX = Math.max(1.15, Math.min(14.85, coords.tx));
       player.targetY = Math.max(2.65, Math.min(10.65, coords.ty));
@@ -4566,7 +5545,12 @@ export default function App() {
   };
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (shelfStorageOpenRef.current) {
+    if (
+      shelfStorageOpenRef.current ||
+      fishingQteOpenRef.current ||
+      fishingDexOpenRef.current ||
+      milkBoxOpenRef.current
+    ) {
       setIsHoveringInteractive(false);
       return;
     }
@@ -4583,7 +5567,10 @@ export default function App() {
     } else if (sceneRef.current === 'street_east') {
       setIsHoveringInteractive(getStreetEastClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
-      setIsHoveringInteractive(getPastureClickedSpot(coords.tx, coords.ty) !== null);
+      setIsHoveringInteractive(
+        isPointOnPastureNaiba(coords.tx, coords.ty) ||
+          getPastureClickedSpot(coords.tx, coords.ty) !== null
+      );
     } else if (sceneRef.current === 'tea_cabin') {
       setIsHoveringInteractive(
         isPointOnTeaCabinDoor(coords.tx, coords.ty) ||
@@ -4619,6 +5606,12 @@ export default function App() {
   };
 
   const holdDirection = (key: string, down: boolean) => {
+    if (down && isSickInBedRef.current) {
+      if (!dialogueRef.current) {
+        showCannotLeaveBedNotice();
+      }
+      return;
+    }
     if (down) {
       keysRef.current.add(key);
     } else {
@@ -4703,6 +5696,14 @@ export default function App() {
             />
           )}
 
+          {!showIntro && blackScreenCaption && (
+            <div className="pointer-events-none absolute inset-0 z-[45] flex items-center justify-center px-6">
+              <p className="text-base sm:text-xl font-medium tracking-[0.18em] text-white text-center drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
+                {blackScreenCaption}
+              </p>
+            </div>
+          )}
+
           {!showIntro && areaBanner && !(dialogue?.position === 'top') && (
             <div className="pointer-events-none absolute top-3.5 right-3.5 sm:top-4 sm:right-4 z-30 stardew-panel px-4 py-1.5 rounded-sm text-xs sm:text-sm font-bold tracking-wider text-[#5b2a10] shadow-md">
               {areaBanner}
@@ -4738,15 +5739,17 @@ export default function App() {
                 />
               )}
               <div className="relative z-20 stardew-panel px-5 py-3.5 rounded-sm">
-                <div className="mb-1.5">
-                  <span
-                    className={`text-sm sm:text-base font-bold ${
-                      dialogue.isNarration ? 'text-[#6e4b30]' : 'text-[#7c3816]'
-                    }`}
-                  >
-                    {dialogue.speaker}
-                  </span>
-                </div>
+                {dialogue.speaker && (
+                  <div className="mb-1.5">
+                    <span
+                      className={`text-sm sm:text-base font-bold ${
+                        dialogue.isNarration ? 'text-[#6e4b30]' : 'text-[#7c3816]'
+                      }`}
+                    >
+                      {dialogue.speaker}
+                    </span>
+                  </div>
+                )}
                 <p
                   className={`text-sm sm:text-base leading-relaxed pr-4 ${
                     dialogue.isNarration ? 'text-[#5b3820] italic' : 'text-[#3d200d]'
@@ -4771,6 +5774,46 @@ export default function App() {
 
           {!showIntro && activeSceneState === 'tea_cabin' && shelfStorageOpen && (
             <ShelfStorageModal items={shelfItems} onClose={closeTeaCabinShelf} />
+          )}
+
+          {!showIntro && activeSceneState === 'street' && milkBoxOpen && (
+            <MilkBoxModal
+              bottles={milkBoxBottles}
+              onDrinkBottle={handleDrinkMilkBottle}
+              onDiscardBottle={handleDiscardMilkBottle}
+              onClose={() => setMilkBoxOpen(false)}
+            />
+          )}
+
+          {!showIntro && activeSceneState === 'tea_cabin_2f' && isSickInBedState && !dialogue && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 stardew-panel px-4 py-2 rounded-sm flex flex-wrap items-center justify-center gap-3 shadow-lg">
+              <span className="text-xs sm:text-sm font-bold text-[#6e2e11]">
+                🤒 生病卧床修养中 · 今日无法下床
+              </span>
+              <button
+                type="button"
+                onClick={advanceSickBedRestStory}
+                className="stardew-btn px-3 py-1 rounded-sm text-xs font-bold text-[#4d260e] cursor-pointer whitespace-nowrap"
+              >
+                继续在床上修养
+              </button>
+            </div>
+          )}
+
+          {!showIntro && activeSceneState === 'pasture' && fishingQteOpen && (
+            <FishingQteModal
+              weather={cabinRef.current.weather}
+              unlockedFishIds={Object.keys(fishingDexRecords)}
+              onCatchFish={handleCatchFish}
+              onClose={() => setFishingQteOpen(false)}
+            />
+          )}
+
+          {!showIntro && activeSceneState === 'pasture' && fishingDexOpen && (
+            <FishingDexModal
+              records={fishingDexRecords}
+              onClose={() => setFishingDexOpen(false)}
+            />
           )}
         </div>
 

@@ -14,13 +14,16 @@ import {
   VIRTUAL_WIDTH,
 } from './cabinData';
 import {
+  drawCheganNpc,
+  drawNaibaNpc,
+  drawNpcPrompt,
   drawOutlinedRect,
   drawParticles,
   drawPlayer,
   drawPromptBubble,
   px,
 } from './pixelRenderer';
-import { CabinState, Particle, PlayerState } from './types';
+import { CabinState, NpcState, Particle, PlayerState } from './types';
 
 function fillPixelBlob(
   ctx: CanvasRenderingContext2D,
@@ -1121,6 +1124,171 @@ function drawCourtyardWeatherAndTime(
   ctx.restore();
 }
 
+interface OutdoorSkyBird {
+  x: number;
+  y: number;
+  vx: number;
+  vyBase: number;
+  flapSpeed: number;
+  flapOffset: number;
+  bobOffset: number;
+  bodyCol: string;
+  wingCol: string;
+  shadowOffsetY: number;
+}
+
+interface SkyBirdManagerState {
+  sceneKind: OutdoorSceneKind | null;
+  lastTimeSec: number;
+  nextSpawnAt: number;
+  birds: OutdoorSkyBird[];
+}
+
+const skyBirdState: SkyBirdManagerState = {
+  sceneKind: null,
+  lastTimeSec: 0,
+  nextSpawnAt: 0,
+  birds: [],
+};
+
+const BIRD_PALETTES: ReadonlyArray<{ body: string; wing: string }> = [
+  { body: '#36303D', wing: '#585066' },
+  { body: '#724B30', wing: '#A8794E' },
+  { body: '#EAEFF4', wing: '#C2CEDB' },
+  { body: '#495A6E', wing: '#7E94AD' },
+];
+
+function stepAndGetOutdoorSkyBirds(
+  sceneKind: OutdoorSceneKind,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
+  timeSec: number
+): OutdoorSkyBird[] {
+  if (skyBirdState.sceneKind !== sceneKind) {
+    skyBirdState.sceneKind = sceneKind;
+    skyBirdState.lastTimeSec = timeSec;
+    skyBirdState.birds = [];
+    skyBirdState.nextSpawnAt = timeSec + 0.8 + Math.random() * 1.4;
+  }
+
+  const dt = Math.max(0, Math.min(0.1, timeSec - skyBirdState.lastTimeSec));
+  skyBirdState.lastTimeSec = timeSec;
+
+  for (let i = skyBirdState.birds.length - 1; i >= 0; i--) {
+    const b = skyBirdState.birds[i];
+    b.x += b.vx * dt;
+    b.y = b.vyBase + Math.sin(timeSec * 2.4 + b.bobOffset) * 2.6;
+    if ((b.vx > 0 && b.x > VIRTUAL_WIDTH + 22) || (b.vx < 0 && b.x < -22)) {
+      skyBirdState.birds.splice(i, 1);
+    }
+  }
+
+  if (timeSec >= skyBirdState.nextSpawnAt) {
+    const isCalmDay = env.weather !== 'rainy' && env.timeOfDay !== 'night';
+    const maxFlocks = isCalmDay ? 6 : 3;
+    if (skyBirdState.birds.length < maxFlocks) {
+      const fromLeft = Math.random() < 0.52;
+      const flockCount = isCalmDay ? (Math.random() < 0.4 ? 1 : Math.random() < 0.7 ? 2 : 3) : 1;
+      const baseY = 12 + Math.random() * 38;
+      const speed = (20 + Math.random() * 14) * (env.weather === 'breezy' ? 1.2 : 1.0);
+      const palette = BIRD_PALETTES[Math.floor(Math.random() * BIRD_PALETTES.length)];
+      const baseShadowOffset = 74 + Math.random() * 32;
+
+      for (let k = 0; k < flockCount; k++) {
+        const staggerX = k * (10 + Math.random() * 5);
+        const staggerY = (k % 2 === 0 ? -1 : 1) * k * 4.5;
+        skyBirdState.birds.push({
+          x: fromLeft ? -10 - staggerX : VIRTUAL_WIDTH + 10 + staggerX,
+          y: baseY + staggerY,
+          vx: fromLeft ? speed : -speed,
+          vyBase: baseY + staggerY,
+          flapSpeed: 6.5 + Math.random() * 2.6,
+          flapOffset: k * 1.1 + Math.random() * 2,
+          bobOffset: k * 0.9 + Math.random() * 3,
+          bodyCol: env.timeOfDay === 'night' ? '#242A3E' : palette.body,
+          wingCol: env.timeOfDay === 'night' ? '#394362' : palette.wing,
+          shadowOffsetY: baseShadowOffset + k * 4,
+        });
+      }
+    }
+
+    const baseDelay =
+      env.weather === 'rainy'
+        ? 8.5 + Math.random() * 6.5
+        : env.timeOfDay === 'night'
+        ? 7.0 + Math.random() * 6.0
+        : env.weather === 'breezy'
+        ? 3.2 + Math.random() * 4.2
+        : 4.0 + Math.random() * 5.0;
+    skyBirdState.nextSpawnAt = timeSec + baseDelay;
+  }
+
+  return skyBirdState.birds;
+}
+
+function drawOutdoorSkyBirdShadows(
+  ctx: CanvasRenderingContext2D,
+  sceneKind: OutdoorSceneKind,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
+  timeSec: number
+) {
+  const birds = stepAndGetOutdoorSkyBirds(sceneKind, env, timeSec);
+  if (birds.length === 0) return;
+
+  const alpha =
+    env.timeOfDay === 'night'
+      ? 0.08
+      : env.weather === 'rainy'
+      ? 0.09
+      : env.timeOfDay === 'sunset'
+      ? 0.14
+      : 0.18;
+
+  ctx.save();
+  ctx.fillStyle = `rgba(18, 22, 28, ${alpha})`;
+  for (const b of birds) {
+    const sx = Math.round(b.x + 7);
+    const sy = Math.min(176, Math.max(72, Math.round(b.y + b.shadowOffsetY)));
+    const wingWave = Math.sin(timeSec * b.flapSpeed + b.flapOffset);
+    const span = wingWave > 0.2 ? 4 : wingWave < -0.2 ? 3 : 5;
+    ctx.fillRect(sx - Math.floor(span / 2), sy, span, 1);
+    ctx.fillRect(sx - 1, sy - 1, 2, 2);
+  }
+  ctx.restore();
+}
+
+function drawOutdoorSkyBirds(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
+  timeSec: number
+) {
+  const birds = skyBirdState.birds;
+  if (birds.length === 0) return;
+
+  const isSunset = env.timeOfDay === 'sunset';
+  for (const b of birds) {
+    const bx = Math.round(b.x);
+    const by = Math.round(b.y);
+    const facing = b.vx >= 0 ? 1 : -1;
+    const flapPhase = Math.sin(timeSec * b.flapSpeed + b.flapOffset);
+
+    px(ctx, bx, by, 2, 1, b.bodyCol);
+    px(ctx, bx + (facing > 0 ? 2 : -1), by, 1, 1, isSunset ? '#F4BA7A' : '#E2BE78');
+
+    if (flapPhase > 0.35) {
+      px(ctx, bx - 2, by - 2, 2, 1, b.wingCol);
+      px(ctx, bx - 1, by - 1, 1, 1, b.bodyCol);
+      px(ctx, bx + 2, by - 2, 2, 1, b.wingCol);
+      px(ctx, bx + 1, by - 1, 1, 1, b.bodyCol);
+    } else if (flapPhase < -0.35) {
+      px(ctx, bx - 2, by + 1, 2, 1, b.wingCol);
+      px(ctx, bx + 2, by + 1, 2, 1, b.wingCol);
+    } else {
+      px(ctx, bx - 2, by, 2, 1, b.wingCol);
+      px(ctx, bx + 2, by, 2, 1, b.wingCol);
+    }
+  }
+}
+
 export function renderCourtyardScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -1134,6 +1302,7 @@ export function renderCourtyardScene(
 
   drawGrassAndPath(ctx, timeSec);
   drawOutdoorRainPuddles(ctx, 'courtyard', player, env, timeSec);
+  drawOutdoorSkyBirdShadows(ctx, 'courtyard', env, timeSec);
   drawCabinExteriorNorth(ctx, timeSec);
 
   const lanternY = 6.0 * TILE_SIZE; // 96
@@ -1181,6 +1350,7 @@ export function renderCourtyardScene(
   }
 
   drawCourtyardBorderFoliage(ctx, timeSec);
+  drawOutdoorSkyBirds(ctx, env, timeSec);
   drawParticles(ctx, particles);
   drawCourtyardPixelMist(ctx, player, timeSec);
   drawCourtyardWeatherAndTime(ctx, env, timeSec, 'courtyard');
@@ -1270,59 +1440,239 @@ function drawStreetTeaHouseFacade(
 ) {
   const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
   const winGlow = isWarmLit ? '#FFD878' : '#BCE2F0';
-  const winHi = isWarmLit ? '#FFF4C8' : '#E6F7FF';
+  const winHi = isWarmLit ? '#FFF4C8' : '#E8F8FF';
 
-  // Tea Cabin exterior wall (x: 16..108, y: 22..53)
+  // Soft ground contact shadow along porch apron
+  px(ctx, 11, 52, 100, 4, 'rgba(30, 18, 10, 0.28)');
+
+  // --- 1. Main Half-Timbered Plaster & Cedar Wainscot Body (x: 16..108, y: 22..53) ---
   px(ctx, 16, 22, 92, 31, '#3B1D0D');
-  px(ctx, 18, 23, 88, 29, '#EFE2C8'); // warm plaster walls
-  // Timber beams & framing
-  px(ctx, 18, 23, 4, 29, '#6E3B1D');
-  px(ctx, 52, 23, 3, 29, '#6E3B1D');
-  px(ctx, 102, 23, 4, 29, '#6E3B1D');
-  px(ctx, 18, 36, 88, 3, '#7C4523');
-  // Stone foundation
-  px(ctx, 16, 48, 92, 5, '#6B6660');
-  px(ctx, 18, 49, 88, 2, '#8F8980');
+  px(ctx, 18, 23, 88, 25, '#F3E7CE'); // warm lime-plaster wall
+  // Subtle eave shadow & plaster texture band
+  px(ctx, 18, 23, 88, 3, '#D7C4A2');
+  px(ctx, 20, 29, 28, 1, '#E6D6B7');
+  px(ctx, 88, 27, 15, 1, '#E6D6B7');
 
-  // Lattice windows (left & right of front door)
-  for (const wx of [27, 88]) {
-    drawOutlinedRect(ctx, wx, 29, 14, 12, '#3B1D0D', '#2A1308');
-    px(ctx, wx + 2, 31, 10, 8, winGlow);
-    px(ctx, wx + 3, 32, 4, 3, winHi);
-    px(ctx, wx + 6, 31, 2, 8, '#5E3016');
-    px(ctx, wx + 2, 34, 10, 2, '#5E3016');
-    px(ctx, wx - 1, 41, 16, 2, '#6E3B1D');
+  // Lower vertical cedar wainscoting (护墙板 y: 40..48)
+  px(ctx, 18, 40, 88, 8, '#7A4322');
+  px(ctx, 18, 39, 88, 2, '#532B14');
+  for (let wx = 21; wx < 105; wx += 4) {
+    px(ctx, wx, 41, 1, 7, '#5B3017');
+    px(ctx, wx + 1, 41, 1, 7, '#94552D');
   }
 
-  // Front oak entrance door at cx = 72 (x: 4.5 tiles)
-  px(ctx, 61, 29, 22, 24, '#3B1D0D');
-  px(ctx, 63, 31, 18, 21, '#8C4B22');
-  px(ctx, 65, 33, 14, 18, '#733B19');
-  px(ctx, 69, 33, 1, 18, '#4E240E');
-  px(ctx, 74, 33, 1, 18, '#4E240E');
-  px(ctx, 76, 42, 2, 2, '#F2C94C');
-  // Welcome stone doorstep
-  px(ctx, 61, 53, 22, 5, '#59524A');
-  px(ctx, 62, 53, 20, 3, '#A69D91');
-  px(ctx, 64, 54, 16, 1, '#C5BCB0');
-
-  // Hanging wooden "茶" signboard & porch lantern
-  px(ctx, 56, 26, 2, 7, '#3B1D0D');
-  drawOutlinedRect(ctx, 53, 31, 8, 8, '#D8A25E', '#4C2812');
-  px(ctx, 55, 33, 4, 4, '#6A3316');
-  const flicker = Math.sin(timeSec * 6.0) > 0 ? '#FFE98E' : '#FFC654';
-  px(ctx, 84, 32, 4, 6, '#2F1D14');
-  px(ctx, 85, 33, 2, 4, flicker);
-
-  // Sloped cedar-slate roof overhanging top (y: 0..25)
-  px(ctx, 12, 0, 100, 25, '#2E1A14');
-  px(ctx, 14, 2, 96, 20, '#5A3A31');
-  for (let ry = 4; ry < 22; ry += 4) {
-    px(ctx, 14, ry, 96, 1, '#412822');
-    px(ctx, 14, ry + 1, 96, 1, '#734C40');
+  // Dressed granite & cobblestone foundation plinth (y: 48..53)
+  px(ctx, 16, 48, 92, 5, '#59534C');
+  px(ctx, 17, 48, 90, 1, '#B5ADA2');
+  for (let sx = 18; sx < 105; sx += 8) {
+    const shade = (sx / 8) % 2 === 0 ? '#8C857C' : '#7A736A';
+    px(ctx, sx, 49, 7, 3, shade);
+    px(ctx, sx + 1, 49, 5, 1, '#A69F95');
   }
-  px(ctx, 12, 22, 100, 2, '#9A6344');
-  px(ctx, 12, 24, 100, 2, '#24120C');
+  px(ctx, 22, 51, 3, 2, '#4F7B3C'); // tiny plinth moss tuft
+  px(ctx, 97, 51, 4, 2, '#4F7B3C');
+
+  // Structural cedar posts & under-eave brackets
+  for (const postX of [17, 56, 86, 103]) {
+    px(ctx, postX, 23, 4, 26, '#46220F');
+    px(ctx, postX + 1, 23, 2, 26, '#7C4422');
+    px(ctx, postX + 1, 23, 1, 25, '#9F5E34');
+  }
+  // Upper lintel timber beam
+  px(ctx, 18, 23, 88, 2, '#623318');
+
+  // Decorative ceramic tea-leaf / rainwater jar with bamboo shoots beside left corner (x: 10..17)
+  px(ctx, 10, 51, 8, 3, 'rgba(24, 16, 10, 0.28)');
+  drawOutlinedRect(ctx, 10, 42, 7, 10, '#4E725A', '#26382B');
+  px(ctx, 11, 43, 2, 7, '#6D997B');
+  px(ctx, 10, 41, 7, 2, '#8F5832');
+  // Bamboo shoots peeking behind jar
+  px(ctx, 12, 34, 1, 7, '#4B823E');
+  px(ctx, 14, 36, 1, 5, '#5E9C4B');
+  px(ctx, 10, 35, 2, 1, '#79B860');
+  px(ctx, 14, 35, 2, 1, '#79B860');
+
+  // --- 2. Left Bay: Shingled Bow Display Window + Teapot Silhouette + Flower Box (x: 23..51) ---
+  // Mini sloped shingle pent-roof awning over window
+  px(ctx, 22, 24, 29, 5, '#2E1A14');
+  px(ctx, 23, 25, 27, 3, '#694439');
+  for (let ax = 24; ax < 49; ax += 4) {
+    px(ctx, ax, 25, 2, 2, '#84594B');
+  }
+  px(ctx, 22, 28, 29, 1, '#A46A46');
+
+  // Bow lattice window frame & warm glowing panes
+  drawOutlinedRect(ctx, 24, 29, 24, 11, '#4C2712', '#2A1308');
+  px(ctx, 26, 30, 20, 9, winGlow);
+  px(ctx, 27, 31, 6, 3, winHi);
+  px(ctx, 37, 31, 5, 2, winHi);
+  // Subtle drawn terracotta side cafe curtains inside window
+  px(ctx, 26, 30, 3, 6, '#B85D43');
+  px(ctx, 43, 30, 3, 6, '#B85D43');
+  // Tiny teapot + teacup silhouette resting on window sill
+  px(ctx, 33, 36, 4, 3, '#5C301A');
+  px(ctx, 34, 35, 2, 1, '#5C301A');
+  px(ctx, 39, 37, 2, 2, '#FFF2D6');
+  // Crisp lattice mullions
+  px(ctx, 32, 30, 1, 9, '#5E3016');
+  px(ctx, 39, 30, 1, 9, '#5E3016');
+  px(ctx, 26, 34, 20, 1, '#5E3016');
+
+  // Wooden flower box beneath display window
+  drawOutlinedRect(ctx, 23, 40, 26, 4, '#8A4F28', '#381B0C');
+  px(ctx, 24, 41, 24, 1, '#B36C3D');
+  // Blossoming greenery & flowers in flower box
+  for (const fx of [26, 31, 36, 41, 45]) {
+    px(ctx, fx - 1, 38, 4, 3, '#3F7334');
+    px(ctx, fx, 38, 2, 2, '#629E4D');
+  }
+  px(ctx, 27, 38, 2, 1, '#F28D9C');
+  px(ctx, 34, 37, 2, 1, '#FFF4CE');
+  px(ctx, 41, 38, 2, 1, '#F28D9C');
+  px(ctx, 45, 39, 1, 1, '#FFE678');
+
+  // --- 3. Right Bay: Tall Casement Window + Folded Shutters + Climbing Ivy (x: 89..107) ---
+  // Folded wooden shutters flanking the right casement window
+  drawOutlinedRect(ctx, 88, 29, 3, 12, '#4F775A', '#24382A');
+  drawOutlinedRect(ctx, 100, 29, 3, 12, '#4F775A', '#24382A');
+  drawOutlinedRect(ctx, 90, 29, 11, 12, '#462310', '#2A1308');
+  px(ctx, 92, 31, 7, 8, winGlow);
+  px(ctx, 93, 32, 3, 3, winHi);
+  px(ctx, 95, 31, 1, 8, '#5E3016');
+  px(ctx, 92, 34, 7, 1, '#5E3016');
+  px(ctx, 89, 41, 13, 2, '#6E3B1D');
+
+  // Climbing green ivy trailing down right corner post
+  for (const [ix, iy] of [
+    [103, 25],
+    [105, 29],
+    [102, 33],
+    [104, 38],
+    [103, 43],
+  ]) {
+    px(ctx, ix, iy, 3, 3, '#3B6E35');
+    px(ctx, ix + 1, iy, 2, 2, '#62A34F');
+  }
+
+  // --- 4. Center Entrance Porch: Double Doors + Cloth Noren + "茶" Plaque + Lantern (cx = 72) ---
+  // Entrance surround & doorway
+  px(ctx, 61, 28, 22, 24, '#3B1D0D');
+  px(ctx, 63, 30, 18, 22, '#7D421E');
+  // Double leaf doors with glass upper panels & cedar kick panels
+  px(ctx, 64, 31, 7, 20, '#965429');
+  px(ctx, 73, 31, 7, 20, '#965429');
+  px(ctx, 65, 34, 5, 7, winGlow);
+  px(ctx, 74, 34, 5, 7, winGlow);
+  px(ctx, 66, 35, 2, 2, winHi);
+  px(ctx, 75, 35, 2, 2, winHi);
+  // Lower carved door panels & center seam
+  px(ctx, 71, 31, 2, 20, '#4A220E');
+  px(ctx, 65, 43, 5, 6, '#6E3818');
+  px(ctx, 74, 43, 5, 6, '#6E3818');
+  // Brass door handles
+  px(ctx, 69, 41, 1, 3, '#F2C94C');
+  px(ctx, 74, 41, 1, 3, '#F2C94C');
+
+  // Indigo-teal cloth Noren (暖帘) draped across top of doorway
+  px(ctx, 62, 29, 20, 1, '#2B150A'); // bamboo curtain rod
+  for (const nx of [63, 70, 76]) {
+    px(ctx, nx, 30, 5, 6, '#2B5B60');
+    px(ctx, nx, 30, 5, 4, '#3E7A80');
+    px(ctx, nx + 1, 30, 2, 3, '#54979C');
+    px(ctx, nx + 2, 33, 1, 2, '#EFE2C8'); // tiny tea-crest dot
+  }
+
+  // Hanging wooden "茶" signboard on wrought-iron bracket (left of door)
+  px(ctx, 51, 26, 7, 1, '#2C2A2E');
+  px(ctx, 52, 27, 1, 2, '#2C2A2E');
+  px(ctx, 56, 27, 1, 2, '#2C2A2E');
+  drawOutlinedRect(ctx, 49, 29, 10, 10, '#E3B068', '#42210E');
+  px(ctx, 50, 30, 8, 8, '#F6D79A');
+  // Crisp pixel glyph for "茶" (5x6)
+  px(ctx, 52, 31, 4, 1, '#4C240E'); // grass top
+  px(ctx, 53, 32, 2, 1, '#4C240E');
+  px(ctx, 51, 33, 6, 1, '#4C240E'); // roof人
+  px(ctx, 51, 34, 1, 1, '#4C240E');
+  px(ctx, 56, 34, 1, 1, '#4C240E');
+  px(ctx, 52, 35, 4, 1, '#4C240E'); // wood cross
+  px(ctx, 53, 34, 2, 3, '#4C240E');
+
+  // Hanging paper porch lantern (right of door)
+  const flicker = Math.sin(timeSec * 5.8) > 0 ? '#FFE98E' : '#FFC654';
+  px(ctx, 84, 28, 3, 1, '#2C2A2E');
+  px(ctx, 85, 29, 1, 2, '#2C2A2E');
+  drawOutlinedRect(ctx, 83, 31, 6, 7, flicker, '#331D12');
+  px(ctx, 84, 32, 4, 5, '#FFF5C4');
+  px(ctx, 84, 34, 4, 1, '#D9863B');
+  px(ctx, 84, 37, 4, 1, '#331D12');
+
+  // Two-step beveled granite doorstep & woven welcome mat
+  px(ctx, 59, 52, 26, 6, '#4F4942');
+  px(ctx, 60, 52, 24, 2, '#ABA396');
+  px(ctx, 61, 54, 22, 3, '#948B7F');
+  px(ctx, 63, 55, 18, 1, '#C7BEB2');
+  px(ctx, 67, 52, 10, 2, '#A65C32'); // cozy welcome mat
+
+  // --- 5. Chimney, Sweeping Tiled Roof & Central Gable Dormer (y: 0..25) ---
+  // Left brick tea-stove chimney puffing gentle warm smoke
+  drawOutlinedRect(ctx, 24, 1, 9, 10, '#7F4232', '#331810');
+  px(ctx, 25, 2, 4, 6, '#9B5440');
+  px(ctx, 23, 0, 11, 3, '#52291E');
+  px(ctx, 24, 1, 9, 1, '#B36950');
+  const smokePhase = (timeSec * 1.1) % 1;
+  px(ctx, 27 + Math.round(smokePhase * 3), Math.max(0, 0 - Math.round(smokePhase * 2)), 2, 1, 'rgba(244, 240, 234, 0.55)');
+
+  // Main pitched slate-cedar shingle roof (x: 11..111, y: 4..24)
+  px(ctx, 11, 4, 100, 20, '#2B1813');
+  px(ctx, 13, 5, 96, 17, '#583A33');
+  // Copper-cedar top ridge beam
+  px(ctx, 12, 4, 98, 2, '#8F5B42');
+  px(ctx, 14, 4, 94, 1, '#B87E5B');
+  // Layered staggered roof shingle courses
+  for (let ry = 7; ry < 22; ry += 3) {
+    px(ctx, 13, ry, 96, 1, '#3D2722');
+    px(ctx, 13, ry + 1, 96, 1, '#704B41');
+    const shift = ((ry - 7) / 3) % 2 === 0 ? 0 : 3;
+    for (let tx = 14 + shift; tx < 108; tx += 6) {
+      px(ctx, tx, ry + 1, 1, 2, '#341E19');
+    }
+  }
+  // Subtle roof moss accents
+  px(ctx, 38, 12, 4, 2, '#537C3C');
+  px(ctx, 96, 15, 5, 2, '#4A7235');
+
+  // Upturned roof eave fascia trim & exposed rafter tails (椽子)
+  px(ctx, 10, 21, 102, 2, '#A76D4A');
+  px(ctx, 10, 20, 2, 2, '#C8895F'); // flared left tip
+  px(ctx, 110, 20, 2, 2, '#C8895F'); // flared right tip
+  px(ctx, 11, 23, 100, 2, '#24120C');
+  for (let rx = 16; rx <= 104; rx += 8) {
+    px(ctx, rx, 23, 2, 2, '#824C2B');
+  }
+
+  // Central triangular gable dormer above porch (cx = 72, y: 0..23)
+  for (let gy = 0; gy <= 16; gy++) {
+    const halfW = Math.min(16, gy + 2);
+    px(ctx, 72 - halfW, gy, halfW * 2, 1, '#361B0D');
+    if (gy >= 2 && halfW > 2) {
+      px(ctx, 72 - halfW + 2, gy, (halfW - 2) * 2, 1, '#EFE2C8');
+    }
+  }
+  // Timber bargeboards framing gable
+  for (let gy = 0; gy <= 16; gy++) {
+    const halfW = Math.min(16, gy + 2);
+    px(ctx, 72 - halfW, gy, 2, 1, '#7B4625');
+    px(ctx, 72 + halfW - 2, gy, 2, 1, '#7B4625');
+  }
+  px(ctx, 71, 0, 2, 3, '#DFB154'); // carved ridge peak finial
+  // Horizontal gable tie-beam & round attic window
+  px(ctx, 56, 16, 32, 3, '#5C3117');
+  px(ctx, 57, 17, 30, 1, '#8C512B');
+  drawOutlinedRect(ctx, 68, 7, 8, 8, '#3B1D0D', '#2A1308');
+  px(ctx, 69, 8, 6, 6, winGlow);
+  px(ctx, 70, 9, 2, 2, winHi);
+  px(ctx, 71, 8, 1, 6, '#5E3016');
+  px(ctx, 69, 11, 6, 1, '#5E3016');
 }
 
 function drawStreetShopfront(
@@ -1384,21 +1734,70 @@ function drawStreetShopfront(
   px(ctx, 160, 20, 90, 2, '#D8835C');
 }
 
-function drawStreetMilkCrate(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
+export interface StreetMilkBoxRenderStatus {
+  freshCount: number;
+  spoiledCount: number;
+}
+
+function drawStreetMilkCrate(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  timeSec: number,
+  status: StreetMilkBoxRenderStatus = { freshCount: 0, spoiledCount: 0 }
+) {
+  const hasAny = status.freshCount > 0 || status.spoiledCount > 0;
+  const hasSpoiled = status.spoiledCount > 0;
+
   // Soft shadow
-  px(ctx, cx - 7, baseY - 2, 14, 3, 'rgba(24, 16, 10, 0.30)');
-  // Wooden slatted crate
-  drawOutlinedRect(ctx, cx - 6, baseY - 9, 12, 9, '#9D6234', '#3B1E0D');
-  px(ctx, cx - 5, baseY - 8, 10, 2, '#BD7D46');
-  px(ctx, cx - 5, baseY - 4, 10, 1, '#6C3F1E');
-  // Four chilled glass milk bottles peeking out the top
-  for (const bx of [-4, -1, 2]) {
-    px(ctx, cx + bx, baseY - 13, 2, 5, '#DCEFF7');
-    px(ctx, cx + bx, baseY - 11, 2, 3, '#FFFDF8');
-    px(ctx, cx + bx, baseY - 14, 2, 1, '#D6453A'); // red foil cap
+  px(ctx, cx - 8, baseY - 2, 16, 3, 'rgba(24, 16, 10, 0.30)');
+  // Wooden doorstep milk delivery box body
+  drawOutlinedRect(ctx, cx - 7, baseY - 10, 14, 10, '#9E6335', '#3B1E0D');
+  px(ctx, cx - 6, baseY - 9, 12, 2, '#C28049');
+  px(ctx, cx - 6, baseY - 5, 12, 1, '#6C3F1E');
+  // Metal corner straps & painted white milk emblem
+  px(ctx, cx - 7, baseY - 8, 1, 6, '#4B4E58');
+  px(ctx, cx + 6, baseY - 8, 1, 6, '#4B4E58');
+  px(ctx, cx - 1, baseY - 6, 3, 3, '#FFF6E0');
+  px(ctx, cx, baseY - 7, 1, 1, '#DF5448');
+
+  if (!hasAny) {
+    // Tidily closed roofed lid when empty
+    drawOutlinedRect(ctx, cx - 8, baseY - 12, 16, 3, '#B77640', '#3B1E0D');
+    px(ctx, cx - 7, baseY - 11, 14, 1, '#D8975C');
+    return;
   }
-  // Tiny handwritten tag
-  px(ctx, cx + 1, baseY - 6, 3, 2, '#FFF5D8');
+
+  // Propped back lid behind bottles when milk bottles are waiting inside
+  drawOutlinedRect(ctx, cx - 7, baseY - 14, 14, 3, '#7C4924', '#3B1E0D');
+
+  const bottleOffsets = [-4, -1, 2];
+  const visibleFresh = Math.min(3, status.freshCount);
+  const visibleSpoiled = Math.min(3 - visibleFresh, status.spoiledCount);
+  let slot = 0;
+
+  for (let i = 0; i < visibleFresh && slot < 3; i++, slot++) {
+    const bx = bottleOffsets[slot];
+    px(ctx, cx + bx, baseY - 14, 2, 5, '#DCEFF7');
+    px(ctx, cx + bx, baseY - 12, 2, 3, '#FFFDF8');
+    px(ctx, cx + bx, baseY - 15, 2, 1, '#D6453A'); // crisp red foil cap
+  }
+  for (let i = 0; i < visibleSpoiled && slot < 3; i++, slot++) {
+    const bx = bottleOffsets[slot];
+    px(ctx, cx + bx, baseY - 14, 2, 5, '#C4CF9B');
+    px(ctx, cx + bx, baseY - 12, 2, 3, '#B7C964'); // curdled olive-yellow spoiled tint
+    px(ctx, cx + bx, baseY - 15, 2, 1, '#7E8C3B');
+  }
+
+  if (hasSpoiled) {
+    // Rising green pixel stink wisps so spoilage is clearly visible at the doorstep
+    for (let s = 0; s < 2; s++) {
+      const cycle = (timeSec * 1.4 + s * 0.5) % 1;
+      const sy = Math.round(baseY - 16 - cycle * 7);
+      const sx = cx - 2 + s * 4 + Math.round(Math.sin(timeSec * 5 + s) * 1);
+      px(ctx, sx, sy, 1, 2, 'rgba(138, 179, 64, 0.85)');
+    }
+  }
 }
 
 function drawStreetLamp(
@@ -1576,13 +1975,15 @@ export function renderStreetScene(
   particles: Particle[],
   nearTargetId: StreetInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' },
+  milkBoxStatus: StreetMilkBoxRenderStatus = { freshCount: 0, spoiledCount: 0 }
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
   drawStreetCobblestoneGround(ctx);
   drawOutdoorRainPuddles(ctx, 'street', player, env, timeSec);
+  drawOutdoorSkyBirdShadows(ctx, 'street', env, timeSec);
   drawStreetTeaHouseFacade(ctx, env, timeSec);
   drawStreetShopfront(ctx, env);
   drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_street');
@@ -1591,7 +1992,7 @@ export function renderStreetScene(
   const props: Array<{ y: number; draw: () => void }> = [
     {
       y: 60,
-      draw: () => drawStreetMilkCrate(ctx, 106, 60),
+      draw: () => drawStreetMilkCrate(ctx, 106, 60, timeSec, milkBoxStatus),
     },
     {
       y: 60,
@@ -1619,6 +2020,7 @@ export function renderStreetScene(
     item.draw();
   }
 
+  drawOutdoorSkyBirds(ctx, env, timeSec);
   drawParticles(ctx, particles);
   drawCourtyardWeatherAndTime(ctx, env, timeSec, 'street');
 
@@ -1629,6 +2031,12 @@ export function renderStreetScene(
     lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
     ctx.fillStyle = lampGlow;
     ctx.fillRect(92, 0, 96, 74);
+
+    const porchGlow = ctx.createRadialGradient(86, 36, 2, 86, 36, 34);
+    porchGlow.addColorStop(0, 'rgba(255, 214, 118, 0.30)');
+    porchGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = porchGlow;
+    ctx.fillRect(52, 2, 68, 68);
     ctx.restore();
   }
 
@@ -1801,6 +2209,7 @@ export function renderStreetEastScene(
   drawStreetCobblestoneGround(ctx);
   drawStreetEastSouthDirtPath(ctx, timeSec, nearTargetId === 'south_pasture');
   drawOutdoorRainPuddles(ctx, 'street_east', player, env, timeSec);
+  drawOutdoorSkyBirdShadows(ctx, 'street_east', env, timeSec);
   drawStreetEastBuildings(ctx, env);
   drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_street');
 
@@ -1836,6 +2245,7 @@ export function renderStreetEastScene(
     item.draw();
   }
 
+  drawOutdoorSkyBirds(ctx, env, timeSec);
   drawParticles(ctx, particles);
   drawCourtyardWeatherAndTime(ctx, env, timeSec, 'street_east');
 
@@ -1915,6 +2325,8 @@ function drawPastureGround(ctx: CanvasRenderingContext2D, timeSec: number) {
       const gx = col * TILE_SIZE + (seed % 11) + 2;
       const gy = row * TILE_SIZE + ((seed * 3) % 11) + 2;
       if (gx > 106 && gx < 150 && gy < 86) continue;
+      if (gx > 20 && gx < 74 && gy > 130 && gy < 166) continue; // keep pasture pond clear
+      if (gx > 94 && gx < 124 && gy > 132 && gy < 162) continue; // keep fishing dex board clear
       if (seed % 3 === 0) {
         const sway = Math.sin(timeSec * 2.0 + col * 0.7 + row * 0.5) > 0.55 ? 1 : 0;
         drawGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
@@ -1924,8 +2336,7 @@ function drawPastureGround(ctx: CanvasRenderingContext2D, timeSec: number) {
 
   const daisies = [
     { x: 32, y: 98, c: '#FFF8DF' },
-    { x: 46, y: 146, c: '#FFE47D' },
-    { x: 108, y: 152, c: '#FFF8DF' },
+    { x: 136, y: 154, c: '#FFF8DF' },
     { x: 144, y: 104, c: '#F8C4CF' },
     { x: 214, y: 102, c: '#FFF8DF' },
     { x: 228, y: 148, c: '#FFE47D' },
@@ -2121,19 +2532,311 @@ function drawPastureFencesAndTrees(
   drawStardewFenceRun(ctx, 4, 252, 178);
 }
 
+function drawPasturePond(
+  ctx: CanvasRenderingContext2D,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
+  timeSec: number,
+  isHighlighted: boolean,
+  isFishing: boolean
+) {
+  const cx = 46;
+  const cy = 148;
+  const isNight = env.timeOfDay === 'night';
+  const isSunset = env.timeOfDay === 'sunset';
+
+  // Mossy shore & packed bank stones around pond
+  fillPixelBlob(ctx, cx, cy, 23, 14, '#3B5C2F');
+  fillPixelBlob(ctx, cx, cy, 21, 12, '#6A5B47');
+  // Pond water gradient layers
+  const deepCol = isNight ? '#1D3E5E' : isSunset ? '#2E5B7D' : '#2E6E94';
+  const midCol = isNight ? '#2B5680' : isSunset ? '#497A9E' : '#4A93BA';
+  const shallowCol = isNight ? '#3E72A2' : isSunset ? '#789EB8' : '#73C0E0';
+  fillPixelBlob(ctx, cx, cy, 19, 10, deepCol);
+  fillPixelBlob(ctx, cx - 1, cy - 0.5, 16, 8, midCol);
+  fillPixelBlob(ctx, cx - 2, cy - 1, 11, 5, shallowCol);
+
+  // Faint underwater fish silhouettes gliding calmly beneath the surface
+  const swim1 = Math.sin(timeSec * 0.75);
+  const s1x = Math.round(cx + swim1 * 6);
+  const s1y = Math.round(cy - 1 + Math.cos(timeSec * 1.1) * 1.5);
+  const swimShadowCol = isNight ? '#142B44' : isSunset ? '#244A68' : '#255B7C';
+  px(ctx, s1x - 1, s1y, 3, 1, swimShadowCol);
+  px(ctx, s1x + (Math.cos(timeSec * 0.75) >= 0 ? -2 : 2), s1y, 1, 1, swimShadowCol);
+
+  const swim2 = Math.cos(timeSec * 0.55 + 1.8);
+  const s2x = Math.round(cx - 2 + swim2 * 5);
+  const s2y = Math.round(cy + 3 + Math.sin(timeSec * 0.9) * 1);
+  px(ctx, s2x, s2y, 2, 1, swimShadowCol);
+
+  // Shore stones & gentle swaying cattail reeds along west bank
+  px(ctx, cx - 20, cy + 2, 4, 3, '#7C756B');
+  px(ctx, cx - 19, cy + 2, 3, 1, '#AEA69A');
+  px(ctx, cx - 15, cy - 10, 4, 2, '#7C756B');
+  for (let i = 0; i < 2; i++) {
+    const rx = cx - 17 + i * 4;
+    const reedSway = Math.sin(timeSec * 1.9 + i * 1.4) > 0.45 ? 1 : 0;
+    px(ctx, rx, cy - 5, 1, 4, '#3C6E2E');
+    px(ctx, rx + reedSway, cy - 7, 1, 2, '#3C6E2E');
+    px(ctx, rx + reedSway, cy - 9, 1, 2, '#7C4B28');
+  }
+
+  const ripCol = isNight ? '#7FAAD8' : '#D2F2FF';
+  const lilyRingCol = isNight ? '#4F7FA8' : '#9ED8F0';
+
+  // Animated floating lilypad #1 (lower-west, blooming pink water lily)
+  const l1x = cx - 7 + Math.round(Math.sin(timeSec * 1.15) * 1.1);
+  const l1y = cy + 3 + Math.round(Math.cos(timeSec * 0.95) * 0.6);
+  const l1Bloom = Math.sin(timeSec * 1.4) > -0.15;
+  px(ctx, l1x - 4, l1y + 2, 7, 1, lilyRingCol);
+  fillPixelBlob(ctx, l1x, l1y, 4, 2, '#3E7D3B');
+  px(ctx, l1x - 2, l1y - 1, 3, 1, '#6DB358');
+  px(ctx, l1x + 2, l1y, 1, 1, midCol); // classic V-notch on pad
+  if (l1Bloom) {
+    px(ctx, l1x - 1, l1y - 2, 3, 2, '#F7A9C4');
+    px(ctx, l1x - 2, l1y - 1, 1, 1, '#FFD5E4');
+    px(ctx, l1x + 2, l1y - 1, 1, 1, '#FFD5E4');
+    px(ctx, l1x, l1y - 2, 1, 1, '#FFE885');
+  } else {
+    px(ctx, l1x - 1, l1y - 2, 2, 2, '#F293B4');
+    px(ctx, l1x, l1y - 2, 1, 1, '#FFE5EE');
+  }
+
+  // Animated floating lilypad #2 (upper-west, pale cream lotus bud)
+  const l2x = cx - 10 + Math.round(Math.sin(timeSec * 1.28 + 2.2) * 0.9);
+  const l2y = cy - 4 + Math.round(Math.cos(timeSec * 1.05 + 1.5) * 0.6);
+  px(ctx, l2x - 3, l2y + 2, 5, 1, lilyRingCol);
+  fillPixelBlob(ctx, l2x, l2y, 3, 2, '#478A42');
+  px(ctx, l2x - 1, l2y - 1, 2, 1, '#75BA60');
+  const l2Open = Math.cos(timeSec * 1.2 + 0.8) > 0.1;
+  px(ctx, l2x, l2y - 2, 2, 1, l2Open ? '#FFF4DC' : '#F8BDD2');
+  px(ctx, l2x + (l2Open ? 0 : 1), l2y - 1, 1, 1, '#F6A4BF');
+
+  // Animated floating lilypad #3 (near fishing pier, sunlit edge)
+  const l3x = cx + 6 + Math.round(Math.sin(timeSec * 1.02 + 4.1) * 1.0);
+  const l3y = cy + 4 + Math.round(Math.cos(timeSec * 0.9 + 3.0) * 0.5);
+  px(ctx, l3x - 3, l3y + 2, 6, 1, lilyRingCol);
+  fillPixelBlob(ctx, l3x, l3y, 3, 2, '#3A7638');
+  px(ctx, l3x - 2, l3y, 2, 1, '#63A850');
+  px(ctx, l3x + 1, l3y + 1, 1, 1, deepCol);
+
+  // Animated water shimmer ripples
+  const ripShift = Math.floor(timeSec * 3.5) % 4;
+  px(ctx, cx + 1 + ripShift, cy - 4, 4, 1, ripCol);
+  px(ctx, cx - 4 - ripShift, cy, 5, 1, ripCol);
+
+  if (env.weather === 'sunny' && !isNight) {
+    if (Math.sin(timeSec * 4.5) > 0.2) {
+      px(ctx, cx - 3, cy - 3, 1, 1, '#FFFFFF');
+    }
+    if (Math.cos(timeSec * 3.8) > 0.2) {
+      px(ctx, cx + 6, cy + 2, 1, 1, '#FFF5B8');
+    }
+  } else if (env.weather === 'rainy') {
+    const rPhase = (timeSec * 2.2) % 1;
+    if (rPhase < 0.75) {
+      const rw = Math.max(1, Math.round((rPhase / 0.75) * 6));
+      const rh = Math.max(1, Math.round((rPhase / 0.75) * 3));
+      ctx.save();
+      ctx.strokeStyle = ripCol;
+      ctx.globalAlpha = 0.65 * (1 - rPhase / 0.75);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(cx + 3, cy - 1, rw, rh, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Occasional leaping pixel fish near the fishing pier
+  const leapEvents = [
+    {
+      period: 4.9,
+      offset: 0.6,
+      dur: 0.72,
+      startX: cx + 1,
+      endX: cx + 8,
+      baseY: cy - 1,
+      arcH: 8.5,
+      bodyCol: '#F39B4B',
+      bellyCol: '#FFE099',
+    },
+    {
+      period: 7.4,
+      offset: 3.3,
+      dur: 0.68,
+      startX: cx + 7,
+      endX: cx,
+      baseY: cy + 1,
+      arcH: 7.5,
+      bodyCol: '#88C8E8',
+      bellyCol: '#EAF8FF',
+    },
+  ];
+  for (const ev of leapEvents) {
+    const tInCycle = (timeSec + ev.offset) % ev.period;
+    if (tInCycle < ev.dur) {
+      const p = tInCycle / ev.dur;
+      const fx = Math.round(ev.startX + (ev.endX - ev.startX) * p);
+      const fy = Math.round(ev.baseY - Math.sin(p * Math.PI) * ev.arcH);
+      const dir = ev.endX >= ev.startX ? 1 : -1;
+
+      // Splash droplets & expanding water ripple on exit and re-entry
+      if (p < 0.25) {
+        const sp = p / 0.25;
+        const ringW = Math.max(2, Math.round(2 + sp * 4));
+        px(ctx, ev.startX - Math.floor(ringW / 2), ev.baseY, ringW, 1, ripCol);
+        px(ctx, ev.startX - 2, ev.baseY - Math.round(sp * 3), 1, 1, '#FFFFFF');
+        px(ctx, ev.startX + 2, ev.baseY - Math.round(sp * 2.5), 1, 1, ripCol);
+      }
+      if (p > 0.74) {
+        const sp = (p - 0.74) / 0.26;
+        const ringW = Math.max(3, Math.round(3 + sp * 5));
+        px(ctx, ev.endX - Math.floor(ringW / 2), ev.baseY, ringW, 1, ripCol);
+        if (sp < 0.75) {
+          px(ctx, ev.endX - 2, ev.baseY - Math.round((1 - sp) * 3) - 1, 1, 1, '#FFFFFF');
+          px(ctx, ev.endX + 2, ev.baseY - Math.round((1 - sp) * 2) - 1, 1, 1, ripCol);
+        }
+      }
+
+      // Draw crisp pixel fish along its parabolic jump
+      if (p > 0.08 && p < 0.92) {
+        if (p < 0.36) {
+          // Rising upward
+          px(ctx, fx, fy - 1, 2, 2, ev.bodyCol);
+          px(ctx, fx, fy, 1, 1, ev.bellyCol);
+          px(ctx, fx - dir, fy + 1, 1, 1, ev.bodyCol);
+        } else if (p <= 0.64) {
+          // Horizontal arc apex
+          px(ctx, fx - 1, fy, 3, 2, ev.bodyCol);
+          px(ctx, fx, fy + 1, 2, 1, ev.bellyCol);
+          px(ctx, fx - dir * 2, fy, 1, 1, ev.bodyCol); // tail fin
+          px(ctx, fx + dir, fy, 1, 1, '#261810'); // tiny eye
+        } else {
+          // Diving back down into water
+          px(ctx, fx, fy - 1, 2, 2, ev.bodyCol);
+          px(ctx, fx + dir, fy, 1, 1, ev.bellyCol);
+          px(ctx, fx - dir, fy - 2, 1, 1, ev.bodyCol);
+        }
+      }
+    }
+  }
+
+  // Small wooden fishing pier jutting from east edge (x: 61..71, y: 144..152)
+  px(ctx, 61, 144, 11, 9, '#3B1E0E');
+  px(ctx, 62, 145, 9, 7, '#9E6235');
+  px(ctx, 62, 145, 9, 2, isHighlighted ? '#E5AC6E' : '#C4814C');
+  for (let pxX = 64; pxX <= 68; pxX += 3) {
+    px(ctx, pxX, 145, 1, 7, '#6D3E1C');
+  }
+  // Wooden tackle bucket & bamboo fishing rod resting by pier
+  drawOutlinedRect(ctx, 67, 138, 5, 5, '#8A4F26', '#3B1E0E');
+  px(ctx, 68, 139, 3, 1, '#6DB0D4');
+  if (!isFishing) {
+    px(ctx, 63, 142, 6, 1, '#C99E5E');
+    px(ctx, 61, 143, 2, 1, '#C99E5E');
+    px(ctx, 60, 144, 1, 3, '#E8F3FA');
+    px(ctx, 60, 147, 1, 1, '#E84C3D');
+  } else {
+    // Active fishing line & bobber on water
+    const bob = Math.round(Math.sin(timeSec * 6.5));
+    ctx.save();
+    ctx.strokeStyle = '#E8F4FF';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(64, 144);
+    ctx.lineTo(cx + 3, cy - 1 + bob);
+    ctx.stroke();
+    ctx.restore();
+    px(ctx, cx + 2, cy - 2 + bob, 2, 2, '#FF4D42');
+    px(ctx, cx + 2, cy + bob, 2, 1, '#FFFDF7');
+  }
+}
+
+function drawPastureFishingBoard(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  isHighlighted: boolean,
+  unlockedCount: number
+) {
+  // Ground shadow
+  px(ctx, cx - 12, baseY - 2, 24, 3, 'rgba(22, 16, 10, 0.34)');
+
+  // Two timber support posts planted into grass
+  px(ctx, cx - 9, baseY - 9, 3, 9, '#3B1E0E');
+  px(ctx, cx - 8, baseY - 8, 1, 7, '#8B4F26');
+  px(ctx, cx + 6, baseY - 9, 3, 9, '#3B1E0E');
+  px(ctx, cx + 7, baseY - 8, 1, 7, '#8B4F26');
+
+  // Wooden display frame & warm parchment backing
+  drawOutlinedRect(ctx, cx - 11, baseY - 21, 22, 14, '#7E4521', '#3B1E0E');
+  px(ctx, cx - 9, baseY - 19, 18, 10, isHighlighted ? '#FFF5D8' : '#EED8AF');
+
+  // River-blue top title banner on the board
+  px(ctx, cx - 9, baseY - 19, 18, 3, '#3B6F94');
+  // Tiny pixel fish silhouette on banner
+  px(ctx, cx - 7, baseY - 18, 3, 1, '#FFE47D');
+  px(ctx, cx - 8, baseY - 18, 1, 1, '#F2C050');
+  px(ctx, cx - 2, baseY - 18, 8, 1, '#FFF4D2');
+
+  // 5 mini fish specimen cards / tacks representing encyclopedia completion
+  for (let i = 0; i < 5; i++) {
+    const sx = cx - 8 + i * 3 + (i >= 3 ? 1 : 0);
+    const sy = baseY - 14;
+    const isUnlocked = i < unlockedCount;
+    px(ctx, sx, sy, 2, 4, isUnlocked ? '#FFFFFF' : '#C8B08A');
+    px(ctx, sx, sy, 2, 1, isUnlocked ? '#E25343' : '#8D7254');
+    if (isUnlocked) {
+      px(ctx, sx, sy + 2, 2, 1, '#4C98C2');
+    }
+  }
+
+  // Little cedar shingle eaves over the top of the board
+  px(ctx, cx - 13, baseY - 23, 26, 3, '#3B1E0E');
+  px(ctx, cx - 12, baseY - 22, 24, 2, isHighlighted ? '#CC7E44' : '#9E582C');
+  px(ctx, cx - 12, baseY - 22, 24, 1, isHighlighted ? '#E9A96A' : '#B96E3C');
+}
+
+export interface PastureNpcRenderState {
+  naiba: NpcState;
+  chegan: NpcState;
+  cheganVisible: boolean;
+  cheganOpacity: number;
+  nearNaiba: boolean;
+  dailyMilkAvailable: boolean;
+}
+
+function drawDailyMilkBadge(ctx: CanvasRenderingContext2D, npc: NpcState, timeSec: number) {
+  const cx = Math.round(npc.x * TILE_SIZE);
+  const bob = Math.round(Math.sin(timeSec * 3.2) * 1.2);
+  const by = Math.round(npc.y * TILE_SIZE) - 34 + bob;
+  // Crisp tiny parchment pill & milk bottle icon
+  drawOutlinedRect(ctx, cx - 5, by - 5, 10, 10, '#FFF7E2', '#4D260E');
+  // Red foil bottle cap + glass neck + fresh milk fill
+  px(ctx, cx - 1, by - 3, 2, 1, '#D84B3E');
+  px(ctx, cx - 1, by - 2, 2, 1, '#CFE8F5');
+  px(ctx, cx - 2, by - 1, 4, 4, '#FFFFFF');
+  px(ctx, cx - 1, by + 1, 2, 1, '#8CCBE6');
+}
+
 export function renderPastureScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
   particles: Particle[],
   nearTargetId: PastureInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' },
+  isFishing = false,
+  unlockedFishCount = 0,
+  pastureNpcs?: PastureNpcRenderState
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
   drawPastureGround(ctx, timeSec);
+  drawPasturePond(ctx, env, timeSec, nearTargetId === 'fishing_pond', isFishing);
   drawOutdoorRainPuddles(ctx, 'pasture', player, env, timeSec);
+  drawOutdoorSkyBirdShadows(ctx, 'pasture', env, timeSec);
   drawPastureBarn(ctx, env, timeSec);
   drawPastureFencesAndTrees(ctx, timeSec, nearTargetId === 'north_street');
 
@@ -2155,19 +2858,48 @@ export function renderPastureScene(
       draw: () => drawPixelDairyCow(ctx, 182, 126, timeSec, 'left'),
     },
     {
+      y: 156,
+      draw: () =>
+        drawPastureFishingBoard(
+          ctx,
+          109,
+          156,
+          nearTargetId === 'fishing_board',
+          unlockedFishCount
+        ),
+    },
+    {
       y: player.y * TILE_SIZE,
       draw: () => drawPlayer(ctx, player, timeSec),
     },
   ];
+  if (pastureNpcs) {
+    props.push({
+      y: pastureNpcs.naiba.y * TILE_SIZE,
+      draw: () => drawNaibaNpc(ctx, pastureNpcs.naiba, timeSec),
+    });
+    if (pastureNpcs.cheganVisible && pastureNpcs.cheganOpacity > 0.01) {
+      props.push({
+        y: pastureNpcs.chegan.y * TILE_SIZE,
+        draw: () =>
+          drawCheganNpc(ctx, pastureNpcs.chegan, timeSec, pastureNpcs.cheganOpacity),
+      });
+    }
+  }
   props.sort((a, b) => a.y - b.y);
   for (const item of props) {
     item.draw();
   }
 
+  drawOutdoorSkyBirds(ctx, env, timeSec);
   drawParticles(ctx, particles);
   drawCourtyardWeatherAndTime(ctx, env, timeSec, 'pasture');
 
-  if (nearTargetId) {
+  if (pastureNpcs?.nearNaiba) {
+    drawNpcPrompt(ctx, pastureNpcs.naiba, timeSec);
+  } else if (pastureNpcs?.dailyMilkAvailable && !pastureNpcs.cheganVisible) {
+    drawDailyMilkBadge(ctx, pastureNpcs.naiba, timeSec);
+  } else if (nearTargetId) {
     const spot = PASTURE_INTERACTABLES.find((s) => s.id === nearTargetId);
     if (spot) {
       drawPromptBubble(

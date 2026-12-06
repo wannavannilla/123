@@ -452,7 +452,7 @@ export interface TeaCabinCheganRenderState {
   nearNpc: boolean;
 }
 
-function drawCheganNpc(
+export function drawCheganNpc(
   ctx: CanvasRenderingContext2D,
   npc: NpcState,
   timeSec: number,
@@ -690,6 +690,231 @@ function drawCheganNpc(
       px(ctx, bodyX + 9, upperY + 8, 1, 1, '#8C471E');
     }
   }
+
+  ctx.restore();
+}
+
+export function drawNaibaNpc(
+  ctx: CanvasRenderingContext2D,
+  npc: NpcState,
+  timeSec: number,
+  opacity = 1
+) {
+  if (opacity <= 0.01) return;
+  const cx = Math.round(npc.x * TILE_SIZE);
+  const cy = Math.round(npc.y * TILE_SIZE);
+  const pose = getWalkPose(npc.walkFrame, npc.isMoving, timeSec, 1.45);
+
+  const isSide = npc.dir === 'left' || npc.dir === 'right';
+  const facingLeft = npc.dir === 'left';
+  const dirSign = facingLeft ? -1 : 1;
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
+
+  // Soft floor shadow
+  const shadowW = isSide ? (pose.stride !== 0 ? 11 : 9) : pose.bob ? 10 : 12;
+  px(ctx, cx - Math.floor(shadowW / 2), cy - 2, shadowW, 4, 'rgba(42, 24, 14, 0.28)');
+
+  const baseY = cy - 22;
+  const legBaseY = baseY - pose.bob;
+  const upperY = baseY - pose.bob - pose.breath;
+  const bodyX = cx - 7;
+
+  // Palette matching /assets/aistudio/image_f3293e6e.png
+  const OUTLINE = '#2A160D';
+  const STRAW = '#E2B466';
+  const STRAW_LIGHT = '#F5D692';
+  const STRAW_DARK = '#B57F38';
+  const HAT_BAND = '#2C262B';
+  const HAIR = '#4E2A19';
+  const HAIR_LIGHT = '#75442C';
+  const HAIR_DARK = '#2B140B';
+  const SKIN = '#F8C496';
+  const SKIN_SHADE = '#D69464';
+  const SHIRT = '#F5F0E6';
+  const SHIRT_SHADE = '#D2C9BA';
+  const VEST = '#6E3E20';
+  const VEST_LIGHT = '#8E542E';
+  const VEST_DARK = '#4A2611';
+  const TOGGLE = '#C98F47';
+  const PANTS = '#36322D';
+  const PANTS_DARK = '#23201D';
+  const BOOT_MAIN = '#4B2D19';
+  const BOOT_BACK = '#311C0E';
+  const BOOT_LIGHT = '#73482B';
+
+  const blink = Math.floor(timeSec * 1.1) % 8 === 0 && (timeSec * 1.1) % 1 < 0.14;
+
+  if (isSide) {
+    const footCx = bodyX + 6;
+    px(ctx, footCx - 1, legBaseY + 16, 4, 3, PANTS);
+    if (!npc.isMoving) {
+      px(ctx, footCx, cy - 3, 3, 3, BOOT_MAIN);
+      px(ctx, footCx + (facingLeft ? 0 : 2), cy - 3, 1, 1, BOOT_LIGHT);
+    } else if (pose.frame === 0) {
+      px(ctx, footCx - dirSign, legBaseY + 18, 3, 3, BOOT_BACK);
+      px(ctx, footCx, legBaseY + 19, 3, 3, BOOT_MAIN);
+    } else if (pose.frame === 1) {
+      px(ctx, footCx - dirSign * 2, legBaseY + 18, 3, 3, BOOT_BACK);
+      px(ctx, footCx + dirSign * 2, legBaseY + 19, 3, 3, BOOT_MAIN);
+      px(ctx, footCx + dirSign * 2 + (facingLeft ? 0 : 2), legBaseY + 19, 1, 1, BOOT_LIGHT);
+    } else if (pose.frame === 2) {
+      px(ctx, footCx, legBaseY + 19, 3, 3, BOOT_BACK);
+      px(ctx, footCx + dirSign, legBaseY + 18, 3, 3, BOOT_MAIN);
+    } else {
+      px(ctx, footCx + dirSign * 2, legBaseY + 19, 3, 3, BOOT_BACK);
+      px(ctx, footCx - dirSign * 2, legBaseY + 18, 3, 3, BOOT_MAIN);
+      px(ctx, footCx - dirSign * 2 + (facingLeft ? 0 : 2), legBaseY + 18, 1, 1, BOOT_LIGHT);
+    }
+
+    if (npc.isMoving && pose.frame === 1) {
+      const farX = facingLeft ? bodyX + 2 : bodyX + 10;
+      px(ctx, farX, upperY + 12, 3, 5, OUTLINE);
+      px(ctx, farX + (facingLeft ? 1 : 0), upperY + 12, 2, 4, SHIRT_SHADE);
+      px(ctx, farX + (facingLeft ? 0 : 2), upperY + 16, 1, 1, SKIN_SHADE);
+    }
+
+    // White shirt + brown vest torso (side view)
+    drawOutlinedRect(ctx, bodyX + 4, upperY + 11, 7, 8, VEST, OUTLINE);
+    px(ctx, bodyX + 5, upperY + 12, 5, 2, VEST_LIGHT);
+    px(ctx, bodyX + 5, upperY + 16, 5, 2, VEST_DARK);
+    px(ctx, bodyX + (facingLeft ? 4 : 8), upperY + 11, 2, 2, SHIRT);
+
+    const armOffsetX =
+      !npc.isMoving ? 0 : pose.frame === 1 ? -dirSign * 2 : pose.frame === 3 ? dirSign * 2 : 0;
+    const armY = upperY + 12 + (npc.isMoving && pose.frame === 3 ? 1 : 0);
+    const armX = bodyX + 6 + armOffsetX;
+    px(ctx, armX, armY, 3, 6, OUTLINE);
+    px(ctx, armX + (facingLeft ? 1 : 0), armY, 2, 5, SHIRT);
+    px(ctx, armX + (facingLeft ? 1 : 0), armY + 3, 2, 2, SHIRT_SHADE);
+    px(ctx, armX + (facingLeft ? 0 : 1), armY + 5, 2, 1, SKIN);
+  } else {
+    const isUp = npc.dir === 'up';
+    let leftBootY = cy - 3;
+    let rightBootY = cy - 3;
+    let leftColor = BOOT_MAIN;
+    let rightColor = BOOT_MAIN;
+
+    if (npc.isMoving) {
+      if (pose.frame === 0) {
+        leftBootY = legBaseY + 19;
+        rightBootY = legBaseY + 18;
+        rightColor = BOOT_BACK;
+      } else if (pose.frame === 1) {
+        leftBootY = isUp ? legBaseY + 18 : legBaseY + 20;
+        rightBootY = isUp ? legBaseY + 20 : legBaseY + 18;
+        leftColor = isUp ? BOOT_BACK : BOOT_MAIN;
+        rightColor = isUp ? BOOT_MAIN : BOOT_BACK;
+      } else if (pose.frame === 2) {
+        leftBootY = legBaseY + 18;
+        rightBootY = legBaseY + 19;
+        leftColor = BOOT_BACK;
+      } else {
+        leftBootY = isUp ? legBaseY + 20 : legBaseY + 18;
+        rightBootY = isUp ? legBaseY + 18 : legBaseY + 20;
+        leftColor = isUp ? BOOT_MAIN : BOOT_BACK;
+        rightColor = isUp ? BOOT_BACK : BOOT_MAIN;
+      }
+    }
+
+    px(ctx, bodyX + 4, legBaseY + 16, 3, 3, PANTS);
+    px(ctx, bodyX + 8, legBaseY + 16, 3, 3, PANTS_DARK);
+    px(ctx, bodyX + 4, leftBootY, 3, 3, leftColor);
+    px(ctx, bodyX + 8, rightBootY, 3, 3, rightColor);
+
+    // White shirt base & brown farm vest
+    drawOutlinedRect(ctx, bodyX + 3, upperY + 11, 9, 8, VEST, OUTLINE);
+    px(ctx, bodyX + 4, upperY + 12, 7, 2, VEST_LIGHT);
+    px(ctx, bodyX + 4, upperY + 16, 7, 2, VEST_DARK);
+
+    // White shirt sleeves
+    const leftArmForward = npc.isMoving && pose.frame === 3;
+    const leftArmBack = npc.isMoving && pose.frame === 1;
+    const rightArmForward = npc.isMoving && pose.frame === 1;
+    const rightArmBack = npc.isMoving && pose.frame === 3;
+
+    const lArmY = upperY + 12 + (leftArmForward ? 1 : leftArmBack ? -1 : 0);
+    const lArmH = leftArmBack ? 5 : 6;
+    px(ctx, bodyX + 1, lArmY, 3, lArmH, OUTLINE);
+    px(ctx, bodyX + 2, lArmY, 2, lArmH - 1, leftArmBack ? SHIRT_SHADE : SHIRT);
+    px(ctx, bodyX + 2, lArmY + lArmH - 1, 1, 1, SKIN);
+
+    const rArmY = upperY + 12 + (rightArmForward ? 1 : rightArmBack ? -1 : 0);
+    const rArmH = rightArmBack ? 5 : 6;
+    px(ctx, bodyX + 11, rArmY, 3, rArmH, OUTLINE);
+    px(ctx, bodyX + 11, rArmY, 2, rArmH - 1, rightArmBack ? SHIRT_SHADE : SHIRT);
+    px(ctx, bodyX + 12, rArmY + rArmH - 1, 1, 1, SKIN);
+
+    if (npc.dir === 'down') {
+      // Open-collar white shirt V + wooden toggle clasp on brown vest
+      px(ctx, bodyX + 6, upperY + 11, 3, 3, SHIRT);
+      px(ctx, bodyX + 7, upperY + 11, 1, 1, SKIN);
+      px(ctx, bodyX + 7, upperY + 14, 1, 4, VEST_DARK);
+      px(ctx, bodyX + 6, upperY + 15, 3, 1, TOGGLE);
+    }
+  }
+
+  // Head, tousled brown hair, glasses & signature straw hat
+  if (npc.dir === 'up') {
+    px(ctx, bodyX + 3, upperY + 4, 9, 7, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 5, 7, 5, HAIR);
+    px(ctx, bodyX + 5, upperY + 10, 5, 1, SKIN_SHADE);
+  } else if (npc.dir === 'left') {
+    drawOutlinedRect(ctx, bodyX + 3, upperY + 4, 8, 7, SKIN, OUTLINE);
+    px(ctx, bodyX + 4, upperY + 10, 4, 1, SKIN_SHADE);
+    px(ctx, bodyX + 7, upperY + 4, 4, 6, HAIR_DARK);
+    px(ctx, bodyX + 8, upperY + 4, 3, 5, HAIR);
+    px(ctx, bodyX + 3, upperY + 4, 4, 2, HAIR);
+    if (!blink) {
+      px(ctx, bodyX + 4, upperY + 7, 2, 2, '#3D2212');
+    }
+    // Glasses temple & lens rim
+    px(ctx, bodyX + 3, upperY + 7, 4, 1, '#1A1518');
+    px(ctx, bodyX + 6, upperY + 7, 3, 1, '#2E282B');
+  } else if (npc.dir === 'right') {
+    drawOutlinedRect(ctx, bodyX + 4, upperY + 4, 8, 7, SKIN, OUTLINE);
+    px(ctx, bodyX + 7, upperY + 10, 4, 1, SKIN_SHADE);
+    px(ctx, bodyX + 4, upperY + 4, 4, 6, HAIR_DARK);
+    px(ctx, bodyX + 4, upperY + 4, 3, 5, HAIR);
+    px(ctx, bodyX + 8, upperY + 4, 4, 2, HAIR);
+    if (!blink) {
+      px(ctx, bodyX + 9, upperY + 7, 2, 2, '#3D2212');
+    }
+    px(ctx, bodyX + 8, upperY + 7, 4, 1, '#1A1518');
+    px(ctx, bodyX + 6, upperY + 7, 3, 1, '#2E282B');
+  } else {
+    drawOutlinedRect(ctx, bodyX + 3, upperY + 4, 9, 7, SKIN, OUTLINE);
+    px(ctx, bodyX + 5, upperY + 10, 5, 1, SKIN_SHADE);
+    // Tousled brown bangs & side locks peeking under hat brim
+    px(ctx, bodyX + 2, upperY + 4, 2, 4, HAIR_DARK);
+    px(ctx, bodyX + 11, upperY + 4, 2, 4, HAIR_DARK);
+    px(ctx, bodyX + 3, upperY + 4, 9, 2, HAIR);
+    px(ctx, bodyX + 5, upperY + 5, 2, 1, HAIR_LIGHT);
+    px(ctx, bodyX + 8, upperY + 5, 2, 1, HAIR_DARK);
+    // Eyes & black rectangular glasses
+    if (!blink) {
+      px(ctx, bodyX + 4, upperY + 7, 2, 2, '#3D2212');
+      px(ctx, bodyX + 9, upperY + 7, 2, 2, '#3D2212');
+    }
+    // Glasses bridge & thin dark rims
+    px(ctx, bodyX + 3, upperY + 6, 3, 1, '#1A1518');
+    px(ctx, bodyX + 9, upperY + 6, 3, 1, '#1A1518');
+    px(ctx, bodyX + 6, upperY + 7, 3, 1, '#1A1518');
+    px(ctx, bodyX + 3, upperY + 8, 3, 1, '#2C2428');
+    px(ctx, bodyX + 9, upperY + 8, 3, 1, '#2C2428');
+  }
+
+  // Signature wide-brimmed straw hat with dark ribbon band
+  px(ctx, bodyX + 3, upperY - 2, 9, 4, OUTLINE);
+  px(ctx, bodyX + 4, upperY - 1, 7, 3, STRAW);
+  px(ctx, bodyX + 5, upperY - 1, 4, 1, STRAW_LIGHT);
+  px(ctx, bodyX + 4, upperY + 1, 7, 1, HAT_BAND);
+  // Wide straw brim
+  px(ctx, bodyX + 0, upperY + 2, 15, 2, OUTLINE);
+  px(ctx, bodyX + 1, upperY + 2, 13, 1, STRAW);
+  px(ctx, bodyX + 2, upperY + 2, 9, 1, STRAW_LIGHT);
+  px(ctx, bodyX + 1, upperY + 3, 13, 1, STRAW_DARK);
 
   ctx.restore();
 }
@@ -1084,7 +1309,7 @@ export function drawPromptBubble(
   px(ctx, x - 2, y + 2, 4, 1, '#5C2C12');
 }
 
-function drawNpcPrompt(ctx: CanvasRenderingContext2D, npc: NpcState, timeSec: number) {
+export function drawNpcPrompt(ctx: CanvasRenderingContext2D, npc: NpcState, timeSec: number) {
   drawPromptBubble(ctx, npc.x * TILE_SIZE, npc.y * TILE_SIZE - 28, timeSec);
 }
 
@@ -4306,7 +4531,8 @@ function drawStardewBedroomBed(
   timeSec: number,
   nearBed: boolean,
   isSleepingInBed = false,
-  outfitId: OutfitId = 'teal'
+  outfitId: OutfitId = 'teal',
+  isSickInBed = false
 ) {
   const cx = TEA_CABIN_2F_BED.cx; // 214
   const baseY = TEA_CABIN_2F_BED.baseY; // 65
@@ -4374,13 +4600,33 @@ function drawStardewBedroomBed(
     px(ctx, hx, hy, 11, 6, '#1A0E11');
     px(ctx, hx + 1, hy + 1, 9, 4, '#2F1D21');
     px(ctx, hx + 3, hy + 1, 5, 1, '#4E3338');
-    // Cozy sleeping face & peaceful closed eyes
-    drawOutlinedRect(ctx, hx + 2, hy + 3, 7, 5, '#FFD2A6', '#1E1114');
+    // Cozy sleeping face & peaceful closed eyes (or feverish unwell expression + cooling towel when sick)
+    drawOutlinedRect(
+      ctx,
+      hx + 2,
+      hy + 3,
+      7,
+      5,
+      isSickInBed ? '#F5C4AE' : '#FFD2A6',
+      '#1E1114'
+    );
     px(ctx, hx + 3, hy + 2, 5, 2, '#2F1D21');
-    px(ctx, hx + 3, hy + 5, 2, 1, '#4A200E');
-    px(ctx, hx + 6, hy + 5, 2, 1, '#4A200E');
-    px(ctx, hx + 3, hy + 6, 1, 1, '#F59B8C');
-    px(ctx, hx + 7, hy + 6, 1, 1, '#F59B8C');
+    if (isSickInBed) {
+      // Pinched dizzy eyes & wet cooling towel across forehead
+      px(ctx, hx + 3, hy + 5, 2, 1, '#4A200E');
+      px(ctx, hx + 6, hy + 5, 2, 1, '#4A200E');
+      px(ctx, hx + 3, hy + 6, 2, 1, '#E67A70');
+      px(ctx, hx + 6, hy + 6, 2, 1, '#E67A70');
+      px(ctx, hx + 2, hy + 2, 7, 2, '#CBEAF8');
+      px(ctx, hx + 3, hy + 2, 5, 1, '#FFFFFF');
+      const sweatShift = Math.floor(timeSec * 3.2) % 2;
+      px(ctx, hx + 9, hy + 4 + sweatShift, 1, 2, '#9AD8F5');
+    } else {
+      px(ctx, hx + 3, hy + 5, 2, 1, '#4A200E');
+      px(ctx, hx + 6, hy + 5, 2, 1, '#4A200E');
+      px(ctx, hx + 3, hy + 6, 1, 1, '#F59B8C');
+      px(ctx, hx + 7, hy + 6, 1, 1, '#F59B8C');
+    }
     // Ribbon bow tucked beside her hair on the pillow
     px(ctx, hx + 9, hy + 2, 2, 2, bowColors[outfitId]);
   }
@@ -4445,7 +4691,7 @@ function drawStardewBedroomBed(
   // Dark gap beneath bed frame between sturdy legs
   px(ctx, left + 5, baseY - 2, w - 10, 2, '#2B1308');
 
-  if (nearBed && !isSleepingInBed) {
+  if ((nearBed && !isSleepingInBed) || (isSleepingInBed && isSickInBed)) {
     drawPromptBubble(ctx, cx, topY - 8, timeSec);
   }
 }
@@ -4974,7 +5220,8 @@ export function renderTeaCabin2FScene(
   isSleepingInBed = false,
   windowCurtainProgress = 0,
   nearWindowCurtain = false,
-  nearNotebook = false
+  nearNotebook = false,
+  isSickInBed = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -5052,7 +5299,8 @@ export function renderTeaCabin2FScene(
           timeSec,
           nearBed,
           isSleepingInBed,
-          player.outfitId ?? 'teal'
+          player.outfitId ?? 'teal',
+          isSickInBed
         ),
     },
     {
