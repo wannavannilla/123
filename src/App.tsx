@@ -53,11 +53,13 @@ import {
   TEA_CABIN_CLOCK,
   TEA_CABIN_COLLIDERS,
   TEA_CABIN_FIREPLACE,
+  TEA_CABIN_GRAMOPHONE,
   TEA_CABIN_PLANTS,
   TEA_CABIN_SCREEN,
   TEA_CABIN_SHELF,
   TEA_CABIN_STAIRS,
   TEA_CABIN_TEA_SET,
+  TEA_CABIN_TRACKS,
   TEA_CABIN_WINDOW,
   TeaCabinPlantId,
   TILE_SIZE,
@@ -90,6 +92,7 @@ import {
   ColliderRect,
   DialogueState,
   Direction,
+  TeaCabinTrackId,
   MilkBoxBottle,
   NpcState,
   Particle,
@@ -401,6 +404,8 @@ export default function App() {
   const pendingWindowRef = useRef(false);
   const pendingStairsRef = useRef(false);
   const pendingClockRef = useRef(false);
+  const pendingGramophoneRef = useRef(false);
+  const teaTrackRef = useRef<TeaCabinTrackId>('guzheng');
   const pendingFireplaceRef = useRef(false);
   const pendingShelfRef = useRef(false);
   const pendingTeaTableRef = useRef(false);
@@ -949,6 +954,7 @@ export default function App() {
       pendingWindowRef.current = false;
       pendingStairsRef.current = false;
       pendingClockRef.current = false;
+      pendingGramophoneRef.current = false;
       pendingFireplaceRef.current = false;
       pendingShelfRef.current = false;
       pendingTeaTableRef.current = false;
@@ -2391,6 +2397,43 @@ export default function App() {
     });
   }, []);
 
+  const toggleTeaCabinGramophone = useCallback(() => {
+    playerRef.current.dir = 'right';
+    soundEngine.resumeAudio();
+    soundEngine.playGramophoneSwitch();
+
+    const currentIdx = TEA_CABIN_TRACKS.findIndex((t) => t.id === teaTrackRef.current);
+    const nextTrack = TEA_CABIN_TRACKS[(currentIdx + 1) % TEA_CABIN_TRACKS.length];
+    teaTrackRef.current = nextTrack.id;
+    soundEngine.setTeaCabinTrack(nextTrack.id);
+    if (!muted) {
+      soundEngine.startTeaCabinMusic(
+        cabinRef.current.timeOfDay,
+        cabinRef.current.weather,
+        cabinRef.current.windowOpen,
+        0.5
+      );
+    }
+
+    for (let i = 0; i < 3; i++) {
+      spawnParticle(
+        TEA_CABIN_GRAMOPHONE.cx - 4 + (Math.random() - 0.5) * 6,
+        TEA_CABIN_GRAMOPHONE.baseY - 26 - i * 3,
+        'note',
+        '#FFE58F'
+      );
+    }
+
+    setAreaBanner(`♪ 留声机：${nextTrack.title}`);
+    if (areaBannerTimerRef.current !== null) {
+      clearTimeout(areaBannerTimerRef.current);
+    }
+    areaBannerTimerRef.current = window.setTimeout(() => {
+      areaBannerTimerRef.current = null;
+      setAreaBanner(null);
+    }, 2600);
+  }, [muted, spawnParticle]);
+
   const inspectTeaCabinScreen = useCallback(() => {
     playerRef.current.dir = 'up';
     soundEngine.playClick();
@@ -2891,6 +2934,15 @@ export default function App() {
         return;
       }
       if (
+        Math.hypot(
+          player.x - TEA_CABIN_GRAMOPHONE.interactX,
+          player.y - TEA_CABIN_GRAMOPHONE.interactY
+        ) <= TEA_CABIN_GRAMOPHONE.interactRadius
+      ) {
+        toggleTeaCabinGramophone();
+        return;
+      }
+      if (
         Math.hypot(player.x - TEA_CABIN_WINDOW.interactX, player.y - TEA_CABIN_WINDOW.interactY) <=
         TEA_CABIN_WINDOW.interactRadius
       ) {
@@ -3240,6 +3292,7 @@ export default function App() {
         pendingWindowRef.current = false;
         pendingStairsRef.current = false;
         pendingClockRef.current = false;
+        pendingGramophoneRef.current = false;
         pendingFireplaceRef.current = false;
         pendingShelfRef.current = false;
         pendingTeaTableRef.current = false;
@@ -3314,6 +3367,9 @@ export default function App() {
           } else if (pendingClockRef.current) {
             pendingClockRef.current = false;
             inspectTeaCabinClock();
+          } else if (pendingGramophoneRef.current) {
+            pendingGramophoneRef.current = false;
+            toggleTeaCabinGramophone();
           } else if (pendingFireplaceRef.current) {
             pendingFireplaceRef.current = false;
             toggleTeaCabinFireplace();
@@ -3682,6 +3738,18 @@ export default function App() {
             player.targetY = null;
             pendingClockRef.current = false;
             inspectTeaCabinClock();
+          } else if (
+            activeScene === 'tea_cabin' &&
+            pendingGramophoneRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_GRAMOPHONE.interactX,
+              player.y - TEA_CABIN_GRAMOPHONE.interactY
+            ) <= TEA_CABIN_GRAMOPHONE.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingGramophoneRef.current = false;
+            toggleTeaCabinGramophone();
           } else if (
             activeScene === 'tea_cabin' &&
             pendingFireplaceRef.current &&
@@ -4450,6 +4518,15 @@ export default function App() {
         Math.hypot(player.x - TEA_CABIN_CLOCK.interactX, player.y - TEA_CABIN_CLOCK.interactY) <=
           TEA_CABIN_CLOCK.interactRadius;
 
+      const nearTeaCabinGramophone =
+        sceneRef.current === 'tea_cabin' &&
+        !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
+        Math.hypot(
+          player.x - TEA_CABIN_GRAMOPHONE.interactX,
+          player.y - TEA_CABIN_GRAMOPHONE.interactY
+        ) <= TEA_CABIN_GRAMOPHONE.interactRadius;
+
       const nearTeaCabinFireplace =
         sceneRef.current === 'tea_cabin' &&
         !dialogueRef.current &&
@@ -4643,7 +4720,9 @@ export default function App() {
                 nearNpc: nearCheganNpc,
               },
               nearTeaCabinDoor,
-              teaCabinDoorUnlockedRef.current
+              teaCabinDoorUnlockedRef.current,
+              nearTeaCabinGramophone,
+              teaTrackRef.current
             );
           } else if (sceneRef.current === 'tea_cabin_2f') {
             const catPoseProgress =
@@ -4703,6 +4782,7 @@ export default function App() {
     inspectTeaCabin2FNotebook,
     inspectTeaCabin2FReadingNook,
     inspectTeaCabinClock,
+    toggleTeaCabinGramophone,
     inspectTeaCabinMasterChair,
     inspectTeaCabinPlant,
     inspectTeaCabinScreen,
@@ -4765,6 +4845,10 @@ export default function App() {
 
   const isPointOnTeaCabinClock = (tx: number, ty: number) => {
     return tx >= 13.3 && tx <= 14.85 && ty >= 0.55 && ty <= 2.85;
+  };
+
+  const isPointOnTeaCabinGramophone = (tx: number, ty: number) => {
+    return tx >= 13.65 && tx <= 14.95 && ty >= 4.2 && ty <= 6.55;
   };
 
   const isPointOnTeaCabinFireplace = (tx: number, ty: number) => {
@@ -5122,6 +5206,7 @@ export default function App() {
         pendingStairsRef.current = false;
         pendingFireplaceRef.current = false;
         pendingShelfRef.current = false;
+        pendingGramophoneRef.current = false;
         const dist = Math.hypot(
           player.x - TEA_CABIN_CLOCK.interactX,
           player.y - TEA_CABIN_CLOCK.interactY
@@ -5132,6 +5217,25 @@ export default function App() {
           player.targetX = TEA_CABIN_CLOCK.interactX;
           player.targetY = TEA_CABIN_CLOCK.interactY;
           pendingClockRef.current = true;
+        }
+        return;
+      }
+      if (isPointOnTeaCabinGramophone(coords.tx, coords.ty)) {
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_GRAMOPHONE.interactX,
+          player.y - TEA_CABIN_GRAMOPHONE.interactY
+        );
+        if (dist <= TEA_CABIN_GRAMOPHONE.interactRadius) {
+          toggleTeaCabinGramophone();
+        } else {
+          player.targetX = TEA_CABIN_GRAMOPHONE.interactX;
+          player.targetY = TEA_CABIN_GRAMOPHONE.interactY;
+          pendingGramophoneRef.current = true;
         }
         return;
       }
@@ -5579,6 +5683,7 @@ export default function App() {
           isPointOnTeaCabinStairs(coords.tx, coords.ty) ||
           isPointOnTeaCabinShelf(coords.tx, coords.ty) ||
           isPointOnTeaCabinClock(coords.tx, coords.ty) ||
+          isPointOnTeaCabinGramophone(coords.tx, coords.ty) ||
           isPointOnTeaCabinFireplace(coords.tx, coords.ty) ||
           (isPointOnTeaCabinTable(coords.tx, coords.ty) &&
             performance.now() >= teaCooldownUntilRef.current) ||

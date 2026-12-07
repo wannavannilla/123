@@ -3,6 +3,7 @@ import {
   NpcState,
   OutfitId,
   ShelfStorageItem,
+  TeaCabinTrackId,
   TimeOfDay,
   WeatherType,
 } from './types';
@@ -130,6 +131,44 @@ export const TEA_CABIN_SHELF = {
   interactY: 3.3,
   interactRadius: 1.45,
 } as const;
+
+export const TEA_CABIN_GRAMOPHONE = {
+  cx: 229,
+  baseY: 102,
+  sortY: 6.38,
+  interactX: 13.35,
+  interactY: 6.35,
+  interactRadius: 1.35,
+} as const;
+
+export interface TeaCabinTrackInfo {
+  id: TeaCabinTrackId;
+  title: string;
+  subtitle: string;
+}
+
+export const TEA_CABIN_TRACKS: readonly TeaCabinTrackInfo[] = [
+  {
+    id: 'guzheng',
+    title: '林间茶韵 · 古筝',
+    subtitle: '随晨昏流转的原声古筝与林间鸟鸣虫吟',
+  },
+  {
+    id: 'pixel_pastoral',
+    title: '星露茶肆 · 8-Bit 牧歌',
+    subtitle: '轻快温暖的像素风八位机田园小调',
+  },
+  {
+    id: 'pixel_musicbox',
+    title: '月影八音盒 · 像素风',
+    subtitle: '清澈灵动的复古像素八音盒旋律',
+  },
+  {
+    id: 'pixel_lofi',
+    title: '松烟暖炉 · 复古唱片',
+    subtitle: '慵懒舒缓的像素风黑胶爵士和弦',
+  },
+] as const;
 
 export const TEA_CABIN_2F_READING_NOOK = {
   cx: 36,
@@ -446,6 +485,8 @@ export const TEA_CABIN_COLLIDERS: ColliderRect[] = [
   { x: 9.75, y: 2.05, w: 2.95, h: 0.78 },
   // Top-right corner mantel/pedestal clock
   { x: 13.35, y: 2.05, w: 1.5, h: 0.72 },
+  // East wall retro gramophone pedestal
+  { x: 13.75, y: 5.55, w: 1.2, h: 0.9 },
   // Center Chinese classical folding screen
   { x: 6.45, y: 6.7, w: 3.1, h: 0.6 },
   // Lower-right tea table & three wooden chairs

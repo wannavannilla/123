@@ -8,6 +8,8 @@ export type TvChannel = 'off' | 'weather' | 'cooking' | 'tips';
 
 export type OutfitId = 'teal' | 'crimson' | 'ivory' | 'indigo';
 
+export type TeaCabinTrackId = 'guzheng' | 'pixel_pastoral' | 'pixel_musicbox' | 'pixel_lofi';
+
 export type CatPose = 'sitting' | 'stretching' | 'loafing' | 'grooming' | 'climbing';
 
 export type FurnitureId =

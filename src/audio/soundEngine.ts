@@ -1,4 +1,4 @@
-import { TimeOfDay, WeatherType } from '../game/types';
+import { TeaCabinTrackId, TimeOfDay, WeatherType } from '../game/types';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -14,6 +14,7 @@ class SoundEngine {
 
   // Dynamic time-of-day Tea Cabin BGM & Nature Ambience state
   private teaBgmActive = false;
+  private teaBgmTrack: TeaCabinTrackId = 'guzheng';
   private teaBgmTimeOfDay: TimeOfDay = 'morning';
   private teaBgmWeather: WeatherType = 'sunny';
   private teaBgmWindowOpen = false;
@@ -921,13 +922,169 @@ class SoundEngine {
     }, (durationSec + 0.2) * 1000);
   }
 
+  public playGramophoneSwitch() {
+    // Mechanical brass latch click + gentle vinyl needle drop
+    this.playTone(340, 0.045, 'square', 0.032, 0, 210);
+    this.playTone(587.33, 0.09, 'triangle', 0.04, 0.055, 739.99);
+    this.playTone(880.0, 0.14, 'sine', 0.035, 0.11, 1046.5);
+  }
+
+  private playTeaPixelTone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'square',
+    volume = 0.028,
+    cutoffHz = 2100,
+    delay = 0,
+    pan = 0
+  ) {
+    const ctx = this.ctx;
+    if (!ctx || !this.teaMusicBus || !this.teaBgmActive) return;
+
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(cutoffHz, now);
+    lp.Q.setValueAtTime(0.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    this.connectWithOptionalPan(ctx, gain, this.teaMusicBus, pan);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
+  }
+
   private runTeaCabinSchedulers(gen: number) {
     if (!this.teaBgmActive || gen !== this.teaBgmGeneration) return;
 
     const tod = this.teaBgmTimeOfDay;
+    const track = this.teaBgmTrack;
 
     // 1. Musical phrase scheduler
-    if (tod === 'morning' || tod === 'afternoon') {
+    if (track === 'pixel_pastoral') {
+      // Cozy 8-bit chiptune pastoral melody in G major / Em7
+      const lead = [
+        392.0, 493.88, 587.33, 783.99,
+        659.25, 587.33, 493.88, 440.0,
+        392.0, 440.0, 493.88, 587.33,
+        659.25, 587.33, 493.88, 0,
+        523.25, 659.25, 783.99, 659.25,
+        587.33, 493.88, 440.0, 392.0,
+        440.0, 493.88, 587.33, 493.88,
+        392.0, 0, 392.0, 0,
+      ];
+      const bass = [
+        196.0, 0, 293.66, 0,
+        164.81, 0, 246.94, 0,
+        196.0, 0, 293.66, 0,
+        220.0, 0, 293.66, 0,
+        130.81, 0, 196.0, 0,
+        146.83, 0, 220.0, 0,
+        146.83, 0, 220.0, 0,
+        196.0, 0, 293.66, 0,
+      ];
+
+      const tickPastoral = () => {
+        if (!this.teaBgmActive || gen !== this.teaBgmGeneration) return;
+        if (this.ctx && this.ctx.state !== 'suspended') {
+          const idx = this.teaStep % lead.length;
+          const m = lead[idx];
+          const b = bass[idx];
+          if (m > 0) {
+            this.playTeaPixelTone(m, 0.28, 'square', 0.022, 1850, 0, 0.08);
+          }
+          if (b > 0) {
+            this.playTeaPixelTone(b, 0.42, 'triangle', 0.036, 950, 0, -0.1);
+          }
+          this.teaStep++;
+        }
+        this.teaPhraseTimer = window.setTimeout(tickPastoral, 330);
+      };
+      tickPastoral();
+    } else if (track === 'pixel_musicbox') {
+      // Crisp twinkling pixel music-box lullaby in D major pentatonic
+      const chimes = [
+        587.33, 739.99, 880.0, 1174.66,
+        987.77, 880.0, 739.99, 587.33,
+        659.25, 739.99, 880.0, 659.25,
+        587.33, 493.88, 440.0, 0,
+        587.33, 880.0, 1174.66, 987.77,
+        880.0, 739.99, 659.25, 587.33,
+        493.88, 587.33, 739.99, 659.25,
+        587.33, 0, 0, 0,
+      ];
+      const pad = [
+        293.66, 0, 0, 0,
+        246.94, 0, 0, 0,
+        220.0, 0, 0, 0,
+        293.66, 0, 0, 0,
+        293.66, 0, 0, 0,
+        246.94, 0, 0, 0,
+        220.0, 0, 0, 0,
+        293.66, 0, 0, 0,
+      ];
+
+      const tickMusicBox = () => {
+        if (!this.teaBgmActive || gen !== this.teaBgmGeneration) return;
+        if (this.ctx && this.ctx.state !== 'suspended') {
+          const idx = this.teaStep % chimes.length;
+          const c = chimes[idx];
+          const p = pad[idx];
+          if (c > 0) {
+            this.playTeaPixelTone(c, 0.72, 'sine', 0.036, 4200, 0, ((idx % 3) - 1) * 0.14);
+            this.playTeaPixelTone(c * 2, 0.25, 'sine', 0.01, 4800, 0.005, ((idx % 3) - 1) * 0.14);
+          }
+          if (p > 0) {
+            this.playTeaPixelTone(p, 1.35, 'triangle', 0.025, 900, 0, -0.08);
+          }
+          this.teaStep++;
+        }
+        this.teaPhraseTimer = window.setTimeout(tickMusicBox, 385);
+      };
+      tickMusicBox();
+    } else if (track === 'pixel_lofi') {
+      // Warm cozy pixel lo-fi vinyl chords (Fmaj7 -> Em7 -> Dm7 -> Cmaj7)
+      const chords: Array<{ bass: number; tones: number[]; melody: number }> = [
+        { bass: 174.61, tones: [261.63, 329.63, 440.0], melody: 523.25 },
+        { bass: 0, tones: [], melody: 659.25 },
+        { bass: 164.81, tones: [246.94, 293.66, 392.0], melody: 587.33 },
+        { bass: 0, tones: [], melody: 493.88 },
+        { bass: 146.83, tones: [220.0, 261.63, 349.23], melody: 440.0 },
+        { bass: 0, tones: [], melody: 523.25 },
+        { bass: 130.81, tones: [196.0, 246.94, 329.63], melody: 392.0 },
+        { bass: 0, tones: [], melody: 0 },
+      ];
+
+      const tickLofi = () => {
+        if (!this.teaBgmActive || gen !== this.teaBgmGeneration) return;
+        if (this.ctx && this.ctx.state !== 'suspended') {
+          const idx = this.teaStep % chords.length;
+          const step = chords[idx];
+          if (step.bass > 0) {
+            this.playTeaPixelTone(step.bass, 1.15, 'triangle', 0.042, 420, 0, -0.1);
+          }
+          step.tones.forEach((t, ti) => {
+            this.playTeaPixelTone(t, 0.95, 'sine', 0.019, 1100, ti * 0.035, -0.08 + ti * 0.08);
+          });
+          if (step.melody > 0) {
+            this.playTeaPixelTone(step.melody, 0.58, 'triangle', 0.024, 1350, 0.08, 0.16);
+          }
+          this.teaStep++;
+        }
+        this.teaPhraseTimer = window.setTimeout(tickLofi, 560);
+      };
+      tickLofi();
+    } else if (tod === 'morning' || tod === 'afternoon') {
       // D major pentatonic: D4=293.66, E4=329.63, F#4=369.99, A4=440, B4=493.88,
       // D5=587.33, E5=659.25, F#5=739.99, A5=880, B5=987.77
       const morningMelody = [
@@ -1150,6 +1307,48 @@ class SoundEngine {
     }
 
     this.runTeaCabinSchedulers(gen);
+  }
+
+  public getTeaCabinTrack(): TeaCabinTrackId {
+    return this.teaBgmTrack;
+  }
+
+  public setTeaCabinTrack(track: TeaCabinTrackId) {
+    if (this.teaBgmTrack === track) return;
+    this.teaBgmTrack = track;
+
+    if (!this.teaBgmActive || this.muted || !this.ctx) {
+      return;
+    }
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const gen = ++this.teaBgmGeneration;
+
+    if (this.teaMusicBus) {
+      this.teaMusicBus.gain.cancelScheduledValues(now);
+      this.teaMusicBus.gain.setValueAtTime(Math.max(0.0001, this.teaMusicBus.gain.value), now);
+      this.teaMusicBus.gain.linearRampToValueAtTime(0.0001, now + 0.3);
+    }
+
+    this.clearTeaSchedulers();
+    window.setTimeout(() => {
+      if (!this.teaBgmActive || gen !== this.teaBgmGeneration || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      this.teaStep = 0;
+      this.teaDroneStep = 0;
+      if (this.teaMusicBus) {
+        this.teaMusicBus.gain.cancelScheduledValues(t);
+        this.teaMusicBus.gain.setValueAtTime(0.0001, t);
+        this.teaMusicBus.gain.linearRampToValueAtTime(1.0, t + 0.55);
+      }
+      if (this.teaNatureBus) {
+        this.teaNatureBus.gain.cancelScheduledValues(t);
+        this.teaNatureBus.gain.setValueAtTime(Math.max(0.0001, this.teaNatureBus.gain.value), t);
+        this.teaNatureBus.gain.linearRampToValueAtTime(this.getTeaNatureTargetGain(), t + 0.55);
+      }
+      this.runTeaCabinSchedulers(gen);
+    }, 320);
   }
 
   public updateTeaCabinMusic(

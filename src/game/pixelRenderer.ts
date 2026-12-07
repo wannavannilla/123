@@ -18,6 +18,7 @@ import {
   TEA_CABIN_2F_WARDROBE,
   TEA_CABIN_CLOCK,
   TEA_CABIN_FIREPLACE,
+  TEA_CABIN_GRAMOPHONE,
   TEA_CABIN_PLANTS,
   TEA_CABIN_SCREEN,
   TEA_CABIN_SHELF,
@@ -30,7 +31,7 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './cabinData';
-import { CabinState, CatPose, NpcState, OutfitId, Particle, PlayerState } from './types';
+import { CabinState, CatPose, NpcState, OutfitId, Particle, PlayerState, TeaCabinTrackId } from './types';
 
 export function px(
   ctx: CanvasRenderingContext2D,
@@ -3683,6 +3684,98 @@ function drawCabinAmbientLight(
   ctx.restore();
 }
 
+function drawStardewGramophone(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  nearGramophone: boolean,
+  trackId: TeaCabinTrackId = 'guzheng'
+) {
+  const cx = TEA_CABIN_GRAMOPHONE.cx; // 229
+  const baseY = TEA_CABIN_GRAMOPHONE.baseY; // 102
+  const left = cx - 8; // 221
+
+  // Soft floor & right wall contact shadow
+  px(ctx, left - 1, baseY - 2, 18, 4, 'rgba(54, 24, 10, 0.28)');
+  px(ctx, left + 16, baseY - 16, 2, 15, 'rgba(42, 18, 8, 0.18)');
+
+  // Carved walnut record cabinet stand (y: baseY-14 .. baseY)
+  px(ctx, left + 1, baseY - 2, 3, 2, '#3B1D0D');
+  px(ctx, left + 12, baseY - 2, 3, 2, '#3B1D0D');
+  drawOutlinedRect(ctx, left, baseY - 14, 16, 13, '#7C3E1E', '#3B1D0D');
+  px(ctx, left + 1, baseY - 13, 14, 1, '#C88146');
+  // Recessed record-storage shelf slot showing colorful vinyl spines
+  px(ctx, left + 2, baseY - 11, 12, 4, '#2E140A');
+  px(ctx, left + 3, baseY - 10, 2, 3, '#A83832');
+  px(ctx, left + 5, baseY - 10, 2, 3, '#3B66A8');
+  px(ctx, left + 7, baseY - 10, 2, 3, '#D89F34');
+  px(ctx, left + 9, baseY - 10, 2, 3, '#5E8A6E');
+  // Lower cabinet door with brass knob
+  drawOutlinedRect(ctx, left + 2, baseY - 6, 12, 4, '#6A3319', '#3B1D0D');
+  px(ctx, cx - 1, baseY - 5, 2, 1, '#E5B94C');
+
+  // Gramophone mahogany plinth box (y: baseY-18 .. baseY-14)
+  drawOutlinedRect(ctx, left + 1, baseY - 18, 14, 5, '#8B4921', '#3B1D0D');
+  px(ctx, left + 2, baseY - 17, 12, 1, '#DF9D5E');
+
+  // Spinning black vinyl record on turntable deck
+  const spinPhase = Math.floor(timeSec * 6) % 4;
+  px(ctx, cx - 5, baseY - 19, 10, 2, '#1B1921');
+  const labelColor =
+    trackId === 'pixel_pastoral'
+      ? '#4EA85B'
+      : trackId === 'pixel_musicbox'
+      ? '#5C8FD6'
+      : trackId === 'pixel_lofi'
+      ? '#D9863B'
+      : '#C8423B';
+  px(ctx, cx - 2, baseY - 19, 4, 1, labelColor);
+  px(ctx, cx, baseY - 19, 1, 1, '#FFF3B0');
+  // Animated specular glint rotating across vinyl
+  const glintX = cx - 4 + spinPhase * 2;
+  px(ctx, glintX, baseY - 19, 1, 1, '#8C92A4');
+
+  // Brass tonearm & needle resting on record
+  px(ctx, cx + 3, baseY - 21, 2, 3, '#B88324');
+  px(ctx, cx + 1, baseY - 20, 3, 1, '#E5B94C');
+
+  // Curved brass horn bracket & flared morning-glory bell horn (facing left into room)
+  px(ctx, cx + 2, baseY - 24, 3, 4, '#8F631B');
+  px(ctx, cx + 3, baseY - 24, 2, 3, '#E2B23E');
+  // Horn neck & bell
+  px(ctx, cx - 2, baseY - 27, 6, 4, '#3B1D0D');
+  px(ctx, cx - 1, baseY - 26, 4, 2, '#D89F34');
+  // Flared brass bell opening
+  px(ctx, cx - 7, baseY - 31, 6, 9, '#3B1D0D');
+  px(ctx, cx - 6, baseY - 30, 5, 7, '#C88E28');
+  px(ctx, cx - 6, baseY - 29, 4, 5, '#E8B844');
+  px(ctx, cx - 5, baseY - 29, 2, 2, '#FFF2A8');
+  // Dark horn interior throat
+  px(ctx, cx - 6, baseY - 28, 2, 3, '#522E10');
+
+  // Gentle floating pixel musical note bobbing above the horn
+  const noteCycle = (timeSec * 0.9) % 1;
+  const noteY = Math.round(baseY - 32 - noteCycle * 7);
+  const noteX = cx - 6 + Math.round(Math.sin(timeSec * 3.2) * 1.5);
+  const noteColor =
+    trackId === 'pixel_pastoral'
+      ? '#98E88A'
+      : trackId === 'pixel_musicbox'
+      ? '#9FD4FF'
+      : trackId === 'pixel_lofi'
+      ? '#FFB878'
+      : '#FFE58F';
+  ctx.save();
+  ctx.globalAlpha = Math.max(0.25, 1 - noteCycle * 0.75);
+  px(ctx, noteX, noteY, 2, 2, noteColor);
+  px(ctx, noteX + 1, noteY - 3, 1, 3, noteColor);
+  px(ctx, noteX + 2, noteY - 3, 2, 1, noteColor);
+  ctx.restore();
+
+  if (nearGramophone) {
+    drawPromptBubble(ctx, cx - 2, baseY - 37, timeSec);
+  }
+}
+
 export function renderTeaCabinScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -3701,7 +3794,9 @@ export function renderTeaCabinScene(
   nearShelf = false,
   chegan?: TeaCabinCheganRenderState,
   nearDoor = false,
-  doorUnlocked = false
+  doorUnlocked = false,
+  nearGramophone = false,
+  teaTrack: TeaCabinTrackId = 'guzheng'
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -3725,6 +3820,10 @@ export function renderTeaCabinScene(
     {
       y: 2.81,
       draw: () => drawStardewFireplace(ctx, cabin, timeSec, nearFireplace),
+    },
+    {
+      y: TEA_CABIN_GRAMOPHONE.sortY,
+      draw: () => drawStardewGramophone(ctx, timeSec, nearGramophone, teaTrack),
     },
     {
       y: 7.15,
