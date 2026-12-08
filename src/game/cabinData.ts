@@ -2,6 +2,7 @@ import {
   ColliderRect,
   NpcState,
   OutfitId,
+  SceneId,
   ShelfStorageItem,
   TeaCabinTrackId,
   TimeOfDay,
@@ -16,6 +17,19 @@ export const VIRTUAL_HEIGHT = MAP_ROWS * TILE_SIZE; // 192
 
 export const VALLEY_WIDTH = 512;
 export const VALLEY_HEIGHT = 384;
+export const HIRES_PIXEL_SCALE = 2;
+export const HIRES_WIDTH = VIRTUAL_WIDTH * HIRES_PIXEL_SCALE; // 512
+export const HIRES_HEIGHT = VIRTUAL_HEIGHT * HIRES_PIXEL_SCALE; // 384
+
+export function getSceneCanvasDimensions(scene: SceneId): { width: number; height: number } {
+  if (scene === 'valley') {
+    return { width: VALLEY_WIDTH, height: VALLEY_HEIGHT };
+  }
+  if (scene === 'mountain_trail' || scene === 'mountain_valley' || scene === 'wang_cabin') {
+    return { width: HIRES_WIDTH, height: HIRES_HEIGHT };
+  }
+  return { width: VIRTUAL_WIDTH, height: VIRTUAL_HEIGHT };
+}
 
 export const PLAYER_PORTRAIT_PATH = '/assets/player_portrait.png';
 
@@ -32,12 +46,14 @@ export function resolvePlayerPortrait(outfitId: OutfitId = 'teal'): string {
 
 export const CHEGAN_PORTRAIT_PATH = '/assets/chegan_portrait.png';
 export const NAIBA_PORTRAIT_PATH = '/assets/naiba_portrait.png';
+export const WANG_PORTRAIT_PATH = '/assets/aistudio/_______34e1a6d0.png';
 export const CHEGAN_MASTER_CUP_IMAGE_PATH = '/assets/aistudio/image_27499e32.png';
 
 export const NPC_PORTRAIT_MAP: Record<string, string> = {
   cabin_npc: '/assets/huacheng_portrait.png',
   chegan_npc: CHEGAN_PORTRAIT_PATH,
   naiba_npc: NAIBA_PORTRAIT_PATH,
+  wang_npc: WANG_PORTRAIT_PATH,
 };
 
 export const TEA_CABIN_CHEGAN_SPAWN = {
@@ -594,8 +610,9 @@ export const STREET_COLLIDERS: ColliderRect[] = [
   { x: 8.4, y: 3.2, w: 0.8, h: 0.65 },
   // Shopfront wooden bench
   { x: 11.4, y: 3.3, w: 1.8, h: 0.65 },
-  // West & East lane borders
-  { x: 0, y: 0, w: 0.65, h: MAP_ROWS },
+  // West & East lane borders (west opens at y: 4.15..9.45 toward the mountain trail)
+  { x: 0, y: 0, w: 0.65, h: 4.15 },
+  { x: 0, y: 9.45, w: 0.65, h: 2.55 },
   { x: 15.35, y: 0, w: 0.65, h: MAP_ROWS },
   // South stone balustrade & shrub verge
   { x: 0, y: 9.75, w: MAP_COLS, h: 2.25 },
@@ -604,6 +621,7 @@ export const STREET_COLLIDERS: ColliderRect[] = [
 ];
 
 export type StreetInteractId =
+  | 'west_mountain'
   | 'tea_cabin_door'
   | 'milk_crate'
   | 'street_sign'
@@ -619,6 +637,13 @@ export interface StreetInteractSpot {
 }
 
 export const STREET_INTERACTABLES: readonly StreetInteractSpot[] = [
+  {
+    id: 'west_mountain',
+    x: 0.85,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
+  },
   {
     id: 'tea_cabin_door',
     x: 4.5,
@@ -873,5 +898,230 @@ export const PASTURE_FISH_POOL: readonly PastureFishEntry[] = [
   },
 ] as const;
 
+export const WANG_CABIN_NPC_SPAWN = {
+  x: 7.95,
+  y: 4.75,
+  dir: 'down' as const,
+  interactRadius: 1.6,
+} as const;
 
+export const MOUNTAIN_TRAIL_COLLIDERS: ColliderRect[] = [
+  // North cliff & pine edge leaving NW mountain-valley pass (x: 2.15..4.35) open
+  { x: 0, y: 0, w: 2.15, h: 4.05 },
+  { x: 4.35, y: 0, w: 11.65, h: 3.5 },
+  { x: 2.15, y: 0, w: 2.2, h: 1.85 },
+  // West mountain wall & east lane caps (east gap y: 4.15..9.45 leads back to street)
+  { x: 0, y: 0, w: 1.15, h: MAP_ROWS },
+  { x: 15.35, y: 0, w: 0.65, h: 4.15 },
+  { x: 15.35, y: 9.45, w: 0.65, h: 2.55 },
+  // South forest terrace
+  { x: 0, y: 9.6, w: MAP_COLS, h: 2.4 },
+  // Mountain creek banks north & south of the wooden arched bridge (x: 7.55..9.25)
+  { x: 7.55, y: 3.45, w: 1.7, h: 2.15 },
+  { x: 7.55, y: 7.85, w: 1.7, h: 1.85 },
+  // Wooden bridge railings
+  { x: 7.45, y: 5.55, w: 1.9, h: 0.35 },
+  { x: 7.45, y: 7.55, w: 1.9, h: 0.35 },
+  // Wayside stone shrine / mountain signpost
+  { x: 10.95, y: 3.45, w: 0.9, h: 0.7 },
+];
+
+export type MountainTrailInteractId =
+  | 'east_street'
+  | 'north_valley'
+  | 'stream_bridge'
+  | 'mountain_shrine'
+  | 'trail_tracks';
+
+export interface MountainTrailInteractSpot {
+  id: MountainTrailInteractId;
+  x: number;
+  y: number;
+  radius: number;
+  promptYOffset: number;
+}
+
+export const MOUNTAIN_TRAIL_INTERACTABLES: readonly MountainTrailInteractSpot[] = [
+  {
+    id: 'east_street',
+    x: 15.15,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
+  },
+  {
+    id: 'north_valley',
+    x: 3.25,
+    y: 2.45,
+    radius: 1.45,
+    promptYOffset: -24,
+  },
+  {
+    id: 'stream_bridge',
+    x: 8.4,
+    y: 6.75,
+    radius: 1.35,
+    promptYOffset: -24,
+  },
+  {
+    id: 'mountain_shrine',
+    x: 11.4,
+    y: 4.35,
+    radius: 1.35,
+    promptYOffset: -28,
+  },
+  {
+    id: 'trail_tracks',
+    x: 5.4,
+    y: 7.35,
+    radius: 1.35,
+    promptYOffset: -22,
+  },
+] as const;
+
+export const MOUNTAIN_VALLEY_COLLIDERS: ColliderRect[] = [
+  // North ridge trees & refined wooden cabin footprint (door centered at x=8.0, y=5.45)
+  { x: 0, y: 0, w: 4.7, h: 4.35 },
+  { x: 4.7, y: 0, w: 6.6, h: 5.25 },
+  { x: 11.3, y: 0, w: 4.7, h: 4.45 },
+  // Firewood stack & chopping stump on left of cabin
+  { x: 3.25, y: 4.5, w: 1.35, h: 1.0 },
+  // Wooden cabin signboard & lantern post on right of porch
+  { x: 11.35, y: 4.65, w: 0.9, h: 0.9 },
+  // West & East alpine pine borders
+  { x: 0, y: 0, w: 1.25, h: MAP_ROWS },
+  { x: 14.75, y: 0, w: 1.25, h: MAP_ROWS },
+  // East valley wooden overlook fence
+  { x: 12.1, y: 7.35, w: 2.65, h: 0.95 },
+  // South border leaving central dirt trail gap (x: 6.9..9.1) back to mountain_trail
+  { x: 0, y: 10.75, w: 6.9, h: 1.25 },
+  { x: 9.1, y: 10.75, w: 6.9, h: 1.25 },
+  { x: 6.9, y: 11.55, w: 2.2, h: 0.45 },
+];
+
+export type MountainValleyInteractId =
+  | 'south_trail'
+  | 'wang_cabin_door'
+  | 'firewood_pile'
+  | 'mail_lantern_post'
+  | 'valley_overlook';
+
+export interface MountainValleyInteractSpot {
+  id: MountainValleyInteractId;
+  x: number;
+  y: number;
+  radius: number;
+  promptYOffset: number;
+}
+
+export const MOUNTAIN_VALLEY_INTERACTABLES: readonly MountainValleyInteractSpot[] = [
+  {
+    id: 'south_trail',
+    x: 8.0,
+    y: 11.1,
+    radius: 1.45,
+    promptYOffset: -22,
+  },
+  {
+    id: 'wang_cabin_door',
+    x: 8.0,
+    y: 5.75,
+    radius: 1.35,
+    promptYOffset: -26,
+  },
+  {
+    id: 'firewood_pile',
+    x: 4.05,
+    y: 5.95,
+    radius: 1.35,
+    promptYOffset: -24,
+  },
+  {
+    id: 'mail_lantern_post',
+    x: 11.75,
+    y: 6.0,
+    radius: 1.3,
+    promptYOffset: -28,
+  },
+  {
+    id: 'valley_overlook',
+    x: 13.1,
+    y: 8.55,
+    radius: 1.45,
+    promptYOffset: -24,
+  },
+] as const;
+
+export const WANG_CABIN_COLLIDERS: ColliderRect[] = [
+  ...WALL_COLLIDERS,
+  // Top-left cast-iron woodstove & birch firewood basket
+  { x: 1.7, y: 2.05, w: 2.45, h: 1.05 },
+  // Right-center pine strategy/map desk & stool
+  { x: 10.45, y: 3.7, w: 2.4, h: 1.25 },
+  // Top-right alpine gear rack & boots shelf
+  { x: 12.95, y: 2.05, w: 1.85, h: 0.9 },
+  // Lower-left rustic log bunk bed
+  { x: 1.3, y: 7.35, w: 2.25, h: 2.15 },
+];
+
+export type WangCabinInteractId =
+  | 'south_door'
+  | 'woodstove'
+  | 'mountain_window'
+  | 'map_desk'
+  | 'gear_rack'
+  | 'bunk_bed';
+
+export interface WangCabinInteractSpot {
+  id: WangCabinInteractId;
+  x: number;
+  y: number;
+  radius: number;
+  promptYOffset: number;
+}
+
+export const WANG_CABIN_INTERACTABLES: readonly WangCabinInteractSpot[] = [
+  {
+    id: 'south_door',
+    x: 8.0,
+    y: 10.45,
+    radius: 1.35,
+    promptYOffset: -22,
+  },
+  {
+    id: 'woodstove',
+    x: 3.05,
+    y: 3.45,
+    radius: 1.45,
+    promptYOffset: -26,
+  },
+  {
+    id: 'mountain_window',
+    x: 8.0,
+    y: 2.7,
+    radius: 1.35,
+    promptYOffset: -26,
+  },
+  {
+    id: 'map_desk',
+    x: 11.6,
+    y: 5.35,
+    radius: 1.4,
+    promptYOffset: -24,
+  },
+  {
+    id: 'gear_rack',
+    x: 13.75,
+    y: 3.35,
+    radius: 1.35,
+    promptYOffset: -28,
+  },
+  {
+    id: 'bunk_bed',
+    x: 3.9,
+    y: 8.45,
+    radius: 1.45,
+    promptYOffset: -24,
+  },
+] as const;
 

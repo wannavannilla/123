@@ -15,6 +15,12 @@ import {
   COURTYARD_INTERACTABLES,
   CourtyardInteractId,
   getGameClockInfo,
+  MOUNTAIN_TRAIL_COLLIDERS,
+  MOUNTAIN_TRAIL_INTERACTABLES,
+  MountainTrailInteractId,
+  MOUNTAIN_VALLEY_COLLIDERS,
+  MOUNTAIN_VALLEY_INTERACTABLES,
+  MountainValleyInteractId,
   OUTFIT_LIST,
   OUTFIT_META,
   NAIBA_PORTRAIT_PATH,
@@ -62,13 +68,17 @@ import {
   TEA_CABIN_TRACKS,
   TEA_CABIN_WINDOW,
   TeaCabinPlantId,
+  getSceneCanvasDimensions,
   TILE_SIZE,
   TIME_ORDER,
-  VALLEY_HEIGHT,
-  VALLEY_WIDTH,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
   WALL_COLLIDERS,
+  WANG_CABIN_COLLIDERS,
+  WANG_CABIN_INTERACTABLES,
+  WANG_CABIN_NPC_SPAWN,
+  WANG_PORTRAIT_PATH,
+  WangCabinInteractId,
   WEATHER_ORDER,
 } from './game/cabinData';
 import { FishingDexModal } from './components/FishingDexModal';
@@ -77,6 +87,12 @@ import { MangaIntroCutscene } from './components/MangaIntroCutscene';
 import { MilkBoxModal } from './components/MilkBoxModal';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
+import {
+  getQuestHighlightState,
+  renderMountainTrailScene,
+  renderMountainValleyScene,
+  renderWangCabinScene,
+} from './game/mountainRenderer';
 import {
   renderCourtyardScene,
   renderPastureScene,
@@ -92,6 +108,7 @@ import {
   ColliderRect,
   DialogueState,
   Direction,
+  MissingCowQuestPhase,
   TeaCabinTrackId,
   MilkBoxBottle,
   NpcState,
@@ -160,7 +177,10 @@ function resolveStartTarget(): StartTarget {
     param === 'tea_cabin_2f' ||
     param === 'street' ||
     param === 'street_east' ||
-    param === 'pasture'
+    param === 'pasture' ||
+    param === 'mountain_trail' ||
+    param === 'mountain_valley' ||
+    param === 'wang_cabin'
   ) {
     return param;
   }
@@ -238,6 +258,12 @@ function collidesAt(
       ? STREET_EAST_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
+      : scene === 'mountain_trail'
+      ? MOUNTAIN_TRAIL_COLLIDERS
+      : scene === 'mountain_valley'
+      ? MOUNTAIN_VALLEY_COLLIDERS
+      : scene === 'wang_cabin'
+      ? WANG_CABIN_COLLIDERS
       : BLANK_MAP_COLLIDERS;
   for (const wall of colliders) {
     if (rectsOverlap(pxLeft, pxTop, pxW, pxH, wall)) return true;
@@ -255,7 +281,7 @@ function collidesAt(
     }
   }
 
-  if (scene === 'tea_cabin' || scene === 'pasture') {
+  if (scene === 'tea_cabin' || scene === 'pasture' || scene === 'wang_cabin') {
     for (const extraNpc of extraNpcs) {
       const npcCollider: ColliderRect = {
         x: extraNpc.x - 0.34,
@@ -324,7 +350,11 @@ export default function App() {
         ? 4.5
         : initialScene === 'street_east'
         ? 1.45
-        : initialScene === 'pasture'
+        : initialScene === 'mountain_trail'
+        ? 14.35
+        : initialScene === 'pasture' ||
+          initialScene === 'mountain_valley' ||
+          initialScene === 'wang_cabin'
         ? 8.0
         : 8.0,
     y:
@@ -334,16 +364,22 @@ export default function App() {
         ? 6.6
         : initialScene === 'courtyard' || initialScene === 'street'
         ? 4.05
-        : initialScene === 'street_east'
+        : initialScene === 'street_east' || initialScene === 'mountain_trail'
         ? 6.75
         : initialScene === 'pasture'
         ? 3.25
+        : initialScene === 'mountain_valley'
+        ? 10.35
+        : initialScene === 'wang_cabin'
+        ? 9.95
         : initialScene === 'valley'
         ? 8.5
         : 8.8,
     dir:
       initialScene === 'tea_cabin_2f' || initialScene === 'street_east'
         ? 'right'
+        : initialScene === 'mountain_trail'
+        ? 'left'
         : initialScene === 'tea_cabin' ||
           initialScene === 'courtyard' ||
           initialScene === 'street' ||
@@ -448,6 +484,10 @@ export default function App() {
   const pendingStreetSpotRef = useRef<StreetInteractId | null>(null);
   const pendingStreetEastSpotRef = useRef<StreetEastInteractId | null>(null);
   const pendingPastureSpotRef = useRef<PastureInteractId | null>(null);
+  const pendingMountainTrailSpotRef = useRef<MountainTrailInteractId | null>(null);
+  const pendingMountainValleySpotRef = useRef<MountainValleyInteractId | null>(null);
+  const pendingWangCabinSpotRef = useRef<WangCabinInteractId | null>(null);
+  const pendingWangTalkRef = useRef(false);
   const pendingTeaCabinDoorRef = useRef(false);
   const npcTurnTimerRef = useRef(0);
   const npcLookAroundTimerRef = useRef(0);
@@ -485,7 +525,12 @@ export default function App() {
   const valleyTitleShownRef = useRef(false);
   const valleyAutoTransitionedRef = useRef(false);
   const teaCabinDoorUnlockedRef = useRef(
-    initialScene === 'street' || initialScene === 'street_east' || initialScene === 'pasture'
+    initialScene === 'street' ||
+      initialScene === 'street_east' ||
+      initialScene === 'pasture' ||
+      initialScene === 'mountain_trail' ||
+      initialScene === 'mountain_valley' ||
+      initialScene === 'wang_cabin'
   );
   const notebookStoryTriggeredRef = useRef(false);
   const pendingTeleportToCheganRef = useRef(false);
@@ -542,8 +587,21 @@ export default function App() {
   const pendingPastureNaibaTalkRef = useRef(false);
   const lastMilkClaimDayRef = useRef<number | null>(null);
   const totalMilkClaimedRef = useRef(0);
+  const missingCowQuestPhaseRef = useRef<MissingCowQuestPhase>('locked');
+  const wangCabinNpcRef = useRef<NpcState>({
+    id: 'wang_npc',
+    name: '王教练',
+    x: WANG_CABIN_NPC_SPAWN.x,
+    y: WANG_CABIN_NPC_SPAWN.y,
+    dir: WANG_CABIN_NPC_SPAWN.dir,
+    walkFrame: 0,
+    isMoving: false,
+    dialogueIndex: 0,
+    portrait: WANG_PORTRAIT_PATH,
+  });
 
   const [activeSceneState, setActiveSceneState] = useState<SceneId>(initialScene);
+  const [timeOfDayState, setTimeOfDayState] = useState<TimeOfDay>(cabinRef.current.timeOfDay);
   const [showValleyTitle, setShowValleyTitle] = useState(false);
   const [showIntro, setShowIntro] = useState(initialTarget === 'intro');
   const [wakeFadeOpacity, setWakeFadeOpacity] = useState(0);
@@ -583,6 +641,12 @@ export default function App() {
       ? '青石茶巷 · 前街'
       : initialScene === 'pasture'
       ? '奶爸的牧场'
+      : initialScene === 'mountain_trail'
+      ? '青石山道 · 溪谷'
+      : initialScene === 'mountain_valley'
+      ? '苍翠山谷 · 木屋前'
+      : initialScene === 'wang_cabin'
+      ? '山谷木屋 · 室内'
       : initialScene === 'courtyard'
       ? '迷雾红枫林 · 屋外空地'
       : initialTarget === 'cabin'
@@ -655,6 +719,9 @@ export default function App() {
       initialTarget === 'street' ||
       initialTarget === 'street_east' ||
       initialTarget === 'pasture' ||
+      initialTarget === 'mountain_trail' ||
+      initialTarget === 'mountain_valley' ||
+      initialTarget === 'wang_cabin' ||
       initialTarget === 'courtyard' ||
       initialTarget === 'cabin'
     ) {
@@ -668,7 +735,10 @@ export default function App() {
       initialTarget === 'tea_cabin_2f' ||
       initialTarget === 'street' ||
       initialTarget === 'street_east' ||
-      initialTarget === 'pasture'
+      initialTarget === 'pasture' ||
+      initialTarget === 'mountain_trail' ||
+      initialTarget === 'mountain_valley' ||
+      initialTarget === 'wang_cabin'
     ) {
       const unlockAudio = () => {
         soundEngine.resumeAudio();
@@ -686,7 +756,10 @@ export default function App() {
           sceneRef.current === 'tea_cabin_2f' ||
           sceneRef.current === 'street' ||
           sceneRef.current === 'street_east' ||
-          sceneRef.current === 'pasture'
+          sceneRef.current === 'pasture' ||
+          sceneRef.current === 'mountain_trail' ||
+          sceneRef.current === 'mountain_valley' ||
+          sceneRef.current === 'wang_cabin'
         ) {
           soundEngine.startMusic();
         }
@@ -695,14 +768,21 @@ export default function App() {
             sceneRef.current === 'tea_cabin_2f' ||
             sceneRef.current === 'street' ||
             sceneRef.current === 'street_east' ||
-            sceneRef.current === 'pasture') &&
+            sceneRef.current === 'pasture' ||
+            sceneRef.current === 'mountain_trail' ||
+            sceneRef.current === 'mountain_valley' ||
+            sceneRef.current === 'wang_cabin') &&
           cabinRef.current.weather === 'rainy'
         ) {
           const rainOpen =
             sceneRef.current === 'street' ||
             sceneRef.current === 'street_east' ||
-            sceneRef.current === 'pasture'
+            sceneRef.current === 'pasture' ||
+            sceneRef.current === 'mountain_trail' ||
+            sceneRef.current === 'mountain_valley'
               ? true
+              : sceneRef.current === 'wang_cabin'
+              ? false
               : cabinRef.current.windowOpen;
           rainPlayingRef.current = true;
           rainWindowOpenRef.current = rainOpen;
@@ -729,6 +809,8 @@ export default function App() {
     cheganImg.src = CHEGAN_PORTRAIT_PATH;
     const naibaImg = new Image();
     naibaImg.src = NAIBA_PORTRAIT_PATH;
+    const wangImg = new Image();
+    wangImg.src = WANG_PORTRAIT_PATH;
   }, []);
 
   useEffect(() => {
@@ -1017,6 +1099,10 @@ export default function App() {
       pendingStreetSpotRef.current = null;
       pendingStreetEastSpotRef.current = null;
       pendingPastureSpotRef.current = null;
+      pendingMountainTrailSpotRef.current = null;
+      pendingMountainValleySpotRef.current = null;
+      pendingWangCabinSpotRef.current = null;
+      pendingWangTalkRef.current = false;
       pendingPastureNaibaTalkRef.current = false;
       pendingTeaCabinDoorRef.current = false;
       if (pastureAutoStartTimerRef.current !== null) {
@@ -1041,8 +1127,9 @@ export default function App() {
       sceneTransitionTimerRef.current = window.setTimeout(() => {
         sceneTransitionTimerRef.current = null;
         if (canvasRef.current) {
-          canvasRef.current.width = nextScene === 'valley' ? VALLEY_WIDTH : VIRTUAL_WIDTH;
-          canvasRef.current.height = nextScene === 'valley' ? VALLEY_HEIGHT : VIRTUAL_HEIGHT;
+          const dims = getSceneCanvasDimensions(nextScene);
+          canvasRef.current.width = dims.width;
+          canvasRef.current.height = dims.height;
         }
         sceneRef.current = nextScene;
         setActiveSceneState(nextScene);
@@ -1137,12 +1224,65 @@ export default function App() {
             player.x = 14.35;
             player.y = 6.75;
             player.dir = 'left';
+          } else if (prevScene === 'mountain_trail') {
+            player.x = 1.45;
+            player.y = 6.75;
+            player.dir = 'right';
           } else {
             player.x = 4.5;
             player.y = 4.05;
             player.dir = 'down';
           }
           showAreaBanner('青石茶巷 · 街道');
+        } else if (nextScene === 'mountain_trail') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          if (prevScene === 'mountain_valley') {
+            player.x = 3.25;
+            player.y = 3.05;
+            player.dir = 'down';
+          } else {
+            player.x = 14.35;
+            player.y = 6.75;
+            player.dir = 'left';
+          }
+          showAreaBanner('青石山道 · 溪谷');
+        } else if (nextScene === 'mountain_valley') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          if (prevScene === 'wang_cabin') {
+            player.x = 8.0;
+            player.y = 6.15;
+            player.dir = 'down';
+          } else {
+            player.x = 8.0;
+            player.y = 10.35;
+            player.dir = 'up';
+          }
+          showAreaBanner('苍翠山谷 · 木屋前');
+        } else if (nextScene === 'wang_cabin') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.95;
+          player.dir = 'up';
+          wangCabinNpcRef.current.dir = WANG_CABIN_NPC_SPAWN.dir;
+          showAreaBanner('山谷木屋 · 室内');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -1293,6 +1433,10 @@ export default function App() {
 
   const interactStreet = useCallback(
     (spotId: StreetInteractId) => {
+      if (spotId === 'west_mountain') {
+        enterScene('mountain_trail');
+        return;
+      }
       if (spotId === 'tea_cabin_door') {
         enterScene('tea_cabin');
         return;
@@ -1314,7 +1458,7 @@ export default function App() {
         playerRef.current.dir = 'down';
         setDialogue({
           speaker: '旁白',
-          text: '木制路牌上刻着“青石茶巷”，顺着这条石板路再往前，就能通往镇上的街市。',
+          text: '木制路牌上刻着“青石茶巷”——往东通往镇上市集与牧场，往西沿着青石山道则可进山去往苍翠山谷。',
           playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
           isNarration: true,
         });
@@ -1324,6 +1468,238 @@ export default function App() {
           speaker: '旁白',
           text: '隔壁点心铺的条纹遮阳棚下飘来黄油与面包的香气，橱窗里摆满了刚出炉的金黄小点心。',
           playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactMountainTrail = useCallback(
+    (spotId: MountainTrailInteractId) => {
+      if (spotId === 'east_street') {
+        enterScene('street');
+        return;
+      }
+      if (spotId === 'north_valley') {
+        enterScene('mountain_valley');
+        return;
+      }
+      soundEngine.playClick();
+      const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+      if (spotId === 'stream_bridge') {
+        playerRef.current.dir = 'left';
+        setDialogue({
+          speaker: '旁白',
+          text: '老松木搭成的溪谷小桥横跨在清冽山泉上，桥栏边的风灯在山风中轻轻晃动，桥下溪水叮咚作响。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'mountain_shrine') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '苔藓石灯笼旁的进山木牌上用红漆写着：“西北石阶通往苍翠山谷 · 王教练木屋”。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'trail_tracks') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text:
+            missingCowQuestPhaseRef.current === 'given' ||
+            missingCowQuestPhaseRef.current === 'wang_agreed'
+              ? '溪西边松软的泥道上印着一串深浅不一的牛蹄印，一路往西北石阶上的山谷延伸而去……奶爸走失的奶牛一定就是往这边跑了。'
+              : '山道旁的湿润泥土上偶尔能看见野生动物与牛羊经过时留下的浅浅蹄印。',
+          playerPortrait,
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactMountainValley = useCallback(
+    (spotId: MountainValleyInteractId) => {
+      if (spotId === 'south_trail') {
+        enterScene('mountain_trail');
+        return;
+      }
+      if (spotId === 'wang_cabin_door') {
+        enterScene('wang_cabin');
+        return;
+      }
+      soundEngine.playClick();
+      const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+      if (spotId === 'firewood_pile') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '木屋左侧码着齐整干燥的白桦劈柴，树桩上还牢牢楔着一柄擦得锃亮的伐木斧，看来木屋主人十分勤快。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'mail_lantern_post') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '门廊右侧的松木灯柱上挂着一块刻字木牌——“山谷木屋 · 王教练居所”，铜提灯在山雾中暖融融地亮着。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'valley_overlook') {
+        playerRef.current.dir = 'right';
+        setDialogue({
+          speaker: '旁白',
+          text:
+            missingCowQuestPhaseRef.current === 'given' ||
+            missingCowQuestPhaseRef.current === 'wang_agreed'
+              ? '山谷崖畔的木栅栏边散落着一撮被嚼过的鲜嫩高山草叶与牛蹄印，看来刚才那头贪玩的奶牛还曾在这儿驻足吃草。'
+              : '站在木栅栏旁向下俯瞰，层叠的苍翠松林与青石山道尽收眼底，阵阵山风带着松脂清香拂面而来。',
+          playerPortrait,
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactWangCoach = useCallback(() => {
+    const player = playerRef.current;
+    const wang = wangCabinNpcRef.current;
+    player.targetX = null;
+    player.targetY = null;
+    player.isMoving = false;
+    player.walkFrame = 0;
+    player.dir = directionToward(player.x, player.y, wang.x, wang.y);
+    wang.dir = directionToward(wang.x, wang.y, player.x, player.y);
+
+    const playerPortrait = resolvePlayerPortrait(player.outfitId);
+    const phase = missingCowQuestPhaseRef.current;
+    soundEngine.playClick();
+
+    if (phase === 'given') {
+      missingCowQuestPhaseRef.current = 'wang_agreed';
+      const entries: DialogueState[] = [
+        {
+          speaker: '蒜泥',
+          text: '“请问是王教练吗？镇上牧场的奶爸有一头黑白花奶牛走丢了，一路进山跑来山谷这边，他拜托我来请您帮帮忙！”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '王教练',
+          text: '“哦？你是青石茶巷茶屋的蒜泥吧。别着急，方才我在溪谷木桥附近转了一圈，正好看见一串新鲜牛蹄印绕着木屋外面过去了。”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '蒜泥',
+          text: '“真的吗？那头奶牛没撞到哪里吧？”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '王教练',
+          text: '“放心，山谷草肥水甜，它大概只是贪嘴跑上来啃几口鲜草。我这就拿着绳套出门顺着蹄印把它牵住，下午顺道护送回奶爸的牧场。”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '王教练',
+          text: '“你待会儿下山也先回牧场替我跟奶爸报个平安吧，别让他干着急。”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+      ];
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+      return;
+    }
+
+    if (phase === 'wang_agreed') {
+      setDialogue({
+        speaker: '王教练',
+        text: '“山谷小道上的牛蹄印我都摸清方向了，等会儿我就顺道把那头贪玩的奶牛安稳送回牧场。你先回奶爸那儿报个平安吧！”',
+        npcId: wang.id,
+        npcPortrait: WANG_PORTRAIT_PATH,
+        playerPortrait,
+      });
+      return;
+    }
+
+    if (phase === 'completed') {
+      setDialogue({
+        speaker: '王教练',
+        text: '“那头黑白花奶牛已经乖乖待回牧场了吧？山里风大露重，平时进山走动记得多添件衣裳，可别感冒了。”',
+        npcId: wang.id,
+        npcPortrait: WANG_PORTRAIT_PATH,
+        playerPortrait,
+      });
+      return;
+    }
+
+    setDialogue({
+      speaker: '王教练',
+      text: '“欢迎来山谷木屋坐坐！外头山风有点凉，先到火炉旁烤烤火暖和一下吧。要是茶屋或牧场有什么要帮忙的，随时进山来找我。”',
+      npcId: wang.id,
+      npcPortrait: WANG_PORTRAIT_PATH,
+      playerPortrait,
+    });
+  }, []);
+
+  const interactWangCabin = useCallback(
+    (spotId: WangCabinInteractId) => {
+      if (spotId === 'south_door') {
+        enterScene('mountain_valley');
+        return;
+      }
+      soundEngine.playClick();
+      const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+      if (spotId === 'woodstove') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '铸铁山林火炉里木炭劈啪作响，炉面上煮着一壶热气腾腾的山泉水，旁边的藤篮里整整齐齐码着白桦木柴。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'mountain_window') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '透过擦得明亮的原木窗格，能望见远方随晨昏变换光影的层峦山影与苍翠针叶林。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'map_desk') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '松木桌面上铺开着一张手绘的山谷地形图，几枚红头图钉仔仔细细标注着溪流木桥与牧场边界的位置，一旁还亮着暖黄铜油灯。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'gear_rack') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '杉木壁挂架上整整齐齐放着红色条纹保温壶、望远镜与行军睡垫，底下还盘着结实的麻绳和登山手杖，看来主人经常进山巡行。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'bunk_bed') {
+        playerRef.current.dir = 'left';
+        setDialogue({
+          speaker: '旁白',
+          text: '原木削制的小床铺着暖和的红格羊毛毯，与王教练脖子上那条鲜红围巾一样，让人看着就觉得暖融融的。',
+          playerPortrait,
           isNarration: true,
         });
       }
@@ -1513,8 +1889,90 @@ export default function App() {
           isNarration: true,
         },
       ];
+
+      if (totalMilkClaimedRef.current >= 3 && missingCowQuestPhaseRef.current === 'locked') {
+        missingCowQuestPhaseRef.current = 'given';
+        entries.push(
+          {
+            speaker: '奶爸',
+            text: '“哎呀，差点忘了跟你说一件十万火急的事！今天一早清点牛群时，我发现牧场西边那头最爱乱跑的黑白花奶牛居然失踪了……”',
+            npcId: 'naiba_npc',
+            npcPortrait: NAIBA_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '蒜泥',
+            text: '“怎么会突然走丢了？会不会顺着牧场外的山路跑到深山里去了？”',
+            npcId: 'naiba_npc',
+            npcPortrait: NAIBA_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '奶爸',
+            text: '“我也瞧见泥地上有一串往镇子西边去的蹄印！可牧场这边实在抽不开身——能拜托你从茶屋那条街道往西进山，去苍翠山谷的小木屋找一位‘王教练’向他寻求帮助吗？”',
+            npcId: 'naiba_npc',
+            npcPortrait: NAIBA_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '蒜泥',
+            text: '“交给我吧！我现在就回青石茶巷街道往西走，穿过山道去山谷木屋找王教练帮忙！”',
+            npcId: 'naiba_npc',
+            npcPortrait: NAIBA_PORTRAIT_PATH,
+            playerPortrait,
+          }
+        );
+      }
+
       dialogueQueueRef.current = entries.slice(1);
       setDialogue(entries[0]);
+      return;
+    }
+
+    if (missingCowQuestPhaseRef.current === 'wang_agreed') {
+      missingCowQuestPhaseRef.current = 'completed';
+      soundEngine.playNapChime();
+      for (let i = 0; i < 4; i++) {
+        spawnParticle(
+          naiba.x * TILE_SIZE + (Math.random() - 0.5) * 14,
+          naiba.y * TILE_SIZE - 18 - Math.random() * 6,
+          'heart',
+          (Math.random() - 0.5) * 10,
+          -14 - Math.random() * 6,
+          0.95 + Math.random() * 0.2,
+          '#F46A84'
+        );
+      }
+      const entries: DialogueState[] = [
+        {
+          speaker: '蒜泥',
+          text: '“奶爸，我刚从山谷木屋回来！王教练已经在溪谷附近找到那头小奶牛的踪迹了，说下午就会帮忙把她平安牵回牧场。”',
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '奶爸',
+          text: '“哎呀真是太好啦！幸亏有你专程进山跑这一趟，还多亏王教练一直照看着这片山谷……快看，那家伙已经被稳稳送回来吃草喽！”',
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+        },
+      ];
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+      return;
+    }
+
+    if (missingCowQuestPhaseRef.current === 'given') {
+      soundEngine.playClick();
+      setDialogue({
+        speaker: '奶爸',
+        text: '“失踪的那头奶牛还不知道跑到山谷哪儿去了……从茶屋门口的青石街道一直往西进山，穿过青石山道就能在苍翠山谷找到王教练的小木屋，拜托你啦！”',
+        npcId: 'naiba_npc',
+        npcPortrait: NAIBA_PORTRAIT_PATH,
+        playerPortrait,
+      });
       return;
     }
 
@@ -1552,6 +2010,18 @@ export default function App() {
         return;
       }
       if (spotId === 'dairy_cow') {
+        const cowMissing = getQuestHighlightState(missingCowQuestPhaseRef.current);
+        if (cowMissing && playerRef.current.x < 8.5) {
+          playerRef.current.dir = 'up';
+          soundEngine.playClick();
+          setDialogue({
+            speaker: '旁白',
+            text: '草地上原本站在西侧的那头黑白花奶牛果然不在了，松软的草泥上只留下一串向北边牧场门外延伸的凌乱蹄印。',
+            playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+            isNarration: true,
+          });
+          return;
+        }
         playerRef.current.dir = 'up';
         soundEngine.playNapChime();
         for (let i = 0; i < 3; i++) {
@@ -1684,6 +2154,7 @@ export default function App() {
         rollDailyMilkSpoilage(cabin.dayCount);
         cabin.dayProgress = 0.02; // Next morning ~06:12 AM
         cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
+        setTimeOfDayState(cabin.timeOfDay);
         midnightChimedRef.current = false;
         cabin.weather = pickRandomWeather();
         weatherTimerRef.current = nextWeatherDurationSec();
@@ -1756,6 +2227,7 @@ export default function App() {
       const cabin = cabinRef.current;
       cabin.dayProgress = 0.08;
       cabin.timeOfDay = 'morning';
+      setTimeOfDayState('morning');
 
       const player = playerRef.current;
       player.x = TEA_CABIN_2F_BED.walkX;
@@ -1816,6 +2288,7 @@ export default function App() {
     const cabin = cabinRef.current;
     cabin.dayProgress = 0.66;
     cabin.timeOfDay = 'sunset';
+    setTimeOfDayState('sunset');
 
     const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
     pendingSickRecoveryFinishRef.current = true;
@@ -2335,6 +2808,51 @@ export default function App() {
     return best;
   };
 
+  const findNearestMountainTrailSpot = (
+    pxX: number,
+    pxY: number
+  ): MountainTrailInteractId | null => {
+    let best: MountainTrailInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of MOUNTAIN_TRAIL_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestMountainValleySpot = (
+    pxX: number,
+    pxY: number
+  ): MountainValleyInteractId | null => {
+    let best: MountainValleyInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of MOUNTAIN_VALLEY_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestWangCabinSpot = (pxX: number, pxY: number): WangCabinInteractId | null => {
+    let best: WangCabinInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of WANG_CABIN_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestTeaCabinPlant = (
     pxX: number,
     pxY: number
@@ -2406,7 +2924,7 @@ export default function App() {
     const nextTrack = TEA_CABIN_TRACKS[(currentIdx + 1) % TEA_CABIN_TRACKS.length];
     teaTrackRef.current = nextTrack.id;
     soundEngine.setTeaCabinTrack(nextTrack.id);
-    if (!muted) {
+    if (!soundEngine.isMuted()) {
       soundEngine.startTeaCabinMusic(
         cabinRef.current.timeOfDay,
         cabinRef.current.weather,
@@ -2420,6 +2938,9 @@ export default function App() {
         TEA_CABIN_GRAMOPHONE.cx - 4 + (Math.random() - 0.5) * 6,
         TEA_CABIN_GRAMOPHONE.baseY - 26 - i * 3,
         'note',
+        (Math.random() - 0.5) * 8,
+        -12 - Math.random() * 6,
+        1.05,
         '#FFE58F'
       );
     }
@@ -2432,7 +2953,7 @@ export default function App() {
       areaBannerTimerRef.current = null;
       setAreaBanner(null);
     }, 2600);
-  }, [muted, spawnParticle]);
+  }, [spawnParticle]);
 
   const inspectTeaCabinScreen = useCallback(() => {
     playerRef.current.dir = 'up';
@@ -2876,6 +3397,28 @@ export default function App() {
       } else if (spotId) {
         interactPasture(spotId);
       }
+    } else if (sceneRef.current === 'mountain_trail') {
+      const spotId = findNearestMountainTrailSpot(player.x, player.y);
+      if (spotId) {
+        interactMountainTrail(spotId);
+      }
+    } else if (sceneRef.current === 'mountain_valley') {
+      const spotId = findNearestMountainValleySpot(player.x, player.y);
+      if (spotId) {
+        interactMountainValley(spotId);
+      }
+    } else if (sceneRef.current === 'wang_cabin') {
+      const wang = wangCabinNpcRef.current;
+      const distWang = Math.hypot(player.x - wang.x, player.y - wang.y);
+      const spotId = findNearestWangCabinSpot(player.x, player.y);
+      const spotObj = spotId ? WANG_CABIN_INTERACTABLES.find((s) => s.id === spotId) : null;
+      const distSpot = spotObj ? Math.hypot(player.x - spotObj.x, player.y - spotObj.y) : Infinity;
+
+      if (distWang <= WANG_CABIN_NPC_SPAWN.interactRadius && distWang <= distSpot) {
+        interactWangCoach();
+      } else if (spotId) {
+        interactWangCabin(spotId);
+      }
     } else if (sceneRef.current === 'tea_cabin') {
       if (
         cheganPhaseRef.current === 'waiting' &&
@@ -3102,6 +3645,8 @@ export default function App() {
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactMountainTrail,
+    interactMountainValley,
     interactPasture,
     interactPastureNaiba,
     interactSettledChegan,
@@ -3112,6 +3657,8 @@ export default function App() {
     interactTeaCabin2FClothesRack,
     interactTeaCabin2FMirror,
     interactTeaCabin2FWardrobe,
+    interactWangCabin,
+    interactWangCoach,
     openTeaCabinShelf,
     startCheganDialogue,
     talkToNpc,
@@ -3127,24 +3674,29 @@ export default function App() {
     soundEngine.playClick();
   }, []);
 
-  const cycleTimeOfDay = useCallback(() => {
-    const idx = TIME_ORDER.indexOf(cabinRef.current.timeOfDay);
-    const nextTime = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
-    cabinRef.current.timeOfDay = nextTime;
+  const selectTimeOfDay = useCallback((nextTime: TimeOfDay) => {
     const progressStarts: Record<TimeOfDay, number> = {
       morning: 0.1,
       afternoon: 0.35,
       sunset: 0.62,
       night: 0.88,
     };
+    cabinRef.current.timeOfDay = nextTime;
     cabinRef.current.dayProgress = progressStarts[nextTime];
     midnightChimedRef.current = false;
+    setTimeOfDayState(nextTime);
     if (sceneRef.current === 'tea_cabin') {
       teaBgmTimeRef.current = nextTime;
       soundEngine.updateTeaCabinMusic(nextTime, cabinRef.current.weather, cabinRef.current.windowOpen);
     }
     soundEngine.playClick();
   }, []);
+
+  const cycleTimeOfDay = useCallback(() => {
+    const idx = TIME_ORDER.indexOf(cabinRef.current.timeOfDay);
+    const nextTime = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
+    selectTimeOfDay(nextTime);
+  }, [selectTimeOfDay]);
 
   const cycleWeather = useCallback(() => {
     const idx = WEATHER_ORDER.indexOf(cabinRef.current.weather);
@@ -3313,6 +3865,10 @@ export default function App() {
         pendingStreetSpotRef.current = null;
         pendingStreetEastSpotRef.current = null;
         pendingPastureSpotRef.current = null;
+        pendingMountainTrailSpotRef.current = null;
+        pendingMountainValleySpotRef.current = null;
+        pendingWangCabinSpotRef.current = null;
+        pendingWangTalkRef.current = false;
         pendingTeaCabinDoorRef.current = false;
         if (dialogueRef.current) {
           closeDialogue();
@@ -3438,6 +3994,21 @@ export default function App() {
             const spotId = pendingPastureSpotRef.current;
             pendingPastureSpotRef.current = null;
             interactPasture(spotId);
+          } else if (pendingMountainTrailSpotRef.current) {
+            const spotId = pendingMountainTrailSpotRef.current;
+            pendingMountainTrailSpotRef.current = null;
+            interactMountainTrail(spotId);
+          } else if (pendingMountainValleySpotRef.current) {
+            const spotId = pendingMountainValleySpotRef.current;
+            pendingMountainValleySpotRef.current = null;
+            interactMountainValley(spotId);
+          } else if (pendingWangTalkRef.current) {
+            pendingWangTalkRef.current = false;
+            interactWangCoach();
+          } else if (pendingWangCabinSpotRef.current) {
+            const spotId = pendingWangCabinSpotRef.current;
+            pendingWangCabinSpotRef.current = null;
+            interactWangCabin(spotId);
           }
         } else {
           moveX = dx / dist;
@@ -3477,6 +4048,8 @@ export default function App() {
                   ? [pastureCheganRef.current]
                   : []),
               ]
+            : activeScene === 'wang_cabin'
+            ? [wangCabinNpcRef.current]
             : [];
 
         let moved = false;
@@ -3868,6 +4441,49 @@ export default function App() {
               pendingPastureSpotRef.current = null;
               interactPasture(spotId);
             }
+          } else if (activeScene === 'mountain_trail' && pendingMountainTrailSpotRef.current) {
+            const spot = MOUNTAIN_TRAIL_INTERACTABLES.find(
+              (s) => s.id === pendingMountainTrailSpotRef.current
+            );
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingMountainTrailSpotRef.current = null;
+              interactMountainTrail(spotId);
+            }
+          } else if (activeScene === 'mountain_valley' && pendingMountainValleySpotRef.current) {
+            const spot = MOUNTAIN_VALLEY_INTERACTABLES.find(
+              (s) => s.id === pendingMountainValleySpotRef.current
+            );
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingMountainValleySpotRef.current = null;
+              interactMountainValley(spotId);
+            }
+          } else if (
+            activeScene === 'wang_cabin' &&
+            pendingWangTalkRef.current &&
+            Math.hypot(player.x - wangCabinNpcRef.current.x, player.y - wangCabinNpcRef.current.y) <=
+              WANG_CABIN_NPC_SPAWN.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingWangTalkRef.current = false;
+            interactWangCoach();
+          } else if (activeScene === 'wang_cabin' && pendingWangCabinSpotRef.current) {
+            const spot = WANG_CABIN_INTERACTABLES.find(
+              (s) => s.id === pendingWangCabinSpotRef.current
+            );
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingWangCabinSpotRef.current = null;
+              interactWangCabin(spotId);
+            }
           }
         }
       } else {
@@ -4053,7 +4669,11 @@ export default function App() {
           rollDailyMilkSpoilage(cabin.dayCount);
         }
         cabin.dayProgress = nextProgress % 1;
-        cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
+        const computedTime = timeFromProgress(cabin.dayProgress);
+        if (computedTime !== cabin.timeOfDay) {
+          cabin.timeOfDay = computedTime;
+          setTimeOfDayState(computedTime);
+        }
 
         const clockInfo = getGameClockInfo(cabin.dayProgress);
 
@@ -4087,13 +4707,20 @@ export default function App() {
           sceneRef.current === 'tea_cabin_2f' ||
           sceneRef.current === 'street' ||
           sceneRef.current === 'street_east' ||
-          sceneRef.current === 'pasture') &&
+          sceneRef.current === 'pasture' ||
+          sceneRef.current === 'mountain_trail' ||
+          sceneRef.current === 'mountain_valley' ||
+          sceneRef.current === 'wang_cabin') &&
         cabin.weather === 'rainy';
       const rainOpen =
         sceneRef.current === 'street' ||
         sceneRef.current === 'street_east' ||
-        sceneRef.current === 'pasture'
+        sceneRef.current === 'pasture' ||
+        sceneRef.current === 'mountain_trail' ||
+        sceneRef.current === 'mountain_valley'
           ? true
+          : sceneRef.current === 'wang_cabin'
+          ? false
           : cabin.windowOpen;
       if (
         shouldPlayRain !== rainPlayingRef.current ||
@@ -4162,6 +4789,18 @@ export default function App() {
         );
       }
 
+      if (sceneRef.current === 'wang_cabin' && Math.random() < dt * 1.9) {
+        spawnParticle(
+          47 + (Math.random() - 0.5) * 7,
+          36 - Math.random() * 3,
+          'ember',
+          (Math.random() - 0.5) * 4,
+          -8 - Math.random() * 6,
+          0.5,
+          Math.random() < 0.5 ? '#FFE47D' : '#FF8A2E'
+        );
+      }
+
       const canTalkToNpc =
         sceneRef.current === 'cabin' &&
         Math.hypot(player.x - npc.x, player.y - npc.y) <= NPC_INTERACT_RADIUS &&
@@ -4218,6 +4857,37 @@ export default function App() {
         distToPastureNaiba <= PASTURE_NAIBA_SPAWN.interactRadius &&
         distToPastureNaiba <= distToRawSpot;
       const nearPastureSpot = nearPastureNaiba ? null : rawNearPastureSpot;
+
+      const nearMountainTrailSpot =
+        sceneRef.current === 'mountain_trail' && !dialogueRef.current
+          ? findNearestMountainTrailSpot(player.x, player.y)
+          : null;
+
+      const nearMountainValleySpot =
+        sceneRef.current === 'mountain_valley' && !dialogueRef.current
+          ? findNearestMountainValleySpot(player.x, player.y)
+          : null;
+
+      const rawNearWangCabinSpot =
+        sceneRef.current === 'wang_cabin' && !dialogueRef.current
+          ? findNearestWangCabinSpot(player.x, player.y)
+          : null;
+      const distToWangNpc = Math.hypot(
+        player.x - wangCabinNpcRef.current.x,
+        player.y - wangCabinNpcRef.current.y
+      );
+      const rawWangSpotObj = rawNearWangCabinSpot
+        ? WANG_CABIN_INTERACTABLES.find((s) => s.id === rawNearWangCabinSpot)
+        : null;
+      const distToRawWangSpot = rawWangSpotObj
+        ? Math.hypot(player.x - rawWangSpotObj.x, player.y - rawWangSpotObj.y)
+        : Infinity;
+      const nearWangNpc =
+        sceneRef.current === 'wang_cabin' &&
+        !dialogueRef.current &&
+        distToWangNpc <= WANG_CABIN_NPC_SPAWN.interactRadius &&
+        distToWangNpc <= distToRawWangSpot;
+      const nearWangCabinSpot = nearWangNpc ? null : rawNearWangCabinSpot;
 
       const nearTeaCabinDoor =
         sceneRef.current === 'tea_cabin' &&
@@ -4678,7 +5348,39 @@ export default function App() {
                 dailyMilkAvailable:
                   pastureIntroDoneRef.current &&
                   lastMilkClaimDayRef.current !== cabin.dayCount,
-              }
+              },
+              getQuestHighlightState(missingCowQuestPhaseRef.current)
+            );
+          } else if (sceneRef.current === 'mountain_trail') {
+            renderMountainTrailScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearMountainTrailSpot,
+              timeSec,
+              cabin,
+              getQuestHighlightState(missingCowQuestPhaseRef.current)
+            );
+          } else if (sceneRef.current === 'mountain_valley') {
+            renderMountainValleyScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearMountainValleySpot,
+              timeSec,
+              cabin,
+              getQuestHighlightState(missingCowQuestPhaseRef.current)
+            );
+          } else if (sceneRef.current === 'wang_cabin') {
+            renderWangCabinScene(
+              ctx,
+              player,
+              wangCabinNpcRef.current,
+              cabin,
+              particlesRef.current,
+              nearWangCabinSpot,
+              nearWangNpc,
+              timeSec
             );
           } else if (sceneRef.current === 'tea_cabin') {
             const cheganVisible =
@@ -4788,6 +5490,8 @@ export default function App() {
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactMountainTrail,
+    interactMountainValley,
     interactPasture,
     interactPastureNaiba,
     interactSettledChegan,
@@ -4798,6 +5502,8 @@ export default function App() {
     interactTeaCabin2FClothesRack,
     interactTeaCabin2FMirror,
     interactTeaCabin2FWardrobe,
+    interactWangCabin,
+    interactWangCoach,
     openTeaCabinShelf,
     rollDailyMilkSpoilage,
     spawnParticle,
@@ -4988,6 +5694,7 @@ export default function App() {
   };
 
   const getStreetClickedSpot = (tx: number, ty: number): StreetInteractId | null => {
+    if (tx >= 0.0 && tx <= 2.0 && ty >= 4.4 && ty <= 9.2) return 'west_mountain';
     if (tx >= 3.7 && tx <= 5.3 && ty >= 1.7 && ty <= 3.65) return 'tea_cabin_door';
     if (tx >= 6.0 && tx <= 7.2 && ty >= 2.8 && ty <= 3.9) return 'milk_crate';
     if (tx >= 1.5 && tx <= 2.85 && ty >= 7.65 && ty <= 9.35) return 'street_sign';
@@ -5019,6 +5726,39 @@ export default function App() {
       return 'dairy_cow';
     }
     return null;
+  };
+
+  const getMountainTrailClickedSpot = (tx: number, ty: number): MountainTrailInteractId | null => {
+    if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_street';
+    if (tx >= 2.0 && tx <= 4.5 && ty >= 0.0 && ty <= 3.6) return 'north_valley';
+    if (tx >= 7.3 && tx <= 9.5 && ty >= 5.6 && ty <= 7.8) return 'stream_bridge';
+    if (tx >= 10.7 && tx <= 12.6 && ty >= 2.3 && ty <= 4.4) return 'mountain_shrine';
+    if (tx >= 3.7 && tx <= 6.3 && ty >= 5.2 && ty <= 7.6) return 'trail_tracks';
+    return null;
+  };
+
+  const getMountainValleyClickedSpot = (tx: number, ty: number): MountainValleyInteractId | null => {
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 10.0 && ty <= 12.0) return 'south_trail';
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 2.5 && ty <= 5.65) return 'wang_cabin_door';
+    if (tx >= 3.0 && tx <= 4.8 && ty >= 4.2 && ty <= 5.6) return 'firewood_pile';
+    if (tx >= 11.1 && tx <= 12.5 && ty >= 3.9 && ty <= 5.65) return 'mail_lantern_post';
+    if (tx >= 12.1 && tx <= 15.1 && ty >= 7.0 && ty <= 8.7) return 'valley_overlook';
+    return null;
+  };
+
+  const getWangCabinClickedSpot = (tx: number, ty: number): WangCabinInteractId | null => {
+    if (tx >= 7.1 && tx <= 8.9 && ty >= 10.4 && ty <= 12.0) return 'south_door';
+    if (tx >= 1.8 && tx <= 4.3 && ty >= 0.8 && ty <= 3.25) return 'woodstove';
+    if (tx >= 6.9 && tx <= 9.1 && ty >= 0.5 && ty <= 2.2) return 'mountain_window';
+    if (tx >= 10.4 && tx <= 12.9 && ty >= 3.1 && ty <= 5.0) return 'map_desk';
+    if (tx >= 12.8 && tx <= 14.8 && ty >= 0.7 && ty <= 3.0) return 'gear_rack';
+    if (tx >= 1.4 && tx <= 3.5 && ty >= 7.3 && ty <= 9.5) return 'bunk_bed';
+    return null;
+  };
+
+  const isPointOnWangNpc = (tx: number, ty: number) => {
+    const wang = wangCabinNpcRef.current;
+    return tx >= wang.x - 0.65 && tx <= wang.x + 0.65 && ty >= wang.y - 1.5 && ty <= wang.y + 0.25;
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -5626,6 +6366,98 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'mountain_trail') {
+      const spotId = getMountainTrailClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = MOUNTAIN_TRAIL_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactMountainTrail(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingMountainTrailSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingMountainTrailSpotRef.current = null;
+      if (coords.tx >= 2.2 && coords.tx <= 4.3 && coords.ty < 3.65) {
+        player.targetX = Math.max(2.45, Math.min(4.05, coords.tx));
+        player.targetY = Math.max(2.05, coords.ty);
+      } else {
+        player.targetX = Math.max(1.45, Math.min(15.05, coords.tx));
+        player.targetY = Math.max(3.65, Math.min(9.45, coords.ty));
+      }
+      return;
+    }
+
+    if (sceneRef.current === 'mountain_valley') {
+      const spotId = getMountainValleyClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = MOUNTAIN_VALLEY_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactMountainValley(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingMountainValleySpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingMountainValleySpotRef.current = null;
+      if (coords.tx >= 7.0 && coords.tx <= 9.0 && coords.ty > 10.55) {
+        player.targetX = Math.max(7.25, Math.min(8.75, coords.tx));
+        player.targetY = Math.min(11.15, coords.ty);
+      } else {
+        player.targetX = Math.max(1.55, Math.min(14.45, coords.tx));
+        player.targetY = Math.max(4.55, Math.min(10.55, coords.ty));
+      }
+      return;
+    }
+
+    if (sceneRef.current === 'wang_cabin') {
+      if (isPointOnWangNpc(coords.tx, coords.ty)) {
+        pendingWangCabinSpotRef.current = null;
+        const wang = wangCabinNpcRef.current;
+        const dist = Math.hypot(player.x - wang.x, player.y - wang.y);
+        if (dist <= WANG_CABIN_NPC_SPAWN.interactRadius) {
+          interactWangCoach();
+        } else {
+          player.targetX = wang.x;
+          player.targetY = wang.y + 0.95;
+          pendingWangTalkRef.current = true;
+        }
+        return;
+      }
+
+      const spotId = getWangCabinClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        pendingWangTalkRef.current = false;
+        const spot = WANG_CABIN_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactWangCabin(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingWangCabinSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingWangTalkRef.current = false;
+      pendingWangCabinSpotRef.current = null;
+      player.targetX = Math.max(1.25, Math.min(14.75, coords.tx));
+      player.targetY = Math.max(2.5, Math.min(10.65, coords.ty));
+      return;
+    }
+
     // Courtyard click handling
     const spotId = getCourtyardClickedSpot(coords.tx, coords.ty);
     if (spotId) {
@@ -5674,6 +6506,15 @@ export default function App() {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
           getPastureClickedSpot(coords.tx, coords.ty) !== null
+      );
+    } else if (sceneRef.current === 'mountain_trail') {
+      setIsHoveringInteractive(getMountainTrailClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'mountain_valley') {
+      setIsHoveringInteractive(getMountainValleyClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'wang_cabin') {
+      setIsHoveringInteractive(
+        isPointOnWangNpc(coords.tx, coords.ty) ||
+          getWangCabinClickedSpot(coords.tx, coords.ty) !== null
       );
     } else if (sceneRef.current === 'tea_cabin') {
       setIsHoveringInteractive(
@@ -5743,6 +6584,9 @@ export default function App() {
                 { id: 'street', label: '街道' },
                 { id: 'street_east', label: '下段街道' },
                 { id: 'pasture', label: '奶爸牧场' },
+                { id: 'mountain_trail', label: '青石山道' },
+                { id: 'mountain_valley', label: '山谷木屋前' },
+                { id: 'wang_cabin', label: '王教练木屋' },
               ] as const
             ).map((s) => (
               <button
@@ -5759,6 +6603,36 @@ export default function App() {
               </button>
             ))}
           </div>
+          <div className="mt-1 pt-1.5 border-t border-[#6b3d1e]/70 flex flex-col gap-1">
+            <div className="text-[11px] font-bold tracking-wider text-[#f3c669]">
+              时间调节
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: 'morning', label: '早上' },
+                  { id: 'afternoon', label: '下午' },
+                  { id: 'night', label: '晚上' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    selectTimeOfDay(t.id);
+                  }}
+                  className={`px-2 py-0.5 text-[11px] rounded border transition-colors cursor-pointer ${
+                    timeOfDayState === t.id
+                      ? 'bg-[#b86b2b] border-[#f3c669] text-white font-semibold'
+                      : 'bg-[#361e12] border-[#6b3d1e] text-[#e8d2b0] hover:bg-[#4d2b1a]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div
@@ -5771,8 +6645,8 @@ export default function App() {
         >
           <canvas
             ref={canvasRef}
-            width={activeSceneState === 'valley' ? VALLEY_WIDTH : VIRTUAL_WIDTH}
-            height={activeSceneState === 'valley' ? VALLEY_HEIGHT : VIRTUAL_HEIGHT}
+            width={getSceneCanvasDimensions(activeSceneState).width}
+            height={getSceneCanvasDimensions(activeSceneState).height}
             onClick={handleCanvasClick}
             onMouseMove={handleCanvasMouseMove}
             onMouseLeave={() => setIsHoveringInteractive(false)}

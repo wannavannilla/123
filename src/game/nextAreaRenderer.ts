@@ -21,11 +21,15 @@ import {
   drawParticles,
   drawPlayer,
   drawPromptBubble,
+  getSmoothLightingSnapshot,
+  mixPhaseRgb,
   px,
+  rgbaStr,
+  rgbStr,
 } from './pixelRenderer';
 import { CabinState, NpcState, Particle, PlayerState } from './types';
 
-function fillPixelBlob(
+export function fillPixelBlob(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -47,7 +51,7 @@ function fillPixelBlob(
   }
 }
 
-function drawGrassTuft(
+export function drawGrassTuft(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -62,7 +66,7 @@ function drawGrassTuft(
   px(ctx, rx + 2 + sway, ry - 1, 1, 2, bright ? '#75A94C' : '#5B8B3C');
 }
 
-function drawWildflower(
+export function drawWildflower(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -280,7 +284,7 @@ function drawCabinExteriorNorth(ctx: CanvasRenderingContext2D, timeSec: number) 
   px(ctx, 64, 29, 128, 2, '#2D150C');
 }
 
-function drawPineTree(ctx: CanvasRenderingContext2D, cx: number, cy: number, timeSec = 0) {
+export function drawPineTree(ctx: CanvasRenderingContext2D, cx: number, cy: number, timeSec = 0) {
   const sway = Math.round(Math.sin(timeSec * 1.1 + cx * 0.08) * 0.6);
   // Soft rounded shadow
   fillPixelBlob(ctx, cx, cy, 13, 4, 'rgba(18, 28, 16, 0.34)');
@@ -330,7 +334,7 @@ function drawPineTree(ctx: CanvasRenderingContext2D, cx: number, cy: number, tim
   px(ctx, cx + sway, cy - 45, 1, 2, '#75B863');
 }
 
-function drawRedMapleTree(
+export function drawRedMapleTree(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -410,7 +414,7 @@ function drawRedMapleTree(
   }
 }
 
-function drawStoneLantern(
+export function drawStoneLantern(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -475,7 +479,7 @@ function drawCrimsonButterfly(
   px(ctx, bx, by - 2, 1, 4, '#2A1010');
 }
 
-function drawShrubCluster(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, flower = false) {
+export function drawShrubCluster(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, flower = false) {
   fillPixelBlob(ctx, cx, cy + 1, rx + 1, ry + 1, '#1B341E');
   fillPixelBlob(ctx, cx, cy, rx, ry, '#2E5630');
   fillPixelBlob(ctx, cx - 2, cy - 1, Math.max(2, rx - 3), Math.max(2, ry - 2), '#457840');
@@ -486,7 +490,7 @@ function drawShrubCluster(ctx: CanvasRenderingContext2D, cx: number, cy: number,
   }
 }
 
-function drawStardewFenceRun(ctx: CanvasRenderingContext2D, startX: number, endX: number, yBase: number) {
+export function drawStardewFenceRun(ctx: CanvasRenderingContext2D, startX: number, endX: number, yBase: number) {
   const railW = endX - startX;
   // Soft ground shadow under fence line
   px(ctx, startX, yBase + 6, railW, 4, 'rgba(20, 24, 16, 0.28)');
@@ -688,7 +692,13 @@ function drawCourtyardPixelMist(
   ctx.restore();
 }
 
-type OutdoorSceneKind = 'courtyard' | 'street' | 'street_east' | 'pasture';
+export type OutdoorSceneKind =
+  | 'courtyard'
+  | 'street'
+  | 'street_east'
+  | 'pasture'
+  | 'mountain_trail'
+  | 'mountain_valley';
 
 interface OutdoorPuddleSpec {
   cx: number;
@@ -726,6 +736,18 @@ const OUTDOOR_PUDDLES: Record<OutdoorSceneKind, OutdoorPuddleSpec[]> = {
     { cx: 178, cy: 138, rx: 12, ry: 4, reflect: 'sky' },
     { cx: 196, cy: 86, rx: 11, ry: 4, reflect: 'hay' },
   ],
+  mountain_trail: [
+    { cx: 204, cy: 104, rx: 12, ry: 4, reflect: 'sky' },
+    { cx: 170, cy: 126, rx: 10, ry: 4, reflect: 'warm_lantern' },
+    { cx: 68, cy: 118, rx: 11, ry: 4, reflect: 'maple' },
+    { cx: 54, cy: 78, rx: 10, ry: 4, reflect: 'sky' },
+  ],
+  mountain_valley: [
+    { cx: 128, cy: 108, rx: 13, ry: 4, reflect: 'warm_shop' },
+    { cx: 92, cy: 136, rx: 11, ry: 4, reflect: 'sky' },
+    { cx: 168, cy: 128, rx: 12, ry: 4, reflect: 'maple' },
+    { cx: 128, cy: 162, rx: 10, ry: 4, reflect: 'sky' },
+  ],
 };
 
 function getOutfitReflectionColor(outfitId: PlayerState['outfitId']): string {
@@ -742,7 +764,7 @@ function getOutfitReflectionColor(outfitId: PlayerState['outfitId']): string {
   }
 }
 
-function drawOutdoorRainPuddles(
+export function drawOutdoorRainPuddles(
   ctx: CanvasRenderingContext2D,
   sceneKind: OutdoorSceneKind,
   player: PlayerState,
@@ -878,7 +900,7 @@ function drawTinyStarGlint(
   ctx.restore();
 }
 
-function drawCourtyardWeatherAndTime(
+export function drawCourtyardWeatherAndTime(
   ctx: CanvasRenderingContext2D,
   env: Pick<CabinState, 'timeOfDay' | 'weather'>,
   timeSec: number,
@@ -896,7 +918,7 @@ function drawCourtyardWeatherAndTime(
       ctx.fillStyle = moonHalo;
       ctx.fillRect(110, 0, 146, 120);
 
-      if (sceneKind === 'courtyard' || sceneKind === 'pasture') {
+      if (sceneKind === 'courtyard' || sceneKind === 'pasture' || sceneKind === 'mountain_trail' || sceneKind === 'mountain_valley') {
         for (let i = 0; i < 6; i++) {
           const fx = Math.round(32 + ((i * 39 + Math.sin(timeSec * 0.9 + i) * 14) % 196));
           const fy = Math.round(76 + ((i * 23 + Math.cos(timeSec * 1.1 + i * 2) * 10) % 88));
@@ -993,6 +1015,16 @@ function drawCourtyardWeatherAndTime(
           { x: 101, y: 53 },
           { x: 184, y: 63 },
         ],
+        mountain_trail: [
+          { x: 134, y: 104 },
+          { x: 138, y: 112 },
+          { x: 182, y: 64 },
+        ],
+        mountain_valley: [
+          { x: 128, y: 60 },
+          { x: 188, y: 74 },
+          { x: 214, y: 118 },
+        ],
       };
       const spots = glintSpots[sceneKind];
       for (let i = 0; i < spots.length; i++) {
@@ -1031,8 +1063,8 @@ function drawCourtyardWeatherAndTime(
           6
       );
       let col = '#F4C7CE';
-      if (sceneKind === 'courtyard') {
-        col = i % 3 === 0 ? '#E65E44' : i % 2 === 0 ? '#F29A5C' : '#F4C7CE';
+      if (sceneKind === 'courtyard' || sceneKind === 'mountain_trail' || sceneKind === 'mountain_valley') {
+        col = i % 3 === 0 ? '#E65E44' : i % 2 === 0 ? '#F29A5C' : '#BCE69A';
       } else if (sceneKind === 'pasture') {
         col = i % 3 === 0 ? '#FFFDF2' : i % 2 === 0 ? '#FFE688' : '#BCE69A';
       } else {
@@ -1225,7 +1257,7 @@ function stepAndGetOutdoorSkyBirds(
   return skyBirdState.birds;
 }
 
-function drawOutdoorSkyBirdShadows(
+export function drawOutdoorSkyBirdShadows(
   ctx: CanvasRenderingContext2D,
   sceneKind: OutdoorSceneKind,
   env: Pick<CabinState, 'timeOfDay' | 'weather'>,
@@ -1256,7 +1288,7 @@ function drawOutdoorSkyBirdShadows(
   ctx.restore();
 }
 
-function drawOutdoorSkyBirds(
+export function drawOutdoorSkyBirds(
   ctx: CanvasRenderingContext2D,
   env: Pick<CabinState, 'timeOfDay' | 'weather'>,
   timeSec: number
@@ -1379,68 +1411,360 @@ export function renderBlankScene(
   drawPlayer(ctx, player, timeSec);
 }
 
-function drawStreetCobblestoneGround(ctx: CanvasRenderingContext2D) {
-  // Warm sandy-earth base beneath cobblestones
-  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#766654');
+function drawStreetCobblestoneGround(
+  ctx: CanvasRenderingContext2D,
+  variant: 'street' | 'street_east' = 'street',
+  timeSec = 0
+) {
+  // Deep warm mortar bed beneath the street
+  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#51463B');
 
-  // North sidewalk / stone porch apron (y: 52..68)
-  px(ctx, 0, 50, VIRTUAL_WIDTH, 18, '#8E806E');
-  px(ctx, 0, 66, VIRTUAL_WIDTH, 2, '#584B3E');
-  px(ctx, 0, 68, VIRTUAL_WIDTH, 1, '#A69884');
-  for (let x = 2; x < VIRTUAL_WIDTH; x += 16) {
-    px(ctx, x, 53, 14, 12, '#9D8E7B');
-    px(ctx, x + 1, 54, 11, 2, '#B2A38F');
+  // --- 1. North Sidewalk Promenade (y: 50..69) ---
+  px(ctx, 0, 50, VIRTUAL_WIDTH, 17, '#8E806E');
+  const northWidths = [14, 18, 12, 16, 14, 15, 17, 13, 16, 14, 18, 13, 16, 15, 14, 16, 15, 16];
+  for (let row = 0; row < 2; row++) {
+    const sy = 51 + row * 7;
+    let sx = row === 0 ? 0 : -7;
+    let idx = row * 7;
+    while (sx < VIRTUAL_WIDTH) {
+      const w = northWidths[idx % northWidths.length];
+      const tone = (idx * 5 + row * 3) % 4;
+      const body =
+        tone === 0 ? '#B5A690' : tone === 1 ? '#A79883' : tone === 2 ? '#9C8E79' : '#BEB09B';
+      const hi = tone === 3 ? '#D6C9B4' : '#C9BBA5';
+      px(ctx, sx, sy, w - 1, 6, '#5D5144');
+      px(ctx, sx, sy, w - 2, 5, body);
+      px(ctx, sx + 1, sy, Math.max(2, w - 4), 1, hi);
+      px(ctx, sx, sy + 1, 1, 3, hi);
+      if ((idx + row) % 5 === 0 && w >= 14) {
+        px(ctx, sx + 5, sy + 2, 2, 1, '#7A6C5B');
+        px(ctx, sx + 7, sy + 3, 2, 1, '#7A6C5B');
+      }
+      sx += w;
+      idx++;
+    }
+  }
+  // Soft building-base contact shading along north sidewalk edge
+  px(ctx, 0, 51, VIRTUAL_WIDTH, 2, 'rgba(38, 28, 20, 0.14)');
+
+  // Terracotta brick ribbon trim along north sidewalk edge (y: 65..67)
+  for (let bx = 0; bx < VIRTUAL_WIDTH; bx += 6) {
+    const isAlt = (bx / 6) % 2 === 0;
+    px(ctx, bx, 65, 5, 2, isAlt ? '#A65D44' : '#944F38');
+    px(ctx, bx + 1, 65, 3, 1, isAlt ? '#C4775B' : '#B3664C');
+  }
+  // Beveled sandstone curbstone & gutter shadow (y: 67..71)
+  px(ctx, 0, 67, VIRTUAL_WIDTH, 1, '#CFC2AD');
+  px(ctx, 0, 68, VIRTUAL_WIDTH, 2, '#918371');
+  px(ctx, 0, 70, VIRTUAL_WIDTH, 1, '#3D342C');
+  for (let cx = 14; cx < VIRTUAL_WIDTH; cx += 18) {
+    px(ctx, cx, 67, 1, 3, '#5C5043');
   }
 
-  // Main cobblestone lane (y: 69..151)
-  px(ctx, 0, 69, VIRTUAL_WIDTH, 82, '#73685B');
+  // Cast-iron street gutter grates along north curb with subtle damp border
+  for (const gx of [48, 126, 206]) {
+    px(ctx, gx - 1, 68, 12, 5, 'rgba(34, 30, 26, 0.22)');
+    px(ctx, gx, 68, 10, 4, '#24262D');
+    px(ctx, gx + 1, 69, 8, 2, '#4A505E');
+    px(ctx, gx + 2, 69, 1, 2, '#1A1C22');
+    px(ctx, gx + 5, 69, 1, 2, '#1A1C22');
+    px(ctx, gx + 8, 69, 1, 2, '#1A1C22');
+  }
+
+  // --- 2. Variable-Pattern Cobblestone Avenue (y: 71..149) ---
+  px(ctx, 0, 71, VIRTUAL_WIDTH, 79, '#53483E');
+  const cobbleWidths = [11, 8, 13, 9, 12, 7, 10, 14, 9, 11, 8, 12];
   for (let row = 0; row < 10; row++) {
     const sy = 71 + row * 8;
-    const offset = (row % 2) * 7;
-    for (let sx = -6 + offset; sx < VIRTUAL_WIDTH; sx += 14) {
-      const hash = (row * 17 + sx * 13) & 7;
-      const base =
-        hash < 2 ? '#8B8073' : hash < 5 ? '#7E7366' : hash === 6 ? '#968A7B' : '#6E6357';
-      px(ctx, sx, sy, 12, 6, '#584E44');
-      px(ctx, sx, sy, 11, 5, base);
-      px(ctx, sx + 1, sy, 8, 1, '#ACA090');
+    const isCenterCrown = row >= 3 && row <= 6;
+    let sx = -((row * 5) % 9);
+    let colIdx = 0;
+    while (sx < VIRTUAL_WIDTH) {
+      const seed = row * 31 + colIdx * 17;
+      const cw = cobbleWidths[(row * 5 + colIdx) % cobbleWidths.length];
+      const sw = cw - 1;
+      const tone = seed % 5;
+      const accentSeed = (row * 19 + colIdx * 23) % 17;
+
+      let fill: string;
+      let hi: string;
+      let shade: string;
+      if (accentSeed === 3) {
+        // Warm amber-ochre accent cobble
+        fill = isCenterCrown ? '#AA9273' : '#8F7A61';
+        hi = isCenterCrown ? '#C9B190' : '#AE967A';
+        shade = '#675644';
+      } else if (accentSeed === 11) {
+        // Cool slate-blue granite accent cobble
+        fill = isCenterCrown ? '#8B929B' : '#737A85';
+        hi = isCenterCrown ? '#AEB6C0' : '#969EA9';
+        shade = '#51565F';
+      } else if (isCenterCrown) {
+        fill =
+          tone === 0
+            ? '#A69986'
+            : tone === 1
+            ? '#9A8E7B'
+            : tone === 2
+            ? '#B2A591'
+            : tone === 3
+            ? '#8E8271'
+            : '#A09381';
+        hi = tone === 2 ? '#CFC3AF' : '#BFB39E';
+        shade = '#6F6457';
+      } else {
+        fill =
+          tone === 0
+            ? '#887D70'
+            : tone === 1
+            ? '#7D7366'
+            : tone === 2
+            ? '#93887A'
+            : tone === 3
+            ? '#72685D'
+            : '#857A6D';
+        hi = tone === 2 ? '#B0A493' : '#A19585';
+        shade = '#5B5147';
+      }
+
+      // Rounded chamfered cobblestone silhouette
+      px(ctx, sx + 1, sy, Math.max(2, sw - 2), 6, fill);
+      px(ctx, sx, sy + 1, sw, 4, fill);
+      // Top-left sunlit bevel & bottom-right shadow bevel
+      px(ctx, sx + 1, sy, Math.max(2, sw - 3), 1, hi);
+      px(ctx, sx, sy + 1, 1, 2, hi);
+      px(ctx, sx + 1, sy + 5, Math.max(2, sw - 2), 1, shade);
+      px(ctx, sx + sw - 1, sy + 2, 1, 3, shade);
+      // Occasional hairline crack or mica glint
+      if (seed % 7 === 0 && sw >= 9) {
+        px(ctx, sx + 3, sy + 2, 2, 1, shade);
+        px(ctx, sx + 5, sy + 3, 1, 1, shade);
+      } else if (seed % 11 === 0) {
+        px(ctx, sx + 2, sy + 3, 1, 1, hi);
+      }
+
+      sx += cw;
+      colIdx++;
     }
   }
 
-  // Subtle green moss & fallen blossom petals tucked in stone seams
-  const mossSpots = [
-    { x: 18, y: 77 },
-    { x: 54, y: 125 },
-    { x: 98, y: 93 },
-    { x: 146, y: 133 },
-    { x: 188, y: 85 },
-    { x: 228, y: 117 },
-  ];
-  for (const m of mossSpots) {
-    px(ctx, m.x, m.y, 4, 2, '#537D3B');
-    px(ctx, m.x + 1, m.y, 2, 1, '#71A24F');
+  // Subtle gutter shadow under north curb & along south curb + worn carriage ruts
+  px(ctx, 0, 71, VIRTUAL_WIDTH, 2, 'rgba(32, 25, 19, 0.16)');
+  px(ctx, 0, 147, VIRTUAL_WIDTH, 2, 'rgba(32, 25, 19, 0.14)');
+  px(ctx, 0, 95, VIRTUAL_WIDTH, 2, 'rgba(66, 54, 42, 0.14)');
+  px(ctx, 0, 126, VIRTUAL_WIDTH, 2, 'rgba(66, 54, 42, 0.14)');
+
+  // --- 3. Scene-Specific Inlaid Plaza, Threshold Aprons & Crosswalk Paving ---
+  if (variant === 'street') {
+    // Fanned threshold cobble apron outside Tea House entrance (cx = 72)
+    fillPixelBlob(ctx, 72, 74, 19, 8, '#544A40');
+    fillPixelBlob(ctx, 72, 73, 17, 6, '#B5A690');
+    for (let dx = -13; dx <= 13; dx += 5) {
+      px(ctx, 72 + dx, 71, 4, 5, Math.abs(dx) % 10 === 0 ? '#C9BBA5' : '#9E907C');
+      px(ctx, 72 + dx + 1, 71, 2, 1, '#DED2BE');
+    }
+    px(ctx, 56, 75, 32, 1, '#7D7265');
+
+    // Fanned threshold cobble apron outside Bakery entrance (cx = 222)
+    fillPixelBlob(ctx, 222, 74, 15, 7, '#544A40');
+    fillPixelBlob(ctx, 222, 73, 13, 5, '#C0AF96');
+    for (let dx = -9; dx <= 9; dx += 5) {
+      px(ctx, 222 + dx, 71, 4, 4, dx === 0 ? '#AD664B' : '#CFC2AC');
+      px(ctx, 222 + dx + 1, 71, 2, 1, dx === 0 ? '#D18264' : '#E3D7C3');
+    }
+    px(ctx, 210, 75, 24, 1, '#7D7265');
+
+    // Woven terracotta & cream sandstone pedestrian crosswalk (x: 125..141, y: 71..149)
+    for (let cy = 72; cy < 148; cy += 8) {
+      px(ctx, 125, cy, 16, 6, '#50453B');
+      px(ctx, 126, cy, 7, 5, '#C4B69F');
+      px(ctx, 127, cy, 5, 1, '#DED2BE');
+      px(ctx, 134, cy, 6, 5, '#A86148');
+      px(ctx, 135, cy, 4, 1, '#C97C5E');
+      px(ctx, 126, cy + 4, 14, 1, '#6E6256');
+    }
+
+    // Cast-iron utility manhole medallion (cx = 96, cy = 112)
+    fillPixelBlob(ctx, 96, 112, 7, 4, '#272930');
+    fillPixelBlob(ctx, 96, 112, 6, 3, '#4B505E');
+    px(ctx, 92, 111, 8, 1, '#687082');
+    px(ctx, 95, 110, 2, 4, '#2F333C');
+    px(ctx, 91, 112, 10, 1, '#2F333C');
+    px(ctx, 95, 112, 2, 1, '#B89448');
+  } else {
+    // Threshold stone aprons outside Florist door (cx = 93) and Post Office door (cx = 240)
+    for (const [ax, ac] of [
+      [93, '#B7A994'],
+      [240, '#B7A994'],
+    ] as const) {
+      fillPixelBlob(ctx, ax, 73, 12, 5, '#544A40');
+      fillPixelBlob(ctx, ax, 72, 10, 4, ac);
+      px(ctx, ax - 7, 71, 14, 1, '#D5C8B3');
+    }
+
+    // Circular Town Plaza Mosaic radiating around the fountain (cx = 148, cy = 82)
+    fillPixelBlob(ctx, 148, 82, 44, 21, '#544A40');
+    fillPixelBlob(ctx, 148, 82, 42, 19, '#C3B6A0');
+    fillPixelBlob(ctx, 148, 82, 34, 15, '#A55E47');
+    fillPixelBlob(ctx, 148, 82, 31, 13, '#7C8594');
+    fillPixelBlob(ctx, 148, 82, 24, 10, '#CFC2AC');
+    for (const [jx, jy] of [
+      [118, 82],
+      [178, 82],
+      [126, 71],
+      [170, 71],
+      [126, 93],
+      [170, 93],
+      [148, 66],
+      [148, 98],
+    ]) {
+      px(ctx, jx, jy, 2, 2, '#544A40');
+    }
+
+    // Stepped flagstone avenue guiding south to the pasture lane (x: 116..140, y: 120..150)
+    for (let sy = 122; sy < 149; sy += 7) {
+      const wobble = ((sy / 7) % 2) * 2 - 1;
+      px(ctx, 117 + wobble, sy, 22, 5, '#544A40');
+      px(ctx, 118 + wobble, sy, 20, 4, '#BEB19B');
+      px(ctx, 119 + wobble, sy, 17, 1, '#D8CCB8');
+      px(ctx, 128 + wobble, sy, 1, 4, '#6A5E52');
+    }
+
+    // Cast-iron utility manhole medallion (cx = 198, cy = 108)
+    fillPixelBlob(ctx, 198, 108, 7, 4, '#272930');
+    fillPixelBlob(ctx, 198, 108, 6, 3, '#4B505E');
+    px(ctx, 194, 107, 8, 1, '#687082');
+    px(ctx, 197, 106, 2, 4, '#2F333C');
+    px(ctx, 193, 108, 10, 1, '#2F333C');
+    px(ctx, 197, 108, 2, 1, '#B89448');
   }
 
-  // South sidewalk curb before stone garden balustrade (y: 151..164)
-  px(ctx, 0, 151, VIRTUAL_WIDTH, 2, '#A69884');
-  px(ctx, 0, 153, VIRTUAL_WIDTH, 11, '#8C7E6C');
-  for (let x = 0; x < VIRTUAL_WIDTH; x += 16) {
-    px(ctx, x + 1, 154, 13, 8, '#9A8C79');
+  // --- 4. Moss Cushions, Pebbles & Scattered Blossom Petals ---
+  const mossSpots =
+    variant === 'street'
+      ? [
+          { x: 16, y: 74, w: 6 },
+          { x: 54, y: 138, w: 5 },
+          { x: 86, y: 72, w: 5 },
+          { x: 152, y: 141, w: 6 },
+          { x: 186, y: 73, w: 5 },
+          { x: 228, y: 121, w: 6 },
+          { x: 38, y: 109, w: 4 },
+          { x: 108, y: 147, w: 5 },
+        ]
+      : [
+          { x: 22, y: 74, w: 6 },
+          { x: 74, y: 132, w: 5 },
+          { x: 96, y: 75, w: 5 },
+          { x: 186, y: 138, w: 6 },
+          { x: 222, y: 76, w: 5 },
+          { x: 236, y: 125, w: 5 },
+          { x: 46, y: 147, w: 5 },
+        ];
+  for (const m of mossSpots) {
+    px(ctx, m.x, m.y, m.w, 2, '#3D682D');
+    px(ctx, m.x + 1, m.y - 1, Math.max(2, m.w - 2), 2, '#5B8F41');
+    px(ctx, m.x + 1, m.y - 1, Math.max(1, m.w - 4), 1, '#82B95B');
+  }
+
+  // Tiny scattered pebbles along gutters
+  for (const [pxX, pxY] of [
+    [28, 76],
+    [64, 144],
+    [114, 73],
+    [164, 145],
+    [214, 75],
+    [244, 142],
+  ]) {
+    px(ctx, pxX, pxY, 2, 1, '#B8AC99');
+    px(ctx, pxX + 3, pxY + 1, 1, 1, '#6B6156');
+  }
+
+  // Fallen pink sakura petals & golden leaf flecks on cobbles & sidewalks
+  const drift = Math.round(Math.sin(timeSec * 1.4) * 0.6);
+  const petals = [
+    { x: 42, y: 86, c: '#F7B4C4' },
+    { x: 78, y: 102, c: '#FFE1EB' },
+    { x: 112, y: 118, c: '#F59CB2' },
+    { x: 162, y: 84, c: '#FFE1EB' },
+    { x: 176, y: 122, c: '#F7B4C4' },
+    { x: 218, y: 98, c: '#F4C675' },
+    { x: 24, y: 136, c: '#F7B4C4' },
+    { x: 52, y: 61, c: '#FFE1EB' },
+    { x: 184, y: 58, c: '#F7B4C4' },
+  ];
+  for (let i = 0; i < petals.length; i++) {
+    const p = petals[i];
+    const ox = i % 2 === 0 ? drift : 0;
+    px(ctx, p.x + ox, p.y + 1, 2, 1, 'rgba(34, 24, 18, 0.22)');
+    px(ctx, p.x + ox, p.y, 2, 1, p.c);
+  }
+
+  // --- 5. South Sidewalk Promenade & Grass Verge (y: 149..192) ---
+  px(ctx, 0, 149, VIRTUAL_WIDTH, 1, '#CFC2AD');
+  px(ctx, 0, 150, VIRTUAL_WIDTH, 2, '#918371');
+  px(ctx, 0, 152, VIRTUAL_WIDTH, 12, '#6E6254');
+  const southSlabWidths = [15, 11, 17, 13, 16, 12, 14, 18, 12, 15];
+  let ssx = 0;
+  let ssIdx = 0;
+  while (ssx < VIRTUAL_WIDTH) {
+    const sw = southSlabWidths[ssIdx % southSlabWidths.length];
+    const isAlt = ssIdx % 2 === 0;
+    px(ctx, ssx, 152, sw - 1, 9, isAlt ? '#AA9C86' : '#9B8E79');
+    px(ctx, ssx + 1, 152, Math.max(2, sw - 3), 1, '#C9BCA6');
+    px(ctx, ssx, 153, 1, 5, '#BFB29C');
+    if (ssIdx % 4 === 0 && sw >= 13) {
+      px(ctx, ssx + 4, 155, 2, 1, '#786B5B');
+      px(ctx, ssx + 6, 156, 2, 1, '#786B5B');
+    }
+    px(ctx, ssx + 1, 159, Math.max(2, sw - 2), 2, isAlt ? '#9C5941' : '#8A4D38');
+    px(ctx, ssx + 1, 159, Math.max(1, sw - 4), 1, '#BD7156');
+    ssx += sw;
+    ssIdx++;
+  }
+  // Tiny moss tufts & curb wildflowers tucked along south sidewalk joints
+  for (const [mx, wy, fc] of [
+    [24, 151, '#FFF4D6'],
+    [76, 151, '#F6A4B8'],
+    [158, 151, '#FFE678'],
+    [218, 151, '#FFF4D6'],
+  ] as const) {
+    px(ctx, mx, wy, 4, 2, '#4A7D38');
+    px(ctx, mx + 1, wy, 1, 1, fc);
   }
 
   // South garden verge grass strip (y: 164..192)
   px(ctx, 0, 164, VIRTUAL_WIDTH, 28, '#4E7A38');
-  px(ctx, 0, 164, VIRTUAL_WIDTH, 2, '#3C5E2B');
+  px(ctx, 0, 164, VIRTUAL_WIDTH, 2, '#355627');
+  for (let gx = 6; gx < VIRTUAL_WIDTH; gx += 18) {
+    fillPixelBlob(ctx, gx, 174, 9, 4, '#436C30');
+    fillPixelBlob(ctx, gx + 8, 182, 8, 4, '#5E9141');
+    if (gx % 36 === 6) {
+      drawWildflower(ctx, gx + 4, 171, gx % 72 === 6 ? '#FFF3D1' : '#F49CA8');
+    }
+  }
 }
 
 function drawStreetTeaHouseFacade(
   ctx: CanvasRenderingContext2D,
-  env: Pick<CabinState, 'timeOfDay'>,
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>>,
   timeSec: number
 ) {
-  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
-  const winGlow = isWarmLit ? '#FFD878' : '#BCE2F0';
-  const winHi = isWarmLit ? '#FFF4C8' : '#E8F8FF';
+  const light = getSmoothLightingSnapshot(
+    {
+      timeOfDay: env.timeOfDay,
+      weather: env.weather,
+      dayProgress: env.dayProgress ?? (env.timeOfDay === 'morning' ? 0.1 : env.timeOfDay === 'afternoon' ? 0.35 : env.timeOfDay === 'sunset' ? 0.62 : 0.88),
+    },
+    timeSec
+  );
+  const winGlow = rgbStr(
+    mixPhaseRgb(light.weights, [196, 232, 245], [188, 226, 240], [255, 198, 114], [255, 216, 120])
+  );
+  const winHi = rgbStr(
+    mixPhaseRgb(light.weights, [238, 250, 255], [232, 248, 255], [255, 236, 184], [255, 244, 200])
+  );
+  const warmGlowFactor = light.warmEveningFactor;
 
   // Soft ground contact shadow along porch apron
   px(ctx, 11, 52, 100, 4, 'rgba(30, 18, 10, 0.28)');
@@ -1601,8 +1925,8 @@ function drawStreetTeaHouseFacade(
   const flicker = Math.sin(timeSec * 5.8) > 0 ? '#FFE98E' : '#FFC654';
   px(ctx, 84, 28, 3, 1, '#2C2A2E');
   px(ctx, 85, 29, 1, 2, '#2C2A2E');
-  drawOutlinedRect(ctx, 83, 31, 6, 7, flicker, '#331D12');
-  px(ctx, 84, 32, 4, 5, '#FFF5C4');
+  drawOutlinedRect(ctx, 83, 31, 6, 7, warmGlowFactor > 0.2 ? flicker : '#EFE0B8', '#331D12');
+  px(ctx, 84, 32, 4, 5, warmGlowFactor > 0.2 ? '#FFF5C4' : '#FAF0D6');
   px(ctx, 84, 34, 4, 1, '#D9863B');
   px(ctx, 84, 37, 4, 1, '#331D12');
 
@@ -1612,6 +1936,15 @@ function drawStreetTeaHouseFacade(
   px(ctx, 61, 54, 22, 3, '#948B7F');
   px(ctx, 63, 55, 18, 1, '#C7BEB2');
   px(ctx, 67, 52, 10, 2, '#A65C32'); // cozy welcome mat
+  if (warmGlowFactor > 0.05) {
+    // Warm indoor light spilling from double glass doors onto the granite doorstep
+    ctx.fillStyle = rgbaStr([255, 214, 120], 0.28 * warmGlowFactor);
+    ctx.fillRect(63, 52, 18, 5);
+    // Warm bay window light touching flower box tops
+    ctx.fillStyle = rgbaStr([255, 210, 114], 0.2 * warmGlowFactor);
+    ctx.fillRect(25, 40, 22, 2);
+    ctx.fillRect(91, 41, 9, 1);
+  }
 
   // --- 5. Chimney, Sweeping Tiled Roof & Central Gable Dormer (y: 0..25) ---
   // Left brick tea-stove chimney puffing gentle warm smoke
@@ -1677,61 +2010,206 @@ function drawStreetTeaHouseFacade(
 
 function drawStreetShopfront(
   ctx: CanvasRenderingContext2D,
-  env: Pick<CabinState, 'timeOfDay'>
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>>,
+  timeSec = 0
 ) {
-  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
-  const glass = isWarmLit ? '#FFDA80' : '#CAE6EF';
-  const glassHi = isWarmLit ? '#FFF4CE' : '#ECFAFF';
+  const light = getSmoothLightingSnapshot(
+    {
+      timeOfDay: env.timeOfDay,
+      weather: env.weather,
+      dayProgress: env.dayProgress ?? (env.timeOfDay === 'morning' ? 0.1 : env.timeOfDay === 'afternoon' ? 0.35 : env.timeOfDay === 'sunset' ? 0.62 : 0.88),
+    },
+    timeSec
+  );
+  const glass = rgbStr(
+    mixPhaseRgb(light.weights, [202, 234, 244], [198, 230, 240], [255, 204, 118], [255, 218, 126])
+  );
+  const glassHi = rgbStr(
+    mixPhaseRgb(light.weights, [238, 250, 255], [236, 250, 255], [255, 238, 192], [255, 244, 206])
+  );
+  const warmGlowFactor = light.warmEveningFactor;
 
-  // Connecting mossy garden stone wall between Tea Cabin & Bakery (x: 108..164, y: 20..53)
-  px(ctx, 108, 26, 56, 27, '#4B4843');
-  px(ctx, 108, 28, 56, 22, '#8F8A80');
-  px(ctx, 108, 25, 56, 3, '#635F58');
-  // Climbing ivy & green garden hedge peeking above wall
-  fillPixelBlob(ctx, 124, 22, 14, 7, '#2E5931');
-  fillPixelBlob(ctx, 123, 20, 10, 5, '#4A8242');
-  fillPixelBlob(ctx, 148, 23, 12, 6, '#396839');
-  px(ctx, 118, 30, 3, 5, '#4A8242');
-  px(ctx, 152, 31, 3, 4, '#5EA050');
-
-  // Neighboring Bakery / Pastry Shopfront (x: 164..246, y: 0..53)
-  px(ctx, 164, 20, 82, 33, '#3B1D0D');
-  px(ctx, 166, 22, 78, 29, '#F2E5CE');
-  // Sage green wainscot & trim
-  px(ctx, 166, 40, 78, 10, '#5E7C60');
-  px(ctx, 166, 39, 78, 2, '#3D543F');
-  px(ctx, 164, 49, 82, 4, '#6B6660');
-
-  // Bakery showcase window & pastry silhouettes
-  drawOutlinedRect(ctx, 174, 28, 26, 14, '#563018', '#2C1509');
-  px(ctx, 176, 30, 22, 10, glass);
-  px(ctx, 177, 31, 8, 3, glassHi);
-  px(ctx, 178, 37, 4, 2, '#D88E42');
-  px(ctx, 184, 37, 4, 2, '#E6A856');
-  px(ctx, 190, 37, 4, 2, '#C87836');
-
-  // Side shop door
-  px(ctx, 212, 28, 18, 24, '#3B1D0D');
-  px(ctx, 214, 30, 14, 21, '#6C8F6E');
-  px(ctx, 216, 32, 10, 8, glass);
-  px(ctx, 225, 42, 2, 2, '#F2C94C');
-
-  // Striped cream & terracotta canvas awning over showcase window
-  px(ctx, 170, 22, 34, 8, '#3D1E10');
-  for (let ax = 171; ax < 203; ax += 4) {
-    const isRed = ((ax - 171) / 4) % 2 === 0;
-    px(ctx, ax, 23, 4, 6, isRed ? '#C8523E' : '#F4E8D1');
-    px(ctx, ax, 28, 4, 2, isRed ? '#9E3A2A' : '#D5C3A5');
+  // --- 1. Connecting Ashlar Garden Courtyard Wall with Arched Wicket Gate (x: 108..164, y: 18..53) ---
+  px(ctx, 108, 25, 56, 28, '#46433E');
+  px(ctx, 108, 27, 56, 23, '#8D877E');
+  // Staggered stone masonry courses
+  for (let cy = 28; cy < 48; cy += 5) {
+    const shift = ((cy - 28) / 5) % 2 === 0 ? 0 : 4;
+    for (let cx = 109 + shift; cx < 162; cx += 9) {
+      px(ctx, cx, cy, 8, 4, (cx + cy) % 3 === 0 ? '#9F998E' : '#857F76');
+      px(ctx, cx + 1, cy, 6, 1, '#B5AEA3');
+    }
+  }
+  // Beveled stone wall coping cap
+  px(ctx, 108, 24, 56, 3, '#58534D');
+  px(ctx, 108, 24, 56, 2, '#B6AFA4');
+  px(ctx, 108, 24, 56, 1, '#CFC8BC');
+  // Garden foliage & cypress treetops behind wall
+  fillPixelBlob(ctx, 118, 20, 10, 5, '#2C582F');
+  fillPixelBlob(ctx, 117, 19, 7, 4, '#478040');
+  fillPixelBlob(ctx, 152, 20, 12, 6, '#2E5B32');
+  fillPixelBlob(ctx, 151, 18, 8, 4, '#4F8B45');
+  // Arched garden wicket gate (x: 127..141, y: 31..53)
+  px(ctx, 126, 30, 16, 23, '#3B3631');
+  px(ctx, 128, 30, 12, 2, '#A69E92');
+  px(ctx, 128, 32, 12, 20, '#784422');
+  for (let gx = 130; gx <= 137; gx += 3) {
+    px(ctx, gx, 33, 1, 18, '#4D2711');
+  }
+  px(ctx, 129, 36, 10, 2, '#343740'); // iron hinge strap
+  px(ctx, 137, 42, 2, 2, '#D9AF52'); // brass ring pull
+  // Recessed iron-grille garden window + trailing wisteria blossoms (x: 147..158)
+  drawOutlinedRect(ctx, 147, 32, 10, 9, '#2D3C2A', '#3B3631');
+  px(ctx, 150, 33, 1, 7, '#646A78');
+  px(ctx, 154, 33, 1, 7, '#646A78');
+  for (const [wx, wy] of [
+    [113, 27],
+    [116, 30],
+    [144, 26],
+    [157, 28],
+    [160, 32],
+  ]) {
+    px(ctx, wx, wy, 3, 3, '#4B7D3E');
+    px(ctx, wx + 1, wy + 2, 2, 3, '#A97FD6'); // wisteria bloom cluster
+    px(ctx, wx + 1, wy + 2, 1, 2, '#D6BEFA');
   }
 
-  // Terracotta tile roof (y: 0..23)
-  px(ctx, 160, 0, 90, 23, '#4B1F14');
-  px(ctx, 162, 2, 86, 18, '#A64B33');
-  for (let ry = 4; ry < 20; ry += 4) {
-    px(ctx, 162, ry, 86, 1, '#7C3220');
-    px(ctx, 162, ry + 1, 86, 1, '#C46246');
+  // --- 2. Refined Neighboring Bakery & Patisserie (x: 164..248, y: 0..53) ---
+  px(ctx, 162, 52, 88, 4, 'rgba(26, 16, 10, 0.28)');
+  // Main Tudor cream plaster wall & sage beadboard wainscoting
+  px(ctx, 164, 20, 84, 33, '#3B1D0D');
+  px(ctx, 166, 22, 80, 27, '#F5E9D3');
+  px(ctx, 166, 22, 80, 3, '#DFCFAF'); // eave shadow
+  // Exposed Tudor oak framing & diagonal corner braces
+  for (const bx of [165, 205, 243]) {
+    px(ctx, bx, 22, 3, 27, '#5B3117');
+    px(ctx, bx + 1, 22, 1, 26, '#8D522B');
   }
-  px(ctx, 160, 20, 90, 2, '#D8835C');
+  px(ctx, 166, 24, 3, 3, '#6B3A1C');
+  px(ctx, 240, 24, 3, 3, '#6B3A1C');
+  // Sage beadboard wainscot (y: 40..49)
+  px(ctx, 166, 40, 80, 9, '#57785B');
+  px(ctx, 166, 39, 80, 2, '#39513C');
+  for (let wx = 169; wx < 244; wx += 4) {
+    px(ctx, wx, 41, 1, 7, '#415C44');
+    px(ctx, wx + 1, 41, 1, 7, '#6F9673');
+  }
+  // Dressed granite foundation plinth (y: 49..53)
+  px(ctx, 164, 49, 84, 4, '#5A544D');
+  for (let sx = 166; sx < 246; sx += 7) {
+    px(ctx, sx, 50, 6, 2, (sx / 7) % 2 === 0 ? '#8E887E' : '#7A746B');
+    px(ctx, sx + 1, 50, 4, 1, '#AEA79C');
+  }
+
+  // Hanging Wooden Croissant/Pretzel Signboard (x: 204..212, y: 26..37)
+  px(ctx, 205, 26, 6, 1, '#2B2D35');
+  drawOutlinedRect(ctx, 203, 28, 10, 8, '#E6B975', '#3B1D0D');
+  px(ctx, 205, 31, 6, 2, '#9E5322'); // pixel croissant silhouette
+  px(ctx, 206, 30, 4, 2, '#D4833B');
+
+  // Sculpted Bakery Bow Showcase Window (x: 171..202, y: 27..43)
+  drawOutlinedRect(ctx, 171, 28, 31, 14, '#542D16', '#2C1509');
+  px(ctx, 173, 30, 27, 10, glass);
+  px(ctx, 174, 31, 8, 3, glassHi);
+  px(ctx, 189, 31, 7, 3, glassHi);
+  // Window mullions & wooden pastry display shelf
+  px(ctx, 186, 30, 1, 10, '#5E3117');
+  px(ctx, 173, 37, 27, 3, '#A66939');
+  // Pixel croissants, berry tarts & tiered cake inside display window
+  px(ctx, 175, 36, 4, 2, '#DF923B');
+  px(ctx, 176, 35, 2, 1, '#F8C668');
+  px(ctx, 181, 36, 4, 2, '#E8A852');
+  px(ctx, 182, 35, 2, 1, '#E04D4D'); // strawberry tart
+  px(ctx, 189, 35, 4, 3, '#FFF0D6'); // frosted cake
+  px(ctx, 190, 34, 2, 1, '#E85D75');
+  px(ctx, 195, 36, 4, 2, '#D4833B');
+  // Window flower box beneath sill
+  drawOutlinedRect(ctx, 171, 42, 31, 4, '#8A4F28', '#381B0C');
+  px(ctx, 173, 40, 27, 2, '#477A3A');
+  px(ctx, 176, 40, 2, 1, '#FFE478');
+  px(ctx, 184, 40, 2, 1, '#F28B9C');
+  px(ctx, 194, 40, 2, 1, '#FFF3D1');
+
+  // Striped Scalloped Crimson-and-Cream Awning over Showcase Window (x: 169..204, y: 21..29)
+  px(ctx, 169, 21, 35, 8, '#3B1C10');
+  for (let ax = 170; ax < 203; ax += 4) {
+    const isRed = Math.floor((ax - 170) / 4) % 2 === 0;
+    px(ctx, ax, 22, 4, 5, isRed ? '#C94E3B' : '#F6EAD2');
+    px(ctx, ax, 22, 2, 4, isRed ? '#E26853' : '#FFF8E8');
+    // Scalloped fringe tabs
+    px(ctx, ax, 27, 3, 2, isRed ? '#993627' : '#D5C3A5');
+  }
+
+  // Paneled Sage Shop Door & Lantern Sconce (x: 213..231, y: 27..53)
+  px(ctx, 213, 27, 18, 25, '#3B1D0D');
+  px(ctx, 215, 29, 14, 22, '#698F6B');
+  px(ctx, 217, 31, 10, 8, glass);
+  px(ctx, 218, 32, 3, 3, glassHi);
+  px(ctx, 221, 31, 2, 8, '#48634A');
+  px(ctx, 217, 41, 10, 8, '#547356');
+  px(ctx, 225, 42, 2, 2, '#F2C94C'); // brass handle
+  // Porch lantern beside bakery door
+  const flicker = Math.sin(timeSec * 5.6 + 1.1) > 0 ? '#FFE98E' : '#FFC654';
+  px(ctx, 232, 31, 4, 6, '#2A2320');
+  px(ctx, 233, 32, 2, 4, warmGlowFactor > 0.2 ? flicker : '#EFE2C4');
+  // Beveled stone stoop & welcome mat
+  px(ctx, 212, 52, 20, 4, '#504A43');
+  px(ctx, 213, 52, 18, 2, '#B3ABA0');
+  px(ctx, 217, 52, 10, 2, '#BA4D3B');
+
+  // Rustic Flour Sack, Copper Rain Downspout & Bread Crate tucked by Bakery corner (x: 165 & 235..245)
+  px(ctx, 165, 22, 2, 28, '#4F5A5B'); // weathered copper downspout
+  px(ctx, 166, 22, 1, 27, '#7D9294');
+  drawOutlinedRect(ctx, 235, 45, 7, 8, '#E8DEC6', '#4E4335');
+  px(ctx, 237, 44, 3, 2, '#D1C3A5');
+  px(ctx, 237, 48, 3, 2, '#B86A42');
+
+  // Terracotta Barrel-Tile Roof + Baker's Brick Chimney + Arched Dormer (y: 0..23)
+  drawOutlinedRect(ctx, 227, 1, 9, 11, '#844434', '#331810');
+  px(ctx, 228, 2, 4, 6, '#A35844');
+  px(ctx, 226, 0, 11, 3, '#52291E');
+  px(ctx, 227, 1, 9, 1, '#B36950');
+  const smokePhase = (timeSec * 0.95 + 0.4) % 1;
+  px(
+    ctx,
+    230 + Math.round(smokePhase * 3),
+    Math.max(0, 1 - Math.round(smokePhase * 2)),
+    2,
+    1,
+    'rgba(246, 240, 232, 0.55)'
+  );
+
+  // Scalloped clay barrel-tile roof
+  px(ctx, 160, 2, 90, 20, '#4A1E13');
+  px(ctx, 162, 3, 86, 17, '#A94D34');
+  px(ctx, 161, 2, 88, 2, '#D16C4E');
+  for (let ry = 5; ry < 20; ry += 4) {
+    px(ctx, 162, ry, 86, 1, '#782F1E');
+    px(ctx, 162, ry + 1, 86, 1, '#C46346');
+    const shift = ((ry - 5) / 4) % 2 === 0 ? 0 : 3;
+    for (let tx = 163 + shift; tx < 246; tx += 6) {
+      px(ctx, tx, ry + 1, 1, 2, '#6A2718');
+    }
+  }
+  px(ctx, 160, 19, 90, 2, '#D9855D');
+  px(ctx, 160, 21, 90, 2, '#2B130B');
+  for (let rx = 165; rx < 245; rx += 8) {
+    px(ctx, rx, 21, 2, 2, '#874D2B');
+  }
+  // Arched attic dormer with brass weather-finial above showcase window
+  drawOutlinedRect(ctx, 181, 6, 12, 11, '#F2E5CE', '#3B1D0D');
+  px(ctx, 180, 5, 14, 3, '#7C3220');
+  px(ctx, 186, 3, 2, 2, '#DFB154');
+  px(ctx, 183, 9, 8, 6, glass);
+  px(ctx, 184, 10, 2, 2, glassHi);
+  px(ctx, 186, 9, 2, 6, '#5E3117');
+  px(ctx, 183, 12, 8, 1, '#5E3117');
+
+  if (warmGlowFactor > 0.05) {
+    ctx.fillStyle = rgbaStr([255, 212, 118], 0.24 * warmGlowFactor);
+    ctx.fillRect(172, 41, 29, 3);
+    ctx.fillRect(214, 52, 16, 4);
+  }
 }
 
 export interface StreetMilkBoxRenderStatus {
@@ -1807,45 +2285,126 @@ function drawStreetLamp(
   timeSec: number,
   lit: boolean
 ) {
-  px(ctx, cx - 4, baseY - 2, 8, 3, 'rgba(20, 16, 14, 0.32)');
-  // Cast iron post & base
-  px(ctx, cx - 3, baseY - 6, 6, 6, '#23262E');
-  px(ctx, cx - 2, baseY - 5, 4, 4, '#3D424F');
-  px(ctx, cx - 1, baseY - 28, 2, 23, '#23262E');
-  px(ctx, cx - 1, baseY - 27, 1, 21, '#4C5262');
-  // Lantern head
-  drawOutlinedRect(ctx, cx - 4, baseY - 35, 8, 7, lit ? '#FFE47D' : '#9EBAC6', '#23262E');
+  // Ground shadow
+  fillPixelBlob(ctx, cx, baseY - 1, 6, 3, 'rgba(18, 16, 14, 0.34)');
+
+  // Stepped octagonal cast-iron pedestal base (baseY - 10 .. baseY)
+  px(ctx, cx - 4, baseY - 4, 8, 4, '#1B1E26');
+  px(ctx, cx - 3, baseY - 3, 6, 2, '#343946');
+  px(ctx, cx - 3, baseY - 3, 2, 2, '#5B657A');
+  px(ctx, cx - 3, baseY - 9, 6, 6, '#1B1E26');
+  px(ctx, cx - 2, baseY - 8, 4, 4, '#2F3440');
+  px(ctx, cx - 2, baseY - 8, 1, 4, '#6C7790');
+  px(ctx, cx - 3, baseY - 10, 6, 2, '#4A5264');
+  px(ctx, cx, baseY - 7, 1, 2, '#D4A24B'); // brass crest rivet
+
+  // Fluted iron column & mid-shaft decorative collar ring
+  px(ctx, cx - 2, baseY - 30, 4, 21, '#1B1E26');
+  px(ctx, cx - 1, baseY - 29, 2, 19, '#323846');
+  px(ctx, cx - 1, baseY - 29, 1, 19, '#646F88');
+  px(ctx, cx - 2, baseY - 18, 4, 2, '#4A5264');
+  px(ctx, cx - 1, baseY - 18, 2, 1, '#8A96B0');
+
+  // Symmetrical S-scroll wrought-iron crossbar & twin hanging flower baskets
+  px(ctx, cx - 8, baseY - 29, 16, 2, '#21252F');
+  px(ctx, cx - 7, baseY - 29, 14, 1, '#586278');
+  px(ctx, cx - 5, baseY - 27, 2, 2, '#2B303C');
+  px(ctx, cx + 3, baseY - 27, 2, 2, '#2B303C');
+  px(ctx, cx - 3, baseY - 26, 2, 1, '#4A5264');
+  px(ctx, cx + 1, baseY - 26, 2, 1, '#4A5264');
+  // Left flower basket (pink & gold blossoms)
+  px(ctx, cx - 7, baseY - 27, 1, 2, '#343946');
+  px(ctx, cx - 9, baseY - 25, 5, 3, '#4E7F3E');
+  px(ctx, cx - 8, baseY - 23, 3, 2, '#8F5630');
+  px(ctx, cx - 9, baseY - 25, 2, 1, '#F69AB0');
+  px(ctx, cx - 6, baseY - 24, 1, 1, '#FFE678');
+  // Right flower basket (lavender & cream blossoms)
+  px(ctx, cx + 6, baseY - 27, 1, 2, '#343946');
+  px(ctx, cx + 4, baseY - 25, 5, 3, '#4E7F3E');
+  px(ctx, cx + 5, baseY - 23, 3, 2, '#8F5630');
+  px(ctx, cx + 5, baseY - 25, 2, 1, '#C8B0F2');
+  px(ctx, cx + 8, baseY - 24, 1, 1, '#FFF3D4');
+
+  // Molded lantern gallery & tapered hexagonal leaded-glass cage (baseY - 40 .. baseY - 30)
+  px(ctx, cx - 4, baseY - 31, 8, 2, '#1E222B');
+  px(ctx, cx - 3, baseY - 31, 6, 1, '#5E687E');
+  const glassBase = lit ? '#FFD35E' : '#96BDCF';
+  const glassHi = lit ? '#FFFCE2' : '#D2EDF7';
+  const glassMid = lit ? '#FFAD3B' : '#779FB2';
+  // Tapered flared lantern glass silhouette (wider upper rim)
+  drawOutlinedRect(ctx, cx - 5, baseY - 36, 10, 5, glassBase, '#1E222B');
+  drawOutlinedRect(ctx, cx - 6, baseY - 40, 12, 5, glassBase, '#1E222B');
+  px(ctx, cx - 4, baseY - 39, 3, 6, glassHi);
+  px(ctx, cx + 2, baseY - 39, 3, 6, glassMid);
+  // Crisp vertical iron lantern mullions
+  px(ctx, cx - 2, baseY - 39, 1, 7, '#232833');
+  px(ctx, cx + 1, baseY - 39, 1, 7, '#232833');
   if (lit) {
-    const flicker = Math.sin(timeSec * 5.4) * 0.08 + 0.92;
-    px(ctx, cx - 2, baseY - 33, 4, 4, flicker > 0.9 ? '#FFF9D6' : '#FFD25A');
+    const flicker = Math.sin(timeSec * 5.8 + cx * 0.1) > -0.2;
+    px(ctx, cx - 2, baseY - 38, 4, 5, flicker ? '#FFFCE0' : '#FFE47D');
+    px(ctx, cx - 1, baseY - 37, 2, 3, '#FFFFFF');
   }
-  px(ctx, cx - 5, baseY - 36, 10, 2, '#23262E');
-  px(ctx, cx - 2, baseY - 38, 4, 2, '#3D424F');
+
+  // Two-tiered verdigris-copper & iron pagoda cap + gleaming brass finial spire
+  px(ctx, cx - 7, baseY - 42, 14, 2, '#1B1E26');
+  px(ctx, cx - 6, baseY - 42, 12, 1, '#587872');
+  px(ctx, cx - 5, baseY - 44, 10, 2, '#2B303C');
+  px(ctx, cx - 4, baseY - 44, 8, 1, '#6C8F87');
+  px(ctx, cx - 2, baseY - 45, 4, 1, '#5B657A');
+  px(ctx, cx - 1, baseY - 47, 2, 2, '#D9A84E');
+  px(ctx, cx, baseY - 48, 1, 1, '#FFF2B2');
 }
 
 function drawStreetBench(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
-  px(ctx, cx - 13, baseY - 2, 26, 3, 'rgba(22, 16, 10, 0.30)');
-  // Iron legs
-  px(ctx, cx - 11, baseY - 8, 2, 8, '#2B2D35');
-  px(ctx, cx + 9, baseY - 8, 2, 8, '#2B2D35');
-  // Cedar backrest & seat slats
-  drawOutlinedRect(ctx, cx - 12, baseY - 12, 24, 5, '#9F5E30', '#3B1E0D');
-  px(ctx, cx - 11, baseY - 11, 22, 1, '#C47C45');
-  drawOutlinedRect(ctx, cx - 13, baseY - 7, 26, 4, '#8A4E24', '#3B1E0D');
-  px(ctx, cx - 12, baseY - 6, 24, 1, '#B36C3A');
+  fillPixelBlob(ctx, cx, baseY - 1, 14, 3, 'rgba(20, 16, 12, 0.30)');
+  // Curved wrought-iron legs & scrolled armrests
+  px(ctx, cx - 12, baseY - 10, 2, 10, '#252830');
+  px(ctx, cx + 10, baseY - 10, 2, 10, '#252830');
+  px(ctx, cx - 13, baseY - 9, 3, 2, '#4A5161');
+  px(ctx, cx + 10, baseY - 9, 3, 2, '#4A5161');
+  // Dual-slat sculpted cedar backrest with iron rivets
+  drawOutlinedRect(ctx, cx - 12, baseY - 14, 24, 6, '#9B5B2E', '#3A1D0C');
+  px(ctx, cx - 11, baseY - 13, 22, 1, '#C9834D');
+  px(ctx, cx - 11, baseY - 11, 22, 1, '#6E3C1C');
+  px(ctx, cx - 11, baseY - 10, 22, 1, '#B36D3B');
+  // Slatted seat
+  drawOutlinedRect(ctx, cx - 13, baseY - 8, 26, 4, '#8A4E24', '#3A1D0C');
+  px(ctx, cx - 12, baseY - 7, 24, 1, '#BE7643');
+  px(ctx, cx - 8, baseY - 13, 1, 4, '#4C5363');
+  px(ctx, cx + 7, baseY - 13, 1, 4, '#4C5363');
 }
 
 function drawStreetSignpost(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
-  px(ctx, cx - 4, baseY - 2, 8, 3, 'rgba(20, 18, 14, 0.32)');
-  // Timber post
-  drawOutlinedRect(ctx, cx - 2, baseY - 22, 4, 22, '#7D4722', '#381C0C');
-  px(ctx, cx - 1, baseY - 21, 1, 20, '#A56334');
-  // Pointed directional boards
-  drawOutlinedRect(ctx, cx - 7, baseY - 21, 16, 6, '#B87A44', '#381C0C');
-  px(ctx, cx + 8, baseY - 20, 2, 4, '#B87A44');
-  px(ctx, cx - 5, baseY - 19, 10, 1, '#F3DEC0');
-  drawOutlinedRect(ctx, cx - 9, baseY - 14, 15, 5, '#A06635', '#381C0C');
-  px(ctx, cx - 6, baseY - 12, 9, 1, '#E8CCA6');
+  fillPixelBlob(ctx, cx, baseY - 1, 6, 3, 'rgba(20, 18, 14, 0.32)');
+  // Mossy cobble collar stones around post foot
+  px(ctx, cx - 4, baseY - 3, 8, 3, '#6F685F');
+  px(ctx, cx - 3, baseY - 3, 6, 1, '#9E9689');
+  px(ctx, cx - 4, baseY - 2, 2, 1, '#588840');
+  // Chamfered cedar timber post
+  drawOutlinedRect(ctx, cx - 2, baseY - 25, 4, 23, '#7D4722', '#381C0C');
+  px(ctx, cx - 1, baseY - 24, 1, 21, '#AE6B3A');
+  px(ctx, cx - 3, baseY - 26, 6, 2, '#593016');
+  px(ctx, cx - 2, baseY - 26, 4, 1, '#CF8C54');
+  // Top pointed directional arrow board ("东 · 市集")
+  drawOutlinedRect(ctx, cx - 7, baseY - 23, 16, 6, '#BD7F47', '#381C0C');
+  px(ctx, cx + 9, baseY - 22, 2, 4, '#381C0C');
+  px(ctx, cx + 8, baseY - 21, 2, 2, '#BD7F47');
+  px(ctx, cx - 6, baseY - 22, 13, 1, '#DFA368');
+  // Hand-carved pixel lettering dashes
+  px(ctx, cx - 5, baseY - 20, 2, 1, '#4A240E');
+  px(ctx, cx - 2, baseY - 20, 1, 1, '#4A240E');
+  px(ctx, cx + 2, baseY - 20, 2, 1, '#4A240E');
+  px(ctx, cx + 5, baseY - 20, 2, 1, '#4A240E');
+  px(ctx, cx, baseY - 21, 1, 2, '#D4A44A'); // brass bolt
+  // Lower pointed directional arrow board ("西 · 山道")
+  drawOutlinedRect(ctx, cx - 10, baseY - 15, 16, 6, '#A66A38', '#381C0C');
+  px(ctx, cx - 12, baseY - 14, 2, 4, '#381C0C');
+  px(ctx, cx - 11, baseY - 13, 2, 2, '#A66A38');
+  px(ctx, cx - 8, baseY - 14, 12, 1, '#CC8E53');
+  px(ctx, cx - 7, baseY - 12, 2, 1, '#4A240E');
+  px(ctx, cx - 4, baseY - 12, 1, 1, '#4A240E');
+  px(ctx, cx + 2, baseY - 12, 2, 1, '#4A240E');
+  px(ctx, cx, baseY - 13, 1, 2, '#D4A44A');
 }
 
 function drawStreetEastSouthDirtPath(
@@ -1887,44 +2446,115 @@ function drawStreetEastSouthDirtPath(
   px(ctx, 127, ay + 2, 2, 1, arrowBg);
 }
 
+function drawBalustradeSpan(
+  ctx: CanvasRenderingContext2D,
+  startX: number,
+  endX: number,
+  pierPositions: number[],
+  lit: boolean
+) {
+  const spanW = endX - startX;
+  // Deep shaded hedge backing behind open stone balusters
+  px(ctx, startX, 155, spanW, 10, '#203C20');
+  px(ctx, startX, 156, spanW, 3, '#345E32');
+  px(ctx, startX, 157, spanW, 1, '#4C8245');
+
+  // Sculpted hourglass vase-profile stone balusters spaced every 5px
+  for (let bx = startX + 2; bx < endX - 2; bx += 5) {
+    // Base & upper plinth blocks
+    px(ctx, bx, 156, 3, 1, '#9E968A');
+    px(ctx, bx, 161, 3, 1, '#8C8479');
+    // Narrow waist & turned stone belly
+    px(ctx, bx + 1, 157, 2, 4, '#4E4841');
+    px(ctx, bx + 1, 157, 1, 4, '#BDB5A8');
+    px(ctx, bx, 158, 3, 2, '#9C9488');
+    px(ctx, bx + 1, 158, 1, 2, '#DDD5C7');
+    px(ctx, bx + 2, 159, 1, 1, '#6C655D');
+  }
+
+  // Lower dressed granite curb plinth (y: 162..167)
+  px(ctx, startX, 162, spanW, 5, '#423C36');
+  px(ctx, startX, 162, spanW, 3, '#8B8379');
+  px(ctx, startX, 162, spanW, 1, '#B3ABA0');
+  for (let jx = startX + 8; jx < endX - 4; jx += 12) {
+    px(ctx, jx, 163, 1, 3, '#575049');
+  }
+  // Occasional ivy/moss creeping across lower coping plinth
+  for (let ix = startX + 18; ix < endX - 10; ix += 34) {
+    px(ctx, ix, 162, 4, 2, '#477B3A');
+    px(ctx, ix + 1, 161, 2, 1, '#6AA652');
+  }
+
+  // Top beveled limestone coping handrail (y: 153..156)
+  px(ctx, startX, 153, spanW, 4, '#3F3A34');
+  px(ctx, startX, 153, spanW, 3, '#B3ABA0');
+  px(ctx, startX, 153, spanW, 1, '#DDD5C8');
+  for (let jx = startX + 12; jx < endX - 4; jx += 16) {
+    px(ctx, jx, 153, 1, 3, '#696259');
+  }
+
+  // Ornate carved stone piers with alternating flower urns & pier lanterns
+  for (let i = 0; i < pierPositions.length; i++) {
+    const pxX = pierPositions[i];
+    px(ctx, pxX - 1, 166, 12, 3, 'rgba(18, 22, 16, 0.30)');
+    drawOutlinedRect(ctx, pxX, 151, 10, 16, '#9B9388', '#3B3631');
+    px(ctx, pxX + 2, 154, 6, 10, '#7B7369');
+    px(ctx, pxX + 3, 155, 4, 8, '#B0A89C');
+    px(ctx, pxX + 4, 158, 2, 2, '#857D73'); // carved pier rosette dot
+    // Molded pier cornice cap
+    px(ctx, pxX - 1, 149, 12, 3, '#3B3631');
+    px(ctx, pxX, 150, 10, 2, '#C7BFB2');
+    px(ctx, pxX + 1, 150, 8, 1, '#E4DCD0');
+
+    if (i % 2 === 0) {
+      // Pedestal terracotta flower urn overflowing with trailing ivy & blossoms
+      px(ctx, pxX + 3, 148, 4, 2, '#8A482E');
+      drawOutlinedRect(ctx, pxX + 2, 144, 6, 5, '#B06241', '#3E2014');
+      px(ctx, pxX + 3, 145, 2, 3, '#CE7D58');
+      px(ctx, pxX + 1, 143, 8, 2, '#4A7F3C');
+      px(ctx, pxX + 1, 145, 1, 2, '#5F9A4B'); // trailing vine leaf
+      px(ctx, pxX + 2, 142, 2, 1, '#F69AB0');
+      px(ctx, pxX + 5, 142, 2, 1, '#FFE678');
+      px(ctx, pxX + 4, 143, 1, 1, '#FFF6DA');
+    } else {
+      // Tapered wrought-iron pier lantern
+      px(ctx, pxX + 3, 148, 4, 2, '#22252D');
+      drawOutlinedRect(ctx, pxX + 3, 143, 4, 5, lit ? '#FFE47D' : '#9EC2CF', '#22252D');
+      if (lit) {
+        px(ctx, pxX + 4, 144, 2, 3, '#FFFCE2');
+      }
+      px(ctx, pxX + 2, 142, 6, 2, '#22252D');
+      px(ctx, pxX + 3, 142, 4, 1, '#586278');
+      px(ctx, pxX + 4, 141, 2, 1, '#D6A44B');
+    }
+  }
+}
+
 function drawStreetSouthBalustrade(
   ctx: CanvasRenderingContext2D,
-  hasSouthDirtPath = false
+  hasSouthDirtPath = false,
+  lit = false
 ) {
   if (!hasSouthDirtPath) {
-    // Continuous low stone balustrade & town shrubs along south verge (y: 158..192)
-    px(ctx, 0, 160, VIRTUAL_WIDTH, 6, '#4B453F');
-    px(ctx, 0, 161, VIRTUAL_WIDTH, 4, '#8D857B');
-    px(ctx, 0, 161, VIRTUAL_WIDTH, 1, '#B5ADA2');
-    for (let pxX = 8; pxX < VIRTUAL_WIDTH; pxX += 32) {
-      drawOutlinedRect(ctx, pxX, 156, 8, 12, '#9A9288', '#423D38');
-      px(ctx, pxX + 1, 157, 6, 2, '#C2BAB0');
-    }
-    for (let bx = 18; bx < VIRTUAL_WIDTH; bx += 28) {
-      drawShrubCluster(ctx, bx, 179, 11, 5, bx % 56 === 18);
+    drawBalustradeSpan(ctx, 0, VIRTUAL_WIDTH, [8, 40, 72, 104, 136, 168, 200, 232], lit);
+    for (let bx = 16; bx < VIRTUAL_WIDTH; bx += 24) {
+      drawShrubCluster(ctx, bx, 179, 11, 5, bx % 48 === 16);
+      drawShrubCluster(ctx, bx + 10, 185, 8, 4, bx % 48 !== 16);
     }
     return;
   }
 
-  // Left & Right low stone balustrade leaving central dirt-path gap (x: 108..148)
-  px(ctx, 0, 160, 108, 6, '#4B453F');
-  px(ctx, 0, 161, 108, 4, '#8D857B');
-  px(ctx, 0, 161, 108, 1, '#B5ADA2');
-  px(ctx, 148, 160, 108, 6, '#4B453F');
-  px(ctx, 148, 161, 108, 4, '#8D857B');
-  px(ctx, 148, 161, 108, 1, '#B5ADA2');
+  // Left & Right carved stone balustrades framing the central pasture gate gap (x: 108..148)
+  drawBalustradeSpan(ctx, 0, 108, [8, 38, 68, 98], lit);
+  drawBalustradeSpan(ctx, 148, VIRTUAL_WIDTH, [148, 178, 208, 238], lit);
 
-  for (const pxX of [8, 40, 72, 100, 148, 176, 208, 240]) {
-    drawOutlinedRect(ctx, pxX, 156, 8, 12, '#9A9288', '#423D38');
-    px(ctx, pxX + 1, 157, 6, 2, '#C2BAB0');
-  }
-  // Lush flowering shrubs along left & right south grass verge
-  for (const bx of [18, 48, 82, 174, 206, 236]) {
-    drawShrubCluster(ctx, bx, 179, 11, 5, bx === 18 || bx === 82 || bx === 174 || bx === 236);
+  // Lush layered flowering shrubs along left & right south grass verge
+  for (const bx of [16, 44, 72, 96, 160, 188, 216, 240]) {
+    drawShrubCluster(ctx, bx, 179, 11, 5, bx === 16 || bx === 72 || bx === 160 || bx === 216);
   }
 }
 
-function drawStreetLaneExitMarker(
+export function drawStreetLaneExitMarker(
   ctx: CanvasRenderingContext2D,
   side: 'left' | 'right',
   timeSec: number,
@@ -1975,20 +2605,39 @@ export function renderStreetScene(
   particles: Particle[],
   nearTargetId: StreetInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' },
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>> = {
+    timeOfDay: 'afternoon',
+    weather: 'sunny',
+    dayProgress: 0.35,
+  },
   milkBoxStatus: StreetMilkBoxRenderStatus = { freshCount: 0, spoiledCount: 0 }
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  const streetLight = getSmoothLightingSnapshot(
+    {
+      timeOfDay: env.timeOfDay,
+      weather: env.weather,
+      dayProgress: env.dayProgress ?? (env.timeOfDay === 'morning' ? 0.1 : env.timeOfDay === 'afternoon' ? 0.35 : env.timeOfDay === 'sunset' ? 0.62 : 0.88),
+    },
+    timeSec
+  );
 
-  drawStreetCobblestoneGround(ctx);
+  drawStreetCobblestoneGround(ctx, 'street', timeSec);
+  // Subtle earthen verge & mountain moss edge along western pass toward mountain_trail
+  px(ctx, 0, 69, 9, 82, '#826C52');
+  px(ctx, 0, 69, 4, 82, '#6A5B44');
+  px(ctx, 2, 74, 3, 2, '#537D3B');
+  px(ctx, 1, 141, 4, 2, '#537D3B');
+
   drawOutdoorRainPuddles(ctx, 'street', player, env, timeSec);
   drawOutdoorSkyBirdShadows(ctx, 'street', env, timeSec);
   drawStreetTeaHouseFacade(ctx, env, timeSec);
-  drawStreetShopfront(ctx, env);
+  drawStreetShopfront(ctx, env, timeSec);
+  drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_mountain');
   drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_street');
 
-  const isLampLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const isLampLit = streetLight.warmEveningFactor > 0.25 || env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
   const props: Array<{ y: number; draw: () => void }> = [
     {
       y: 60,
@@ -2008,7 +2657,7 @@ export function renderStreetScene(
     },
     {
       y: 166,
-      draw: () => drawStreetSouthBalustrade(ctx, false),
+      draw: () => drawStreetSouthBalustrade(ctx, false, isLampLit),
     },
     {
       y: player.y * TILE_SIZE,
@@ -2024,19 +2673,49 @@ export function renderStreetScene(
   drawParticles(ctx, particles);
   drawCourtyardWeatherAndTime(ctx, env, timeSec, 'street');
 
-  if (isLampLit) {
+  if (streetLight.warmEveningFactor > 0.03) {
+    const glowStrength = streetLight.warmEveningFactor;
     ctx.save();
     const lampGlow = ctx.createRadialGradient(140, 26, 2, 140, 26, 48);
-    lampGlow.addColorStop(0, 'rgba(255, 224, 128, 0.34)');
+    lampGlow.addColorStop(0, `rgba(255, 224, 128, ${(0.36 * glowStrength).toFixed(3)})`);
     lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
     ctx.fillStyle = lampGlow;
     ctx.fillRect(92, 0, 96, 74);
 
+    // Warm cobblestone light pool at lamp foot
+    const lampFloorGlow = ctx.createRadialGradient(140, 64, 2, 140, 64, 24);
+    lampFloorGlow.addColorStop(0, `rgba(255, 212, 114, ${(0.24 * glowStrength).toFixed(3)})`);
+    lampFloorGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = lampFloorGlow;
+    ctx.fillRect(116, 44, 48, 36);
+
     const porchGlow = ctx.createRadialGradient(86, 36, 2, 86, 36, 34);
-    porchGlow.addColorStop(0, 'rgba(255, 214, 118, 0.30)');
+    porchGlow.addColorStop(0, `rgba(255, 214, 118, ${(0.32 * glowStrength).toFixed(3)})`);
     porchGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
     ctx.fillStyle = porchGlow;
     ctx.fillRect(52, 2, 68, 68);
+
+    const bakeryGlow = ctx.createRadialGradient(188, 36, 2, 188, 36, 32);
+    bakeryGlow.addColorStop(0, `rgba(255, 206, 110, ${(0.28 * glowStrength).toFixed(3)})`);
+    bakeryGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = bakeryGlow;
+    ctx.fillRect(156, 4, 64, 64);
+
+    // Subtle warm glow leaking from Tea House bow & casement windows onto the street facade
+    const winSpill = ctx.createRadialGradient(36, 36, 2, 36, 38, 22);
+    winSpill.addColorStop(0, `rgba(255, 206, 108, ${(0.22 * glowStrength).toFixed(3)})`);
+    winSpill.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = winSpill;
+    ctx.fillRect(14, 16, 44, 44);
+
+    // Warm halos from the south balustrade pier lanterns
+    for (const pierX of [45, 109, 173, 237]) {
+      const pierGlow = ctx.createRadialGradient(pierX, 145, 1, pierX, 145, 18);
+      pierGlow.addColorStop(0, `rgba(255, 218, 122, ${(0.26 * glowStrength).toFixed(3)})`);
+      pierGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+      ctx.fillStyle = pierGlow;
+      ctx.fillRect(pierX - 18, 127, 36, 36);
+    }
     ctx.restore();
   }
 
@@ -2055,82 +2734,290 @@ export function renderStreetScene(
 
 function drawStreetEastBuildings(
   ctx: CanvasRenderingContext2D,
-  env: Pick<CabinState, 'timeOfDay'>
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>>,
+  timeSec = 0
 ) {
-  const isWarmLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
-  const glass = isWarmLit ? '#FFD97A' : '#BCE2F0';
-  const glassHi = isWarmLit ? '#FFF4CE' : '#EAFAFF';
+  const light = getSmoothLightingSnapshot(
+    {
+      timeOfDay: env.timeOfDay,
+      weather: env.weather,
+      dayProgress: env.dayProgress ?? (env.timeOfDay === 'morning' ? 0.1 : env.timeOfDay === 'afternoon' ? 0.35 : env.timeOfDay === 'sunset' ? 0.62 : 0.88),
+    },
+    timeSec
+  );
+  const glass = rgbStr(
+    mixPhaseRgb(light.weights, [196, 232, 244], [188, 226, 240], [255, 202, 116], [255, 218, 126])
+  );
+  const glassHi = rgbStr(
+    mixPhaseRgb(light.weights, [238, 250, 255], [234, 248, 255], [255, 238, 188], [255, 244, 204])
+  );
+  const warmGlow = light.warmEveningFactor;
 
-  // Left half-timbered flower shop house (x: 18..104, y: 0..53)
+  // --- 1. Left Cottage: Botanical Florist & Apothecary (x: 16..104, y: 0..53) ---
+  px(ctx, 15, 52, 91, 4, 'rgba(24, 16, 10, 0.28)');
   px(ctx, 18, 22, 86, 31, '#3B1D0D');
-  px(ctx, 20, 23, 82, 29, '#F4E8D2');
-  px(ctx, 20, 23, 4, 29, '#6E3B1D');
-  px(ctx, 98, 23, 4, 29, '#6E3B1D');
-  px(ctx, 18, 49, 86, 4, '#6E6861');
-  drawOutlinedRect(ctx, 32, 29, 16, 13, '#4B2814', '#2A1308');
-  px(ctx, 34, 31, 12, 9, glass);
-  px(ctx, 35, 32, 4, 3, glassHi);
-  drawOutlinedRect(ctx, 72, 29, 16, 13, '#4B2814', '#2A1308');
-  px(ctx, 74, 31, 12, 9, glass);
-  px(ctx, 75, 32, 4, 3, glassHi);
-  // Mossy slate roof
-  px(ctx, 14, 0, 94, 24, '#2A221C');
-  px(ctx, 16, 2, 90, 19, '#515D6E');
-  for (let ry = 4; ry < 21; ry += 4) {
-    px(ctx, 16, ry, 90, 1, '#3D4756');
-    px(ctx, 16, ry + 1, 90, 1, '#68778C');
+  px(ctx, 20, 23, 82, 26, '#F4E8D2');
+  px(ctx, 20, 23, 82, 3, '#D8C7A8');
+  // Stone corner quoins & half-timber beams
+  for (let qy = 24; qy < 49; qy += 5) {
+    px(ctx, 19, qy, 4, 4, (qy / 5) % 2 === 0 ? '#9D9589' : '#857E74');
+    px(ctx, 99, qy, 4, 4, (qy / 5) % 2 === 0 ? '#9D9589' : '#857E74');
+    px(ctx, 20, qy, 2, 1, '#BEB6A9');
+    px(ctx, 100, qy, 2, 1, '#BEB6A9');
   }
-  px(ctx, 14, 21, 94, 2, '#8F5B3C');
+  px(ctx, 41, 23, 2, 26, '#5D3118');
+  px(ctx, 84, 23, 2, 26, '#5D3118');
+  // Cobblestone plinth
+  px(ctx, 18, 49, 86, 4, '#5A544D');
+  for (let sx = 20; sx < 102; sx += 7) {
+    px(ctx, sx, 50, 6, 2, (sx / 7) % 2 === 0 ? '#8E887E' : '#7A746B');
+  }
 
-  // Center garden archway wall behind fountain plaza (x: 104..192, y: 18..53)
-  px(ctx, 104, 26, 88, 27, '#4B4843');
-  px(ctx, 104, 28, 88, 22, '#918B81');
-  px(ctx, 104, 25, 88, 3, '#635F58');
-  fillPixelBlob(ctx, 122, 22, 13, 6, '#2E5931');
-  fillPixelBlob(ctx, 121, 20, 9, 4, '#4B8643');
-  fillPixelBlob(ctx, 172, 22, 14, 7, '#2E5931');
-  fillPixelBlob(ctx, 171, 20, 10, 5, '#55964B');
+  // Left Casement Window (x: 24..37) + Shutters (completely clear of Flower Stall x: 41..87!)
+  drawOutlinedRect(ctx, 22, 28, 3, 13, '#4E7657', '#233827');
+  drawOutlinedRect(ctx, 37, 28, 3, 13, '#4E7657', '#233827');
+  drawOutlinedRect(ctx, 24, 28, 14, 13, '#4B2814', '#2A1308');
+  px(ctx, 26, 30, 10, 9, glass);
+  px(ctx, 27, 31, 3, 3, glassHi);
+  px(ctx, 26, 30, 2, 6, '#F7E7CE');
+  px(ctx, 34, 30, 2, 6, '#F7E7CE');
+  px(ctx, 30, 30, 2, 9, '#5C3016');
+  px(ctx, 26, 34, 10, 1, '#5C3016');
+  drawOutlinedRect(ctx, 23, 41, 16, 4, '#8B5027', '#381B0C');
+  px(ctx, 24, 39, 14, 2, '#4A7C3D');
+  px(ctx, 25, 39, 2, 1, '#F69AB0');
+  px(ctx, 30, 38, 2, 2, '#FFE678');
+  px(ctx, 35, 39, 2, 1, '#F69AB0');
 
-  // Right town bookshop & corner post office facade (x: 192..248, y: 0..53)
-  px(ctx, 192, 20, 56, 33, '#3B1D0D');
-  px(ctx, 194, 22, 52, 29, '#EAE0CB');
-  px(ctx, 194, 39, 52, 11, '#4C6478');
-  px(ctx, 192, 49, 56, 4, '#6B6660');
-  drawOutlinedRect(ctx, 202, 27, 24, 13, '#4B2814', '#2A1308');
-  px(ctx, 204, 29, 20, 9, glass);
-  px(ctx, 205, 30, 7, 3, glassHi);
-  // Warm book spines inside window
-  px(ctx, 205, 35, 3, 3, '#B54434');
-  px(ctx, 209, 34, 3, 4, '#D99E38');
-  px(ctx, 213, 35, 3, 3, '#497B56');
-  px(ctx, 217, 35, 3, 3, '#7C4B32');
-  // Cedar shingled roof
-  px(ctx, 188, 0, 64, 22, '#341D12');
-  px(ctx, 190, 2, 60, 17, '#874931');
-  for (let ry = 4; ry < 19; ry += 4) {
+  // Center Upper Blossom Signboard & Climbing Rose Trellis peeking above Flower Stall (x: 45..81, y: 23..32)
+  drawOutlinedRect(ctx, 54, 24, 18, 6, '#DFB16E', '#3B1D0D');
+  px(ctx, 56, 26, 3, 2, '#EC6B82');
+  px(ctx, 61, 26, 7, 1, '#5E3016');
+  px(ctx, 61, 28, 5, 1, '#7D4624');
+  for (const [rx, ry, rc] of [
+    [46, 25, '#EC6B82'],
+    [50, 28, '#FFE678'],
+    [74, 26, '#F6A4B8'],
+    [79, 28, '#EC6B82'],
+  ] as const) {
+    px(ctx, rx - 1, ry, 3, 3, '#447638');
+    px(ctx, rx, ry, 2, 2, rc);
+  }
+
+  // Right Paneled Florist Cottage Doorway & Wall Lantern (x: 87..99, completely clear of Flower Stall!)
+  px(ctx, 87, 28, 12, 24, '#3B1D0D');
+  px(ctx, 88, 29, 10, 22, '#517A5A');
+  px(ctx, 90, 31, 6, 7, glass);
+  px(ctx, 91, 32, 2, 2, glassHi);
+  px(ctx, 92, 31, 1, 7, '#35543C');
+  // Mini flower wreath on door
+  px(ctx, 91, 41, 4, 4, '#3F7236');
+  px(ctx, 92, 42, 2, 2, '#F69AB0');
+  px(ctx, 89, 43, 1, 2, '#F2C94C'); // brass handle
+  px(ctx, 86, 52, 14, 3, '#9E968B');
+  // Iron wall sconce beside florist door
+  const florFlicker = Math.sin(timeSec * 5.4 + 0.6) > 0 ? '#FFE98E' : '#FFC654';
+  px(ctx, 84, 30, 3, 5, '#252830');
+  px(ctx, 85, 31, 1, 3, warmGlow > 0.2 ? florFlicker : '#EFE2C4');
+
+  // Slate-Blue Shingle Roof + Chimney + Peaked Dormer Gable
+  drawOutlinedRect(ctx, 22, 1, 8, 10, '#787269', '#322F2B');
+  px(ctx, 21, 0, 10, 2, '#494540');
+  px(ctx, 14, 2, 94, 21, '#272D36');
+  px(ctx, 16, 3, 90, 18, '#4D5C6E');
+  px(ctx, 15, 2, 92, 2, '#7B8DA3');
+  for (let ry = 5; ry < 21; ry += 4) {
+    px(ctx, 16, ry, 90, 1, '#36414F');
+    px(ctx, 16, ry + 1, 90, 1, '#63768C');
+    const shift = ((ry - 5) / 4) % 2 === 0 ? 0 : 4;
+    for (let tx = 18 + shift; tx < 104; tx += 7) {
+      px(ctx, tx, ry + 1, 1, 2, '#2F3845');
+    }
+  }
+  px(ctx, 38, 11, 5, 2, '#537D3B');
+  px(ctx, 14, 20, 94, 2, '#9C623E');
+  px(ctx, 14, 22, 94, 2, '#24140C');
+
+  // Peaked Florist Dormer Gable at cx=60
+  for (let gy = 0; gy <= 14; gy++) {
+    const hw = Math.min(14, gy + 2);
+    px(ctx, 60 - hw, 6 + gy, hw * 2, 1, '#32190C');
+    if (gy >= 2 && hw > 2) {
+      px(ctx, 60 - hw + 2, 6 + gy, (hw - 2) * 2, 1, '#F2E5CE');
+    }
+  }
+  px(ctx, 59, 4, 2, 3, '#DFB154');
+  drawOutlinedRect(ctx, 56, 12, 8, 7, glass, '#3B1D0D');
+  px(ctx, 59, 12, 2, 7, '#5C3016');
+
+  // --- 2. Center Plaza Stone Arcade Wall & Elevated Sundial Pediment (x: 104..192, y: 12..53) ---
+  px(ctx, 104, 24, 88, 29, '#46423D');
+  px(ctx, 104, 26, 88, 25, '#8F897F');
+  for (let cy = 27; cy < 50; cy += 5) {
+    const shift = ((cy - 27) / 5) % 2 === 0 ? 0 : 5;
+    for (let cx = 105 + shift; cx < 190; cx += 10) {
+      px(ctx, cx, cy, 9, 4, (cx + cy) % 3 === 0 ? '#9F998E' : '#847E75');
+      px(ctx, cx + 1, cy, 7, 1, '#B6AFA4');
+    }
+  }
+  // Molded ashlar coping balustrade on top of arcade wall
+  px(ctx, 104, 23, 88, 3, '#58534C');
+  px(ctx, 104, 23, 88, 2, '#BDB6AA');
+  px(ctx, 104, 23, 88, 1, '#D8D1C5');
+
+  // Lush cypress & flowering shrubs peeking behind arcade wall
+  fillPixelBlob(ctx, 120, 19, 13, 6, '#2A552E');
+  fillPixelBlob(ctx, 119, 17, 9, 4, '#4B8643');
+  fillPixelBlob(ctx, 175, 19, 13, 6, '#2A552E');
+  fillPixelBlob(ctx, 174, 17, 9, 4, '#4F8F47');
+
+  // Flanking arched iron-grille garden alcoves (cx=120, cx=176)
+  for (const ax of [114, 170]) {
+    px(ctx, ax, 31, 12, 18, '#4F4B45');
+    px(ctx, ax + 2, 33, 8, 14, '#2B4229');
+    px(ctx, ax + 4, 34, 1, 12, '#626875');
+    px(ctx, ax + 7, 34, 1, 12, '#626875');
+    px(ctx, ax + 2, 30, 8, 2, '#C7C0B4');
+  }
+
+  // Elevated Town Sundial & Crest Arch Pediment rising cleanly above the fountain spray (cx=148, y: 12..34)
+  drawOutlinedRect(ctx, 135, 14, 26, 17, '#A69F94', '#3D3934');
+  px(ctx, 137, 12, 22, 3, '#58534C');
+  px(ctx, 138, 12, 20, 2, '#CFC8BC');
+  px(ctx, 146, 10, 4, 2, '#DFB154'); // bronze crest finial
+  fillPixelBlob(ctx, 148, 22, 6, 6, '#7A5626');
+  fillPixelBlob(ctx, 148, 22, 5, 5, '#E4BC5D');
+  px(ctx, 147, 19, 2, 4, '#5A3810');
+  px(ctx, 148, 22, 3, 1, '#5A3810');
+  // Recessed stone arch backdrop below sundial behind fountain column
+  drawOutlinedRect(ctx, 138, 31, 20, 18, '#787269', '#423E39');
+  px(ctx, 140, 33, 16, 14, '#8A837A');
+
+  // Climbing wisteria vines & blossoms along wall
+  for (const [vx, vy] of [
+    [108, 26],
+    [130, 27],
+    [164, 27],
+    [186, 26],
+  ]) {
+    px(ctx, vx, vy, 3, 4, '#497B3D');
+    px(ctx, vx + 1, vy + 3, 2, 3, '#A97FD6');
+    px(ctx, vx + 1, vy + 3, 1, 2, '#D7C0FA');
+  }
+
+  // --- 3. Right Building: Town Bookshop & Post Office (x: 192..252, y: 0..53) ---
+  px(ctx, 190, 52, 62, 4, 'rgba(24, 16, 10, 0.28)');
+  px(ctx, 192, 18, 58, 35, '#3B1D0D');
+  px(ctx, 194, 20, 54, 29, '#EFE4CE');
+  px(ctx, 194, 20, 54, 3, '#D5C3A2');
+  // Slate-blue paneled wainscot (y: 38..49)
+  px(ctx, 194, 38, 54, 11, '#455E73');
+  px(ctx, 194, 37, 54, 2, '#2B3D4D');
+  for (let pxX = 197; pxX < 246; pxX += 6) {
+    px(ctx, pxX, 40, 4, 7, '#35495B');
+    px(ctx, pxX + 1, 41, 2, 5, '#5B7A94');
+  }
+  px(ctx, 192, 49, 58, 4, '#5A544D');
+  for (let sx = 194; sx < 248; sx += 7) {
+    px(ctx, sx, 50, 6, 2, (sx / 7) % 2 === 0 ? '#8E887E' : '#7A746B');
+  }
+
+  // Striped Navy & Cream Bookshop Awning + Elevated Showcase Window (y: 23..36, clear above noticeboard!)
+  px(ctx, 196, 18, 28, 6, '#222833');
+  for (let ax = 197; ax < 223; ax += 4) {
+    const isNavy = Math.floor((ax - 197) / 4) % 2 === 0;
+    px(ctx, ax, 19, 4, 4, isNavy ? '#3B5673' : '#F4E8D2');
+    px(ctx, ax, 23, 3, 1, isNavy ? '#283B50' : '#D5C5A7');
+  }
+  drawOutlinedRect(ctx, 197, 24, 26, 13, '#4B2814', '#2A1308');
+  px(ctx, 199, 26, 22, 9, glass);
+  px(ctx, 200, 27, 6, 2, glassHi);
+  // Two tiers of colorful leather-bound books & warm brass reading lamp
+  px(ctx, 199, 30, 22, 1, '#5C3016');
+  px(ctx, 200, 27, 2, 3, '#B54434');
+  px(ctx, 203, 27, 2, 3, '#497B56');
+  px(ctx, 206, 27, 2, 3, '#D99E38');
+  px(ctx, 211, 27, 2, 3, '#4E6D99');
+  px(ctx, 217, 27, 2, 3, warmGlow > 0.2 ? '#FFE678' : '#D4A148');
+  px(ctx, 200, 32, 3, 3, '#B54434');
+  px(ctx, 204, 31, 3, 4, '#D99E38');
+  px(ctx, 208, 32, 3, 3, '#497B56');
+  px(ctx, 212, 31, 3, 4, '#7C4B32');
+  px(ctx, 216, 32, 3, 3, '#4E6D99');
+  px(ctx, 209, 26, 1, 9, '#5C3016');
+
+  // Hanging Wooden Book & Quill Signboard (x: 224..232)
+  px(ctx, 224, 23, 6, 1, '#242730');
+  drawOutlinedRect(ctx, 224, 25, 7, 7, '#E6BA74', '#3B1D0D');
+  px(ctx, 226, 27, 3, 3, '#547D5C');
+  px(ctx, 227, 27, 1, 3, '#FFF6E0');
+
+  // Recessed Post Office Doorway (x: 233..247, y: 26..52)
+  px(ctx, 233, 26, 14, 26, '#3B1D0D');
+  px(ctx, 235, 28, 10, 23, '#3C6D4C');
+  px(ctx, 237, 30, 6, 7, glass);
+  px(ctx, 238, 31, 2, 2, glassHi);
+  px(ctx, 237, 39, 6, 2, '#D9AF52'); // brass mail slot
+  px(ctx, 236, 43, 2, 2, '#F2C94C');
+  px(ctx, 232, 52, 16, 3, '#9E968B');
+  // Sconce beside post office door
+  px(ctx, 248, 30, 3, 5, '#252830');
+  px(ctx, 249, 31, 1, 3, warmGlow > 0.2 ? florFlicker : '#EFE2C4');
+
+  // Cedar-Red Shingle Roof + Front Town Clock Gable + Chimney (y: 0..20)
+  drawOutlinedRect(ctx, 238, 1, 8, 9, '#784132', '#301710');
+  px(ctx, 237, 0, 10, 2, '#4F281D');
+  px(ctx, 188, 2, 64, 17, '#341D12');
+  px(ctx, 190, 3, 60, 14, '#8B4A32');
+  px(ctx, 189, 2, 62, 2, '#B5694B');
+  for (let ry = 5; ry < 17; ry += 4) {
     px(ctx, 190, ry, 60, 1, '#683421');
-    px(ctx, 190, ry + 1, 60, 1, '#A65D41');
+    px(ctx, 190, ry + 1, 60, 1, '#AA5F43');
   }
-  px(ctx, 188, 19, 64, 2, '#C9805A');
+  px(ctx, 188, 16, 64, 2, '#C9805A');
+  px(ctx, 188, 18, 64, 2, '#2B140C');
+
+  // Steep Gable Pediment with Mini Town Clock Roundel (cx=220)
+  for (let gy = 0; gy <= 14; gy++) {
+    const hw = Math.min(14, gy + 2);
+    px(ctx, 220 - hw, 3 + gy, hw * 2, 1, '#32190C');
+    if (gy >= 2 && hw > 2) {
+      px(ctx, 220 - hw + 2, 3 + gy, (hw - 2) * 2, 1, '#EFE2C8');
+    }
+  }
+  drawOutlinedRect(ctx, 217, 9, 6, 6, '#FFF7E2', '#4D2B14');
+  px(ctx, 219, 10, 1, 3, '#2D1D14');
+  px(ctx, 219, 12, 3, 1, '#2D1D14');
+
+  if (warmGlow > 0.05) {
+    ctx.fillStyle = rgbaStr([255, 212, 118], 0.24 * warmGlow);
+    ctx.fillRect(24, 41, 14, 2);
+    ctx.fillRect(88, 52, 10, 3);
+    ctx.fillRect(198, 37, 24, 2);
+    ctx.fillRect(233, 52, 14, 3);
+  }
 }
 
 function drawStreetEastFlowerStall(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
-  // Soft shadow
-  px(ctx, cx - 22, baseY - 2, 44, 4, 'rgba(22, 16, 10, 0.30)');
-  // Timber canopy posts
-  px(ctx, cx - 20, baseY - 24, 3, 23, '#5C3218');
-  px(ctx, cx + 17, baseY - 24, 3, 23, '#5C3218');
-  // Striped sage & cream flower-stall awning
-  px(ctx, cx - 23, baseY - 30, 46, 9, '#2D1A0E');
+  fillPixelBlob(ctx, cx, baseY - 1, 22, 3, 'rgba(22, 16, 10, 0.30)');
+  px(ctx, cx - 20, baseY - 25, 3, 24, '#5C3218');
+  px(ctx, cx - 19, baseY - 24, 1, 22, '#8F532B');
+  px(ctx, cx + 17, baseY - 25, 3, 24, '#5C3218');
+  px(ctx, cx + 18, baseY - 24, 1, 22, '#8F532B');
+  for (const hx of [cx - 14, cx + 12]) {
+    px(ctx, hx, baseY - 22, 2, 4, '#5D8A47');
+    px(ctx, hx, baseY - 19, 3, 2, '#A784DE');
+  }
+  px(ctx, cx - 23, baseY - 31, 46, 9, '#2D1A0E');
   for (let ax = cx - 22; ax < cx + 22; ax += 4) {
     const isGreen = Math.floor((ax - (cx - 22)) / 4) % 2 === 0;
-    px(ctx, ax, baseY - 29, 4, 6, isGreen ? '#4F8254' : '#F6EBD4');
-    px(ctx, ax, baseY - 23, 4, 2, isGreen ? '#39603D' : '#D9C7A7');
+    px(ctx, ax, baseY - 30, 4, 6, isGreen ? '#4F8254' : '#F6EBD4');
+    px(ctx, ax, baseY - 30, 2, 4, isGreen ? '#68A36D' : '#FFF8E8');
+    px(ctx, ax, baseY - 24, 3, 2, isGreen ? '#39603D' : '#D9C7A7');
   }
-  // Wooden display bench & blossom buckets
   drawOutlinedRect(ctx, cx - 20, baseY - 10, 40, 10, '#9E6134', '#3B1E0D');
-  px(ctx, cx - 19, baseY - 9, 38, 2, '#C27E47');
-  // Three flower pots/buckets: sunflowers, blush roses, lavender
+  px(ctx, cx - 19, baseY - 9, 38, 2, '#C8854F');
+  px(ctx, cx - 18, baseY - 5, 36, 1, '#6D3E1C');
   const buckets = [
     { dx: -13, stem: '#497A39', petals: ['#F8CF47', '#FFE97D'], center: '#6E3B1D' },
     { dx: 0, stem: '#447037', petals: ['#EC6B82', '#FFB4C0'], center: '#FFF3D8' },
@@ -2138,11 +3025,12 @@ function drawStreetEastFlowerStall(ctx: CanvasRenderingContext2D, cx: number, ba
   ];
   for (const b of buckets) {
     drawOutlinedRect(ctx, cx + b.dx - 5, baseY - 13, 10, 6, '#B86A42', '#422010');
+    px(ctx, cx + b.dx - 4, baseY - 12, 8, 1, '#D68356');
     px(ctx, cx + b.dx - 4, baseY - 16, 8, 4, b.stem);
-    px(ctx, cx + b.dx - 4, baseY - 19, 3, 3, b.petals[0]);
-    px(ctx, cx + b.dx + 1, baseY - 19, 3, 3, b.petals[1]);
-    px(ctx, cx + b.dx - 1, baseY - 20, 3, 3, b.petals[0]);
-    px(ctx, cx + b.dx, baseY - 18, 1, 1, b.center);
+    px(ctx, cx + b.dx - 4, baseY - 20, 3, 4, b.petals[0]);
+    px(ctx, cx + b.dx + 1, baseY - 20, 3, 4, b.petals[1]);
+    px(ctx, cx + b.dx - 2, baseY - 21, 4, 3, b.petals[0]);
+    px(ctx, cx + b.dx, baseY - 19, 2, 1, b.center);
   }
 }
 
@@ -2150,49 +3038,120 @@ function drawStreetEastFountain(
   ctx: CanvasRenderingContext2D,
   cx: number,
   baseY: number,
-  timeSec: number
+  timeSec: number,
+  lit = false
 ) {
-  px(ctx, cx - 18, baseY - 2, 36, 4, 'rgba(20, 18, 14, 0.30)');
-  // Stone basin rim & water pool
-  drawOutlinedRect(ctx, cx - 17, baseY - 11, 34, 11, '#8C867E', '#3E3A36');
-  px(ctx, cx - 15, baseY - 10, 30, 2, '#B6B0A6');
-  px(ctx, cx - 14, baseY - 8, 28, 5, '#4A8BB5');
-  px(ctx, cx - 12, baseY - 7, 24, 3, '#69AFD8');
-  // Animated water shimmer ripples
-  const ripShift = Math.floor(timeSec * 4) % 4;
-  px(ctx, cx - 10 + ripShift, baseY - 6, 4, 1, '#CBEFFF');
-  px(ctx, cx + 5 - ripShift, baseY - 5, 5, 1, '#CBEFFF');
+  // Damp plaza plinth apron shadow
+  fillPixelBlob(ctx, cx, baseY - 1, 21, 5, 'rgba(22, 26, 28, 0.36)');
 
-  // Carved stone center pedestal & bubbling spout
-  drawOutlinedRect(ctx, cx - 4, baseY - 19, 8, 12, '#99938B', '#3E3A36');
-  drawOutlinedRect(ctx, cx - 6, baseY - 21, 12, 3, '#B5AFA5', '#3E3A36');
-  const jetH = 4 + Math.round((Math.sin(timeSec * 7.5) * 0.5 + 0.5) * 2);
-  px(ctx, cx - 1, baseY - 21 - jetH, 2, jetH, '#BFEAFF');
-  px(ctx, cx - 2, baseY - 21 - jetH, 1, 2, '#FFFFFF');
-  px(ctx, cx + 1, baseY - 20 - Math.max(1, jetH - 2), 1, 2, '#E5F7FF');
+  // --- 1. Stepped Octagonal Limestone Plinth Base ---
+  drawOutlinedRect(ctx, cx - 19, baseY - 4, 38, 4, '#6E6860', '#36322E');
+  px(ctx, cx - 17, baseY - 3, 34, 1, '#B3ACA0');
+  px(ctx, cx - 16, baseY - 2, 32, 1, '#5F5952'); // wet splash rim
+  px(ctx, cx - 15, baseY - 2, 3, 2, '#537E3C');
+  px(ctx, cx + 11, baseY - 2, 3, 2, '#537E3C');
+
+  // --- 2. Carved Basin Rim with Fluted Relief Pilasters ---
+  drawOutlinedRect(ctx, cx - 17, baseY - 13, 34, 10, '#8E887E', '#3A3632');
+  px(ctx, cx - 16, baseY - 12, 32, 2, '#DDD5C8');
+  for (const dx of [-13, -6, 0, 6, 13]) {
+    px(ctx, cx + dx - 1, baseY - 9, 2, 5, '#B8B0A4');
+    px(ctx, cx + dx, baseY - 9, 1, 5, '#E2DBD0');
+  }
+  for (const mx of [-9, -3, 3, 9]) {
+    px(ctx, cx + mx, baseY - 7, 2, 2, '#69635B');
+  }
+
+  // --- 3. Clear Azure Water Pool & Concentric Ripples ---
+  px(ctx, cx - 15, baseY - 11, 30, 5, '#255A7D');
+  px(ctx, cx - 14, baseY - 10, 28, 3, '#3D86B5');
+  px(ctx, cx - 11, baseY - 10, 22, 2, '#68BEE6');
+  const ripShift = Math.floor(timeSec * 5) % 6;
+  px(ctx, cx - 12 + ripShift, baseY - 9, 4, 1, '#D8F5FF');
+  px(ctx, cx + 8 - ripShift, baseY - 9, 4, 1, '#D8F5FF');
+  // Floating sakura petals
+  px(ctx, cx - 10, baseY - 8, 2, 1, '#F8B8C8');
+  px(ctx, cx + 9, baseY - 10, 2, 1, '#FFE2EC');
+  if (lit) {
+    px(ctx, cx - 6, baseY - 9, 3, 1, 'rgba(255, 228, 145, 0.78)');
+    px(ctx, cx + 4, baseY - 8, 3, 1, 'rgba(255, 228, 145, 0.78)');
+  }
+
+  // Frothy splash ring & bouncing water droplets where cascades hit the pool
+  const splashPulse = Math.floor(timeSec * 8) % 2;
+  px(ctx, cx - 6 - splashPulse, baseY - 10, 12 + splashPulse * 2, 2, '#BFEFFF');
+  px(ctx, cx - 4, baseY - 10, 8, 1, '#FFFFFF');
+  for (const sx of [-7, -4, 3, 6]) {
+    px(ctx, cx + sx - 1, baseY - 11 - (splashPulse % 2), 2, 1, '#FFFFFF');
+  }
+
+  // --- 4. Two-Tier Fluted Column & Scalloped Upper Catch-Basin ---
+  drawOutlinedRect(ctx, cx - 3, baseY - 21, 6, 11, '#9E978E', '#3A3632');
+  px(ctx, cx - 2, baseY - 20, 2, 9, '#CFC8BC');
+  // Upper sculpted bowl with carved bronze spout trims
+  drawOutlinedRect(ctx, cx - 9, baseY - 23, 18, 4, '#A8A196', '#3A3632');
+  px(ctx, cx - 8, baseY - 22, 16, 1, '#E6DFD4');
+  px(ctx, cx - 7, baseY - 22, 14, 1, '#5DAED6');
+  px(ctx, cx - 8, baseY - 21, 2, 1, '#D4A54B');
+  px(ctx, cx + 6, baseY - 21, 2, 1, '#D4A54B');
+  // Upper lotus spire & finial
+  drawOutlinedRect(ctx, cx - 3, baseY - 27, 6, 5, '#B2ABA0', '#3A3632');
+  px(ctx, cx - 2, baseY - 28, 4, 2, '#E2DBD0');
+
+  // --- 5. Animated Cascading Water Curtains & Parabolic Twin Plume Arcs ---
+  const dropStep = Math.floor(timeSec * 12) % 4;
+  for (const sx of [-7, -4, 3, 6]) {
+    const colWater = sx < 0 ? '#9EE5FF' : '#BEEFFF';
+    px(ctx, cx + sx, baseY - 20, 1, 9, colWater);
+    px(ctx, cx + sx, baseY - 19 + dropStep * 2, 1, 2, '#FFFFFF');
+  }
+
+  const jetH = 5 + Math.round((Math.sin(timeSec * 7.2) * 0.5 + 0.5) * 2);
+  px(ctx, cx - 1, baseY - 28 - jetH, 2, jetH, '#BFEAFF');
+  px(ctx, cx, baseY - 28 - jetH, 1, jetH - 1, '#FFFFFF');
+  const arcY = baseY - 27 - jetH;
+  // Left parabolic spray arc & mist sparkles
+  px(ctx, cx - 3, arcY, 2, 1, '#FFFFFF');
+  px(ctx, cx - 5, arcY + 1, 2, 1, '#D8F5FF');
+  px(ctx, cx - 6, arcY + 3 + (dropStep % 2), 1, 2, '#9EE5FF');
+  // Right parabolic spray arc & mist sparkles
+  px(ctx, cx + 1, arcY, 2, 1, '#FFFFFF');
+  px(ctx, cx + 3, arcY + 1, 2, 1, '#D8F5FF');
+  px(ctx, cx + 5, arcY + 3 + ((dropStep + 1) % 2), 1, 2, '#9EE5FF');
 }
 
 function drawStreetEastNoticePostbox(ctx: CanvasRenderingContext2D, cx: number, baseY: number) {
-  // Wooden town noticeboard (left of postbox)
+  // Wooden town noticeboard with shingled eave roof (left of postbox)
   const nbX = cx - 9;
-  px(ctx, nbX - 9, baseY - 2, 18, 3, 'rgba(20, 16, 12, 0.30)');
+  fillPixelBlob(ctx, nbX, baseY - 1, 9, 3, 'rgba(20, 16, 12, 0.30)');
   px(ctx, nbX - 6, baseY - 12, 2, 12, '#5A3017');
   px(ctx, nbX + 4, baseY - 12, 2, 12, '#5A3017');
   drawOutlinedRect(ctx, nbX - 9, baseY - 23, 18, 13, '#A66A38', '#3B1E0D');
   px(ctx, nbX - 7, baseY - 21, 14, 9, '#7E4D26');
-  // Pinned town flyers
+  // Mini cedar shingle roof cap on noticeboard
+  px(ctx, nbX - 10, baseY - 25, 20, 3, '#3B1E0D');
+  px(ctx, nbX - 9, baseY - 24, 18, 2, '#9B5830');
+  px(ctx, nbX - 8, baseY - 24, 16, 1, '#C47948');
+  // Pinned town flyers & wax seal
   px(ctx, nbX - 6, baseY - 20, 5, 6, '#FFF6DA');
   px(ctx, nbX - 5, baseY - 19, 3, 1, '#C8523E');
+  px(ctx, nbX - 5, baseY - 17, 3, 1, '#8C7A64');
   px(ctx, nbX, baseY - 19, 6, 5, '#E4F1D6');
+  px(ctx, nbX + 1, baseY - 17, 4, 1, '#547356');
   px(ctx, nbX + 2, baseY - 20, 1, 1, '#F2C94C');
 
-  // Painted emerald postbox beside noticeboard
+  // Rounded Emerald Cast-Iron Postbox with Brass Crest (right of noticeboard)
   const pbX = cx + 9;
-  px(ctx, pbX - 4, baseY - 2, 8, 3, 'rgba(20, 16, 12, 0.30)');
-  drawOutlinedRect(ctx, pbX - 4, baseY - 16, 8, 16, '#3B6F4B', '#1E3826');
-  px(ctx, pbX - 3, baseY - 17, 6, 2, '#4F8E62');
-  px(ctx, pbX - 2, baseY - 13, 4, 2, '#1A241E');
-  px(ctx, pbX - 2, baseY - 9, 4, 3, '#EADCB8');
+  fillPixelBlob(ctx, pbX, baseY - 1, 5, 3, 'rgba(20, 16, 12, 0.30)');
+  drawOutlinedRect(ctx, pbX - 4, baseY - 16, 8, 16, '#3B6F4B', '#1C3624');
+  px(ctx, pbX - 3, baseY - 15, 2, 14, '#549668'); // cylindrical highlight
+  px(ctx, pbX - 4, baseY - 18, 8, 3, '#2D583B');
+  px(ctx, pbX - 3, baseY - 18, 6, 2, '#549668');
+  px(ctx, pbX - 1, baseY - 19, 2, 1, '#D9AF52'); // brass crown knob
+  px(ctx, pbX - 3, baseY - 13, 6, 2, '#1A241E'); // letter slot
+  px(ctx, pbX - 2, baseY - 13, 4, 1, '#8A94A3');
+  px(ctx, pbX - 2, baseY - 9, 4, 3, '#EADCB8'); // schedule plaque
+  px(ctx, pbX - 1, baseY - 8, 2, 1, '#C8523E');
 }
 
 export function renderStreetEastScene(
@@ -2201,19 +3160,31 @@ export function renderStreetEastScene(
   particles: Particle[],
   nearTargetId: StreetEastInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>> = {
+    timeOfDay: 'afternoon',
+    weather: 'sunny',
+    dayProgress: 0.35,
+  }
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  const streetLight = getSmoothLightingSnapshot(
+    {
+      timeOfDay: env.timeOfDay,
+      weather: env.weather,
+      dayProgress: env.dayProgress ?? (env.timeOfDay === 'morning' ? 0.1 : env.timeOfDay === 'afternoon' ? 0.35 : env.timeOfDay === 'sunset' ? 0.62 : 0.88),
+    },
+    timeSec
+  );
 
-  drawStreetCobblestoneGround(ctx);
+  drawStreetCobblestoneGround(ctx, 'street_east', timeSec);
   drawStreetEastSouthDirtPath(ctx, timeSec, nearTargetId === 'south_pasture');
   drawOutdoorRainPuddles(ctx, 'street_east', player, env, timeSec);
   drawOutdoorSkyBirdShadows(ctx, 'street_east', env, timeSec);
-  drawStreetEastBuildings(ctx, env);
+  drawStreetEastBuildings(ctx, env, timeSec);
   drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_street');
 
-  const isLampLit = env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
+  const isLampLit = streetLight.warmEveningFactor > 0.25 || env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
   const props: Array<{ y: number; draw: () => void }> = [
     {
       y: 62,
@@ -2225,7 +3196,7 @@ export function renderStreetEastScene(
     },
     {
       y: 71,
-      draw: () => drawStreetEastFountain(ctx, 148, 71, timeSec),
+      draw: () => drawStreetEastFountain(ctx, 148, 71, timeSec, isLampLit),
     },
     {
       y: 62,
@@ -2233,7 +3204,7 @@ export function renderStreetEastScene(
     },
     {
       y: 166,
-      draw: () => drawStreetSouthBalustrade(ctx, true),
+      draw: () => drawStreetSouthBalustrade(ctx, true, isLampLit),
     },
     {
       y: player.y * TILE_SIZE,
@@ -2249,13 +3220,49 @@ export function renderStreetEastScene(
   drawParticles(ctx, particles);
   drawCourtyardWeatherAndTime(ctx, env, timeSec, 'street_east');
 
-  if (isLampLit) {
+  if (streetLight.warmEveningFactor > 0.03) {
+    const glowStrength = streetLight.warmEveningFactor;
     ctx.save();
     const lampGlow = ctx.createRadialGradient(108, 26, 2, 108, 26, 48);
-    lampGlow.addColorStop(0, 'rgba(255, 224, 128, 0.34)');
+    lampGlow.addColorStop(0, `rgba(255, 224, 128, ${(0.36 * glowStrength).toFixed(3)})`);
     lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
     ctx.fillStyle = lampGlow;
     ctx.fillRect(60, 0, 96, 74);
+
+    // Warm cobblestone reflection pool at lamp base & beside fountain
+    const lampFloorGlow = ctx.createRadialGradient(108, 64, 2, 108, 64, 24);
+    lampFloorGlow.addColorStop(0, `rgba(255, 212, 114, ${(0.24 * glowStrength).toFixed(3)})`);
+    lampFloorGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = lampFloorGlow;
+    ctx.fillRect(84, 44, 48, 36);
+
+    const bookGlow = ctx.createRadialGradient(212, 30, 2, 212, 30, 30);
+    bookGlow.addColorStop(0, `rgba(255, 208, 114, ${(0.26 * glowStrength).toFixed(3)})`);
+    bookGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = bookGlow;
+    ctx.fillRect(182, 0, 60, 60);
+
+    // Subtle warm glow beside Florist cottage door & water shimmer in Fountain basin
+    const florDoorGlow = ctx.createRadialGradient(85, 34, 1, 85, 34, 20);
+    florDoorGlow.addColorStop(0, `rgba(255, 208, 114, ${(0.22 * glowStrength).toFixed(3)})`);
+    florDoorGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+    ctx.fillStyle = florDoorGlow;
+    ctx.fillRect(65, 14, 40, 40);
+
+    const fountainGlow = ctx.createRadialGradient(148, 62, 2, 148, 62, 22);
+    fountainGlow.addColorStop(0, `rgba(170, 226, 255, ${(0.18 * glowStrength).toFixed(3)})`);
+    fountainGlow.addColorStop(1, 'rgba(130, 200, 240, 0)');
+    ctx.fillStyle = fountainGlow;
+    ctx.fillRect(126, 40, 44, 44);
+
+    // Warm halos from the south balustrade pier lanterns
+    for (const pierX of [43, 103, 183, 243]) {
+      const pierGlow = ctx.createRadialGradient(pierX, 145, 1, pierX, 145, 18);
+      pierGlow.addColorStop(0, `rgba(255, 218, 122, ${(0.26 * glowStrength).toFixed(3)})`);
+      pierGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
+      ctx.fillStyle = pierGlow;
+      ctx.fillRect(pierX - 18, 127, 36, 36);
+    }
     ctx.restore();
   }
 
@@ -2828,7 +3835,8 @@ export function renderPastureScene(
   env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' },
   isFishing = false,
   unlockedFishCount = 0,
-  pastureNpcs?: PastureNpcRenderState
+  pastureNpcs?: PastureNpcRenderState,
+  cowMissing = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -2849,10 +3857,32 @@ export function renderPastureScene(
       y: 70,
       draw: () => drawPastureTroughAndHay(ctx, 184, 70, 217, 68, timeSec),
     },
-    {
-      y: 118,
-      draw: () => drawPixelDairyCow(ctx, 83, 118, timeSec, 'right'),
-    },
+    ...(cowMissing
+      ? [
+          {
+            y: 118,
+            draw: () => {
+              // Empty trampled patch & muddy hoofprints where the missing Holstein cow grazed
+              fillPixelBlob(ctx, 83, 114, 10, 4, '#4F7737');
+              fillPixelBlob(ctx, 84, 115, 6, 3, '#72573E');
+              for (const [hx, hy] of [
+                [88, 111],
+                [95, 105],
+                [104, 96],
+                [112, 85],
+              ]) {
+                px(ctx, hx, hy, 2, 1, '#4C3623');
+                px(ctx, hx + 2, hy + 1, 2, 1, '#4C3623');
+              }
+            },
+          },
+        ]
+      : [
+          {
+            y: 118,
+            draw: () => drawPixelDairyCow(ctx, 83, 118, timeSec, 'right'),
+          },
+        ]),
     {
       y: 126,
       draw: () => drawPixelDairyCow(ctx, 182, 126, timeSec, 'left'),

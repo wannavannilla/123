@@ -60,6 +60,288 @@ export function drawOutlinedRect(
   }
 }
 
+export type RGB = readonly [number, number, number];
+
+export function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+export function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+export function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function lerpRgb(a: RGB, b: RGB, t: number): RGB {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+export function rgbStr(rgb: RGB): string {
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+export function rgbaStr(rgb: RGB, alpha: number): string {
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${clamp01(alpha).toFixed(3)})`;
+}
+
+export interface PhaseWeights {
+  morning: number;
+  afternoon: number;
+  sunset: number;
+  night: number;
+}
+
+export function mixPhaseRgb(
+  weights: PhaseWeights,
+  morning: RGB,
+  afternoon: RGB,
+  sunset: RGB,
+  night: RGB
+): RGB {
+  return [
+    Math.round(
+      morning[0] * weights.morning +
+        afternoon[0] * weights.afternoon +
+        sunset[0] * weights.sunset +
+        night[0] * weights.night
+    ),
+    Math.round(
+      morning[1] * weights.morning +
+        afternoon[1] * weights.afternoon +
+        sunset[1] * weights.sunset +
+        night[1] * weights.night
+    ),
+    Math.round(
+      morning[2] * weights.morning +
+        afternoon[2] * weights.afternoon +
+        sunset[2] * weights.sunset +
+        night[2] * weights.night
+    ),
+  ];
+}
+
+export function mixPhaseNum(
+  weights: PhaseWeights,
+  morning: number,
+  afternoon: number,
+  sunset: number,
+  night: number
+): number {
+  return (
+    morning * weights.morning +
+    afternoon * weights.afternoon +
+    sunset * weights.sunset +
+    night * weights.night
+  );
+}
+
+export interface SmoothLightingSnapshot {
+  dp: number;
+  weights: PhaseWeights;
+  rainMix: number;
+  nightFactor: number;
+  warmEveningFactor: number;
+  windowBeamRgb: RGB;
+  windowBeamAlpha: number;
+  windowBeamShiftX: number;
+  windowBeamLength: number;
+  windowSillRimRgb: RGB;
+  windowSillRimAlpha: number;
+  doorSpillRgb: RGB;
+  doorSpillAlpha: number;
+  doorOpenOutdoorRgb: RGB;
+  doorLanternWarmth: number;
+  fireplaceBoost: number;
+  fireplaceNightReach: number;
+}
+
+let smoothedDayProgress = -1;
+let smoothedRainMix = 0;
+let lastLightFrameSec = -1;
+let cachedLightSnapshot: SmoothLightingSnapshot | null = null;
+
+function computePhaseWeights(dp: number): PhaseWeights {
+  const norm = ((dp % 1) + 1) % 1;
+  // Smooth dawn crossfade wrapping around midnight [0.95..1.00] -> [0.00..0.06]
+  if (norm >= 0.95 || norm < 0.06) {
+    const dawnT = smoothstep01(0, 0.11, norm >= 0.95 ? norm - 0.95 : norm + 0.05);
+    return { morning: dawnT, afternoon: 0, sunset: 0, night: 1 - dawnT };
+  }
+  if (norm < 0.18) {
+    return { morning: 1, afternoon: 0, sunset: 0, night: 0 };
+  }
+  if (norm < 0.30) {
+    const t = smoothstep01(0.18, 0.30, norm);
+    return { morning: 1 - t, afternoon: t, sunset: 0, night: 0 };
+  }
+  if (norm < 0.50) {
+    return { morning: 0, afternoon: 1, sunset: 0, night: 0 };
+  }
+  if (norm < 0.61) {
+    const t = smoothstep01(0.50, 0.61, norm);
+    return { morning: 0, afternoon: 1 - t, sunset: t, night: 0 };
+  }
+  if (norm < 0.72) {
+    return { morning: 0, afternoon: 0, sunset: 1, night: 0 };
+  }
+  if (norm < 0.84) {
+    const t = smoothstep01(0.72, 0.84, norm);
+    return { morning: 0, afternoon: 0, sunset: 1 - t, night: t };
+  }
+  return { morning: 0, afternoon: 0, sunset: 0, night: 1 };
+}
+
+export function getSmoothLightingSnapshot(
+  cabin: Pick<CabinState, 'dayProgress' | 'timeOfDay' | 'weather'>,
+  timeSec: number
+): SmoothLightingSnapshot {
+  if (cachedLightSnapshot && timeSec === lastLightFrameSec) {
+    return cachedLightSnapshot;
+  }
+
+  const targetDp =
+    typeof cabin.dayProgress === 'number'
+      ? ((cabin.dayProgress % 1) + 1) % 1
+      : cabin.timeOfDay === 'morning'
+      ? 0.1
+      : cabin.timeOfDay === 'afternoon'
+      ? 0.35
+      : cabin.timeOfDay === 'sunset'
+      ? 0.62
+      : 0.88;
+  const targetRain = cabin.weather === 'rainy' ? 1 : 0;
+
+  if (smoothedDayProgress < 0 || lastLightFrameSec < 0 || Math.abs(timeSec - lastLightFrameSec) > 1.5) {
+    smoothedDayProgress = targetDp;
+    smoothedRainMix = targetRain;
+  } else {
+    const dt = Math.max(0.001, timeSec - lastLightFrameSec);
+    const follow = 1 - Math.exp(-dt * 2.8);
+    // Shortest circular delta on [0, 1) so manual T jumps glide smoothly forward
+    const signedDelta = ((targetDp - smoothedDayProgress + 1.5) % 1) - 0.5;
+    smoothedDayProgress = ((smoothedDayProgress + signedDelta * follow) % 1 + 1) % 1;
+    if (Math.abs(signedDelta) < 0.0005) {
+      smoothedDayProgress = targetDp;
+    }
+    smoothedRainMix = lerpNum(smoothedRainMix, targetRain, 1 - Math.exp(-dt * 3.4));
+  }
+
+  lastLightFrameSec = timeSec;
+  const weights = computePhaseWeights(smoothedDayProgress);
+  const rainMix = smoothedRainMix;
+
+  const sunnyWindowRgb = mixPhaseRgb(
+    weights,
+    [255, 246, 200], // crisp dawn gold
+    [255, 236, 165], // warm afternoon sunlit gold
+    [255, 152, 78],  // rich tangerine-amber sunset
+    [148, 188, 255]  // cool silver-indigo moonlight
+  );
+  const rainyWindowRgb = mixPhaseRgb(
+    weights,
+    [182, 212, 242],
+    [168, 202, 238],
+    [196, 146, 146],
+    [116, 148, 212]
+  );
+  const windowBeamRgb = lerpRgb(sunnyWindowRgb, rainyWindowRgb, rainMix);
+
+  const sunnyWindowAlpha = mixPhaseNum(weights, 0.22, 0.26, 0.25, 0.16);
+  const rainyWindowAlpha = mixPhaseNum(weights, 0.14, 0.14, 0.13, 0.11);
+  const windowBeamAlpha = lerpNum(sunnyWindowAlpha, rainyWindowAlpha, rainMix);
+
+  const windowBeamShiftX = mixPhaseNum(weights, -4, 0, 7, 3);
+  const windowBeamLength = mixPhaseNum(weights, 80, 75, 92, 81);
+
+  const windowSillRimRgb = lerpRgb(
+    mixPhaseRgb(weights, [255, 244, 198], [255, 234, 166], [255, 162, 90], [164, 202, 255]),
+    [175, 208, 242],
+    rainMix * 0.65
+  );
+  const windowSillRimAlpha = lerpNum(
+    mixPhaseNum(weights, 0.42, 0.48, 0.46, 0.34),
+    0.24,
+    rainMix
+  );
+
+  const doorSpillRgb = lerpRgb(
+    mixPhaseRgb(
+      weights,
+      [255, 242, 196],
+      [255, 238, 178],
+      [255, 160, 88],
+      [136, 174, 246]
+    ),
+    [164, 198, 238],
+    rainMix * 0.72
+  );
+  const doorSpillAlpha = lerpNum(
+    mixPhaseNum(weights, 0.24, 0.28, 0.27, 0.18),
+    0.16,
+    rainMix
+  );
+  const doorOpenOutdoorRgb = lerpRgb(
+    mixPhaseRgb(
+      weights,
+      [246, 242, 214],
+      [255, 248, 216],
+      [255, 190, 122],
+      [96, 124, 186]
+    ),
+    [176, 202, 224],
+    rainMix * 0.7
+  );
+  const doorLanternWarmth = clamp01(weights.sunset * 0.45 + weights.night);
+
+  const nightFactor = clamp01(weights.night + weights.sunset * 0.35);
+  const warmEveningFactor = clamp01(weights.sunset + weights.night);
+  const fireplaceBoost = mixPhaseNum(weights, 0.78, 0.75, 1.24, 1.88);
+  const fireplaceNightReach = clamp01(weights.sunset * 0.45 + weights.night);
+
+  cachedLightSnapshot = {
+    dp: smoothedDayProgress,
+    weights,
+    rainMix,
+    nightFactor,
+    warmEveningFactor,
+    windowBeamRgb,
+    windowBeamAlpha,
+    windowBeamShiftX,
+    windowBeamLength,
+    windowSillRimRgb,
+    windowSillRimAlpha,
+    doorSpillRgb,
+    doorSpillAlpha,
+    doorOpenOutdoorRgb,
+    doorLanternWarmth,
+    fireplaceBoost,
+    fireplaceNightReach,
+  };
+  return cachedLightSnapshot;
+}
+
+export type WindowSeason = 'spring' | 'autumn' | 'none';
+
+export function resolveWindowSeason(dayCount: number, now: Date = new Date()): WindowSeason {
+  const month = now.getMonth() + 1;
+  if (dayCount <= 1) {
+    if (month >= 3 && month <= 5) return 'spring';
+    if (month >= 9 && month <= 11) return 'autumn';
+  }
+  const normalizedDay = Math.max(1, Math.floor(dayCount || 1));
+  const cycleDay = ((normalizedDay - 1) % 28) + 1;
+  if (cycleDay >= 1 && cycleDay <= 7) return 'spring';
+  if (cycleDay >= 15 && cycleDay <= 21) return 'autumn';
+  return 'none';
+}
+
 function drawFloorAndWalls(ctx: CanvasRenderingContext2D) {
   // Base warm honey-oak wood plank floor across playable room
   const plankColors = ['#E5A869', '#DC9B5A', '#E9B276', '#D49050'];
@@ -141,7 +423,7 @@ interface WalkPose {
   hairSway: number; // -1, 0, or 1 secondary hair/cloth follow-through
 }
 
-function getWalkPose(
+export function getWalkPose(
   walkFrame: number,
   isMoving: boolean,
   timeSec: number,
@@ -1317,18 +1599,49 @@ export function drawNpcPrompt(ctx: CanvasRenderingContext2D, npc: NpcState, time
 function drawSouthExitDoorMat(
   ctx: CanvasRenderingContext2D,
   appearProgress: number,
-  timeSec: number
+  timeSec: number,
+  cabin?: CabinState
 ) {
   if (appearProgress <= 0.01) return;
   const cx = Math.round(CABIN_DOOR.x * TILE_SIZE); // 128
+  const light = cabin ? getSmoothLightingSnapshot(cabin, timeSec) : null;
+  const spillRgb: RGB = light ? light.doorSpillRgb : [255, 232, 178];
+  const baseSpill = light ? light.doorSpillAlpha : 0.22;
+  const shiftX = light ? Math.round(light.windowBeamShiftX * 0.45) : 0;
+  const lanternWarmth = light ? light.doorLanternWarmth : 0;
 
   ctx.save();
   ctx.globalAlpha = Math.min(1, appearProgress);
 
-  // Soft warm light spill on oak floor planks in front of newly revealed door
-  const pulse = 0.22 + Math.sin(timeSec * 2.4) * 0.05;
-  ctx.fillStyle = `rgba(255, 232, 178, ${(pulse * appearProgress).toFixed(3)})`;
-  ctx.fillRect(cx - 13, 160, 26, 14);
+  // Smoothly interpolated dynamic outdoor light spill cone on oak floorboards
+  const pulse = 0.94 + Math.sin(timeSec * 2.4) * 0.06;
+  const spillAlpha = baseSpill * pulse * appearProgress;
+  const beamGrad = ctx.createLinearGradient(cx, 174, cx + shiftX, 152);
+  beamGrad.addColorStop(0, rgbaStr(spillRgb, spillAlpha));
+  beamGrad.addColorStop(0.65, rgbaStr(spillRgb, spillAlpha * 0.42));
+  beamGrad.addColorStop(1, rgbaStr(spillRgb, 0));
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, 174);
+  ctx.lineTo(cx + 11, 174);
+  ctx.lineTo(cx + 16 + shiftX, 152);
+  ctx.lineTo(cx - 16 + shiftX, 152);
+  ctx.closePath();
+  ctx.fill();
+
+  // Warm paper-lantern bounce along right threshold at dusk/night
+  if (lanternWarmth > 0.04) {
+    const lanternGrad = ctx.createRadialGradient(cx + 9, 174, 1, cx + 8, 168, 18);
+    lanternGrad.addColorStop(0, rgbaStr([255, 198, 108], 0.22 * lanternWarmth * appearProgress));
+    lanternGrad.addColorStop(1, 'rgba(255, 180, 84, 0)');
+    ctx.fillStyle = lanternGrad;
+    ctx.fillRect(cx - 12, 150, 32, 25);
+  }
+
+  // Soft jamb shadow brackets cast inward across floor edges
+  const jambShadowAlpha = (0.14 + (light ? (1 - light.nightFactor) * 0.12 : 0.06)) * appearProgress;
+  px(ctx, cx - 16, 165, 3, 9, `rgba(42, 20, 10, ${jambShadowAlpha.toFixed(3)})`);
+  px(ctx, cx + 13, 165, 3, 9, `rgba(42, 20, 10, ${jambShadowAlpha.toFixed(3)})`);
 
   // Woven Stardew doormat at threshold (x: 115..141, y: 165..173)
   drawOutlinedRect(ctx, cx - 13, 165, 26, 8, '#A9493C', '#4D2318');
@@ -1339,6 +1652,9 @@ function drawSouthExitDoorMat(
     px(ctx, fx, 166, 2, 1, '#7D2F26');
     px(ctx, fx, 171, 2, 1, '#7D2F26');
   }
+  // Subtle light sheen across woven doormat top edge
+  ctx.fillStyle = rgbaStr(spillRgb, spillAlpha * 0.55);
+  ctx.fillRect(cx - 10, 166, 20, 5);
 
   ctx.restore();
 }
@@ -1348,10 +1664,15 @@ function drawSouthExitDoorFrame(
   appearProgress: number,
   timeSec: number,
   showExitArrow = true,
-  doorOpenProgress = 0
+  doorOpenProgress = 0,
+  cabin?: CabinState
 ) {
   if (appearProgress <= 0.01) return;
   const cx = Math.round(CABIN_DOOR.x * TILE_SIZE); // 128
+  const light = cabin ? getSmoothLightingSnapshot(cabin, timeSec) : null;
+  const spillRgb: RGB = light ? light.doorSpillRgb : [255, 240, 196];
+  const openOutdoorRgb: RGB = light ? light.doorOpenOutdoorRgb : [222, 232, 224];
+  const lanternWarmth = light ? light.doorLanternWarmth : 0;
 
   ctx.save();
   ctx.globalAlpha = Math.min(1, appearProgress);
@@ -1361,16 +1682,21 @@ function drawSouthExitDoorFrame(
   // Outer carved jambs & lintel
   px(ctx, cx - 14, 173, 28, 3, '#D19152');
   px(ctx, cx - 13, 174, 26, 1, '#F2C78D');
+  // Dynamic rim tint on top lintel bevel from ambient outdoor/lantern light
+  ctx.fillStyle = rgbaStr(spillRgb, 0.34);
+  ctx.fillRect(cx - 12, 174, 24, 1);
+
   px(ctx, cx - 14, 175, 3, 16, '#8F4E24');
   px(ctx, cx + 11, 175, 3, 16, '#8F4E24');
 
-  // Door inner recess / outdoor mist-light when swung open
+  // Door inner recess / outdoor sky-matched light when swung open
   px(ctx, cx - 11, 176, 22, 15, '#592B14');
   if (doorOpenProgress > 0.02) {
-    ctx.fillStyle = `rgba(222, 232, 224, ${(0.88 * Math.min(1, doorOpenProgress)).toFixed(2)})`;
+    const openAlpha = Math.min(1, doorOpenProgress);
+    ctx.fillStyle = rgbaStr(openOutdoorRgb, 0.9 * openAlpha);
     ctx.fillRect(cx - 10, 177, 20, 13);
-    ctx.fillStyle = `rgba(255, 244, 214, ${(0.35 * Math.min(1, doorOpenProgress)).toFixed(2)})`;
-    ctx.fillRect(cx - 12, 164, 24, 13);
+    ctx.fillStyle = rgbaStr(spillRgb, 0.42 * openAlpha);
+    ctx.fillRect(cx - 13, 160, 26, 17);
   }
 
   // Wooden door leaf pivoting open toward the left jamb
@@ -1388,12 +1714,20 @@ function drawSouthExitDoorFrame(
   }
   px(ctx, cx - 9, 178, Math.min(2, leafW - 2), 11, '#9A542B');
 
-  // Warm outdoor breeze / mist glow seeping along threshold crack
-  const glow = 0.65 + Math.sin(timeSec * 3.1) * 0.2;
-  ctx.fillStyle = `rgba(255, 240, 196, ${glow.toFixed(2)})`;
+  // Dynamic outdoor light seeping along top threshold crack & bottom sill seam
+  const glow = 0.62 + Math.sin(timeSec * 3.1) * 0.16;
+  ctx.fillStyle = rgbaStr(spillRgb, glow);
   ctx.fillRect(cx - 10, 176, 20, 1);
+  ctx.fillStyle = rgbaStr(spillRgb, glow * 0.55);
+  ctx.fillRect(cx - 10, 190, 20, 1);
+  // Vertical seam light along right door latch edge
+  if (doorOpenProgress < 0.15) {
+    const seamRgb = lanternWarmth > 0.1 ? lerpRgb(spillRgb, [255, 202, 116], lanternWarmth * 0.55) : spillRgb;
+    ctx.fillStyle = rgbaStr(seamRgb, glow * 0.42);
+    ctx.fillRect(cx + 9, 177, 1, 13);
+  }
 
-  // Brass doorknob & keyhole plate (tracks door leaf edge)
+  // Brass doorknob & keyhole plate (tracks door leaf edge + catches light glint)
   const knobX = cx - 10 + leafW - 3;
   px(ctx, knobX, 182, 2, 3, '#3B1D0D');
   px(ctx, knobX, 182, 2, 2, '#F2C94C');
@@ -1679,51 +2013,47 @@ function drawWindowFloorLight(
   curtainProgress = 0,
   timeSec = 0
 ) {
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
   const openBoost = cabin.windowOpen ? 1.25 : 1.0;
   const sunnyBoost = cabin.weather === 'sunny' ? 1.28 : 1.0;
   const curtainDim = Math.max(0.14, 1 - curtainProgress * 0.86);
 
-  let rgb = '255, 238, 175';
-  let alpha = 0.22;
-  if (cabin.weather === 'rainy') {
-    if (cabin.timeOfDay === 'night') {
-      rgb = '118, 150, 210';
-      alpha = 0.11;
-    } else if (cabin.timeOfDay === 'sunset') {
-      rgb = '195, 145, 145';
-      alpha = 0.13;
-    } else {
-      rgb = '175, 208, 240';
-      alpha = 0.14;
-    }
-  } else if (cabin.timeOfDay === 'morning') {
-    rgb = '255, 246, 200';
-    alpha = 0.22;
-  } else if (cabin.timeOfDay === 'afternoon') {
-    rgb = '255, 236, 165';
-    alpha = 0.25;
-  } else if (cabin.timeOfDay === 'sunset') {
-    rgb = '255, 155, 82';
-    alpha = 0.24;
-  } else {
-    rgb = '155, 192, 255';
-    alpha = 0.16;
-  }
+  const beamRgb = light.windowBeamRgb;
+  const finalAlpha = Math.min(0.42, light.windowBeamAlpha * openBoost * sunnyBoost) * curtainDim;
+  const shiftX = Math.round(light.windowBeamShiftX);
+  const beamBottomY = Math.round(light.windowBeamLength);
 
-  const finalAlpha = Math.min(0.42, alpha * openBoost * sunnyBoost) * curtainDim;
   ctx.save();
-  const grad = ctx.createLinearGradient(cx, 37, cx, 88);
-  grad.addColorStop(0, `rgba(${rgb}, ${finalAlpha.toFixed(3)})`);
-  grad.addColorStop(0.65, `rgba(${rgb}, ${(finalAlpha * 0.55).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(${rgb}, 0)`);
+  // Subtle light streak washing down the lower wainscoting right beneath the window sill
+  ctx.fillStyle = rgbaStr(beamRgb, finalAlpha * 0.52);
+  ctx.fillRect(cx - 20, 27, 40, 9);
+
+  // Soft outer penumbra glow on floorboards
+  const outerGrad = ctx.createLinearGradient(cx, 37, cx + shiftX, beamBottomY + 8);
+  outerGrad.addColorStop(0, rgbaStr(beamRgb, finalAlpha * 0.34));
+  outerGrad.addColorStop(0.7, rgbaStr(beamRgb, finalAlpha * 0.14));
+  outerGrad.addColorStop(1, rgbaStr(beamRgb, 0));
+  ctx.fillStyle = outerGrad;
+  ctx.beginPath();
+  ctx.moveTo(cx - 23, 37);
+  ctx.lineTo(cx + 23, 37);
+  ctx.lineTo(cx + 34 + shiftX, beamBottomY + 6);
+  ctx.lineTo(cx - 34 + shiftX, beamBottomY + 6);
+  ctx.closePath();
+  ctx.fill();
+
+  const grad = ctx.createLinearGradient(cx, 37, cx + shiftX, beamBottomY + 2);
+  grad.addColorStop(0, rgbaStr(beamRgb, finalAlpha));
+  grad.addColorStop(0.65, rgbaStr(beamRgb, finalAlpha * 0.55));
+  grad.addColorStop(1, rgbaStr(beamRgb, 0));
   ctx.fillStyle = grad;
 
   if (cabin.windowOpen) {
     ctx.beginPath();
     ctx.moveTo(cx - 20, 37);
     ctx.lineTo(cx + 20, 37);
-    ctx.lineTo(cx + 29, 86);
-    ctx.lineTo(cx - 29, 86);
+    ctx.lineTo(cx + 29 + shiftX, beamBottomY);
+    ctx.lineTo(cx - 29 + shiftX, beamBottomY);
     ctx.closePath();
     ctx.fill();
   } else {
@@ -1731,36 +2061,47 @@ function drawWindowFloorLight(
     ctx.beginPath();
     ctx.moveTo(cx - 19, 37);
     ctx.lineTo(cx - 2, 37);
-    ctx.lineTo(cx - 2, 82);
-    ctx.lineTo(cx - 26, 82);
+    ctx.lineTo(cx - 2 + Math.round(shiftX * 0.8), beamBottomY - 4);
+    ctx.lineTo(cx - 26 + shiftX, beamBottomY - 4);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
     ctx.moveTo(cx + 2, 37);
     ctx.lineTo(cx + 19, 37);
-    ctx.lineTo(cx + 26, 82);
-    ctx.lineTo(cx + 2, 82);
+    ctx.lineTo(cx + 26 + shiftX, beamBottomY - 4);
+    ctx.lineTo(cx + 2 + Math.round(shiftX * 0.8), beamBottomY - 4);
     ctx.closePath();
     ctx.fill();
+
+    // Dynamic horizontal casement crossbar (muntin) shadow bar across the floor patch
+    const shadowY = Math.round(lerpNum(52, 60, light.weights.sunset * 0.9 + light.weights.morning * 0.4));
+    ctx.fillStyle = `rgba(68, 34, 16, ${(0.12 * curtainDim * (1 - light.rainMix * 0.5)).toFixed(3)})`;
+    ctx.fillRect(cx - 21 + Math.round(shiftX * 0.4), shadowY, 42, 2);
   }
 
-  // Sunny indoor dust motes dancing inside the sunlit floor patch
+  // Sunny indoor dust motes dancing inside the sunlit / moonlit floor patch
   if (cabin.weather === 'sunny' && curtainDim > 0.25) {
-    const moteAlpha = (cabin.timeOfDay === 'night' ? 0.35 : 0.62) * curtainDim;
-    const moteCol = cabin.timeOfDay === 'night' ? '210, 232, 255' : '255, 248, 198';
+    const moteAlpha = lerpNum(0.62, 0.36, light.nightFactor) * curtainDim;
+    const moteRgb = mixPhaseRgb(
+      light.weights,
+      [255, 250, 212],
+      [255, 246, 192],
+      [255, 206, 134],
+      [210, 232, 255]
+    );
     for (let i = 0; i < 6; i++) {
-      const mx = Math.round(cx - 16 + ((i * 9 + timeSec * (3 + (i % 2))) % 32));
+      const mx = Math.round(cx - 16 + Math.round(shiftX * 0.4) + ((i * 9 + timeSec * (3 + (i % 2))) % 32));
       const my = Math.round(42 + ((i * 11 + Math.sin(timeSec * 1.4 + i) * 5) % 30));
       const pulse = 0.45 + 0.55 * Math.sin(timeSec * 3.1 + i * 1.7);
-      ctx.fillStyle = `rgba(${moteCol}, ${(moteAlpha * pulse).toFixed(2)})`;
+      ctx.fillStyle = rgbaStr(moteRgb, moteAlpha * pulse);
       ctx.fillRect(mx, my, 1, 1);
     }
   }
 
   // Rainy open-window damp floor reflection sheen & tiny splash puddles on floorboards
   if (cabin.weather === 'rainy' && cabin.windowOpen && curtainDim > 0.25) {
-    const sheenAlpha = cabin.timeOfDay === 'night' ? 0.22 : 0.28;
+    const sheenAlpha = lerpNum(0.28, 0.22, light.nightFactor);
     ctx.fillStyle = `rgba(145, 192, 235, ${(sheenAlpha * curtainDim).toFixed(2)})`;
     ctx.fillRect(cx - 14, 41, 11, 4);
     ctx.fillRect(cx + 2, 43, 12, 4);
@@ -1782,6 +2123,9 @@ function drawDoubleCasementWindow(
   nearWindow: boolean,
   cx = Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE)
 ) {
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
+  const w = light.weights;
+  const rainMix = light.rainMix;
   const frameX = cx - 24; // 40
   const frameY = 6;
   const frameW = 48; // x: 40..88
@@ -1791,9 +2135,10 @@ function drawDoubleCasementWindow(
   const glassW = 40; // x: 44..84
   const glassH = 16; // y: 8..24
 
-  // Wall drop shadow behind frame and sill
-  px(ctx, frameX - 2, 27, frameW + 4, 2, 'rgba(59, 29, 13, 0.34)');
-  px(ctx, frameX + frameW, 7, 2, 20, 'rgba(59, 29, 13, 0.24)');
+  // Wall drop shadow behind frame and sill (deepens slightly in bright daytime)
+  const sillShadowAlpha = lerpNum(0.36, 0.22, light.nightFactor);
+  px(ctx, frameX - 2, 27, frameW + 4, 2, `rgba(59, 29, 13, ${sillShadowAlpha.toFixed(2)})`);
+  px(ctx, frameX + frameW, 7, 2, 20, `rgba(59, 29, 13, ${(sillShadowAlpha * 0.72).toFixed(2)})`);
 
   // Outer carved cedar frame
   drawOutlinedRect(ctx, frameX, frameY, frameW, frameH, '#8B4921', '#3B1D0D');
@@ -1819,41 +2164,42 @@ function drawDoubleCasementWindow(
   px(ctx, frameX - 1, 25, frameW + 2, 1, '#C88146');
   px(ctx, frameX, 26, frameW, 1, '#82431E');
 
+  // Dynamic light rim catching the inner jambs & projecting oak window sill
+  ctx.fillStyle = rgbaStr(light.windowSillRimRgb, light.windowSillRimAlpha);
+  ctx.fillRect(frameX + 3, 24, frameW - 6, 1);
+  ctx.fillStyle = rgbaStr(light.windowSillRimRgb, light.windowSillRimAlpha * 0.55);
+  ctx.fillRect(frameX + 2, glassY, 1, glassH);
+  ctx.fillRect(frameX + frameW - 3, glassY, 1, glassH);
+
   // --- Outdoor Time & Weather Viewport (x: 44..84, y: 8..24) ---
   ctx.save();
   ctx.beginPath();
   ctx.rect(glassX, glassY, glassW, glassH);
   ctx.clip();
 
-  // 1. Sky bands by timeOfDay + weather
-  let skyBands: [string, string, string, string];
-  if (cabin.weather === 'rainy') {
-    if (cabin.timeOfDay === 'morning') {
-      skyBands = ['#667B94', '#7C93AC', '#96ACC0', '#B0C2D1'];
-    } else if (cabin.timeOfDay === 'afternoon') {
-      skyBands = ['#506B8A', '#6784A3', '#809CB9', '#99B3CC'];
-    } else if (cabin.timeOfDay === 'sunset') {
-      skyBands = ['#453B5E', '#6B526E', '#926774', '#B07F7C'];
-    } else {
-      skyBands = ['#091024', '#121C38', '#1A294C', '#24355E'];
-    }
-  } else if (cabin.timeOfDay === 'morning') {
-    skyBands = ['#64A6DE', '#8AC2EC', '#BCE0F7', '#F9DFB0'];
-  } else if (cabin.timeOfDay === 'afternoon') {
-    skyBands = ['#3B8FD9', '#5FAEEB', '#90CAF5', '#C6E8FC'];
-  } else if (cabin.timeOfDay === 'sunset') {
-    skyBands = ['#4D3873', '#A34B54', '#DF7B48', '#F7BE6B'];
-  } else {
-    skyBands = ['#0C132E', '#15214A', '#1F3063', '#2D427A'];
-  }
-
+  // 1. Smoothly interpolated sky bands across morning -> afternoon -> sunset -> night & weather
+  const sunnySky: [RGB, RGB, RGB, RGB] = [
+    mixPhaseRgb(w, [100, 166, 222], [59, 143, 217], [77, 56, 115], [12, 19, 46]),
+    mixPhaseRgb(w, [138, 194, 236], [95, 174, 235], [163, 75, 84], [21, 33, 74]),
+    mixPhaseRgb(w, [188, 224, 247], [144, 202, 245], [223, 123, 72], [31, 48, 99]),
+    mixPhaseRgb(w, [249, 223, 176], [198, 232, 252], [247, 190, 107], [45, 66, 122]),
+  ];
+  const rainySky: [RGB, RGB, RGB, RGB] = [
+    mixPhaseRgb(w, [102, 123, 148], [80, 107, 138], [69, 59, 94], [9, 16, 36]),
+    mixPhaseRgb(w, [124, 147, 172], [103, 132, 163], [107, 82, 110], [18, 28, 56]),
+    mixPhaseRgb(w, [150, 172, 192], [128, 156, 185], [146, 103, 116], [26, 41, 76]),
+    mixPhaseRgb(w, [176, 194, 209], [153, 179, 204], [176, 127, 124], [36, 53, 94]),
+  ];
+  const skyBand0 = lerpRgb(sunnySky[0], rainySky[0], rainMix);
   for (let i = 0; i < 4; i++) {
-    px(ctx, glassX, glassY + i * 4, glassW, 4, skyBands[i]);
+    const col = lerpRgb(sunnySky[i], rainySky[i], rainMix);
+    px(ctx, glassX, glassY + i * 4, glassW, 4, rgbStr(col));
   }
 
-  // 2. Sun, Sunset Sun, or Crescent Moon + Twinkling Stars (moves smoothly with dayProgress)
-  const dp = cabin.dayProgress;
-  if (cabin.timeOfDay === 'night') {
+  // 2. Smooth Sun, Sunset Sun, Crescent Moon & Twinkling Stars
+  const dp = light.dp;
+  const clearFactor = clamp01(1 - rainMix);
+  if (w.night > 0.04) {
     const stars = [
       { x: glassX + 5, y: glassY + 2, s: 2.4 },
       { x: glassX + 12, y: glassY + 5, s: 1.9 },
@@ -1863,72 +2209,73 @@ function drawDoubleCasementWindow(
     ];
     for (let i = 0; i < stars.length; i++) {
       const tw = 0.45 + 0.55 * Math.sin(timeSec * stars[i].s + i * 1.7);
-      if (cabin.weather !== 'rainy' || tw > 0.85) {
-        ctx.fillStyle = `rgba(255, 250, 214, ${(tw * (cabin.weather === 'rainy' ? 0.35 : 0.95)).toFixed(2)})`;
+      const starVis = w.night * lerpNum(0.95, 0.25, rainMix);
+      if (starVis > 0.05) {
+        ctx.fillStyle = `rgba(255, 250, 214, ${(tw * starVis).toFixed(2)})`;
         ctx.fillRect(stars[i].x, stars[i].y, 1, 1);
       }
     }
-    if (cabin.weather !== 'rainy') {
-      const nt = Math.max(0, Math.min(1, (dp - 0.78) / 0.22));
+    if (clearFactor > 0.08) {
+      const nt = dp >= 0.78 ? clamp01((dp - 0.78) / 0.22) : 0;
       const moonX = Math.round(cx + 12 - nt * 22);
       const moonY = Math.round(glassY + 6 - Math.sin(nt * Math.PI) * 4);
-      // Crescent moon
-      px(ctx, moonX, moonY, 3, 4, '#FFF9D6');
-      px(ctx, moonX - 1, moonY + 1, 1, 2, '#FFF9D6');
-      px(ctx, moonX + 1, moonY, 2, 3, skyBands[0]);
-    }
-  } else if (cabin.weather !== 'rainy') {
-    if (cabin.timeOfDay === 'morning') {
-      const mt = Math.max(0, Math.min(1, dp / 0.24));
-      const sunX = Math.round(cx + 13 - mt * 5);
-      const sunY = Math.round(glassY + 10 - mt * 6);
-      px(ctx, sunX - 1, sunY - 1, 4, 4, 'rgba(255, 244, 175, 0.35)');
-      px(ctx, sunX, sunY, 2, 2, '#FFF7C8');
-    } else if (cabin.timeOfDay === 'afternoon') {
-      const at = Math.max(0, Math.min(1, (dp - 0.24) / 0.32));
-      const sunX = Math.round(cx + 8 - at * 15);
-      const sunY = Math.round(glassY + 3 - Math.sin(at * Math.PI) * 1.5);
-      px(ctx, sunX - 1, sunY - 1, 5, 5, 'rgba(255, 246, 185, 0.32)');
-      px(ctx, sunX, sunY, 3, 3, '#FFDF6D');
-      px(ctx, sunX + 1, sunY, 2, 2, '#FFF9CF');
-    } else if (cabin.timeOfDay === 'sunset') {
-      const st = Math.max(0, Math.min(1, (dp - 0.56) / 0.22));
-      const sunX = Math.round(cx - 7 - st * 4);
-      const sunY = Math.round(glassY + 4 + st * 7);
-      px(ctx, sunX - 1, sunY - 1, 6, 5, 'rgba(255, 190, 95, 0.36)');
-      px(ctx, sunX, sunY, 4, 4, '#FF9B4B');
-      px(ctx, sunX + 1, sunY, 2, 2, '#FFE084');
+      const moonAlpha = w.night * clearFactor;
+      ctx.fillStyle = `rgba(255, 249, 214, ${moonAlpha.toFixed(2)})`;
+      ctx.fillRect(moonX, moonY, 3, 4);
+      ctx.fillRect(moonX - 1, moonY + 1, 1, 2);
+      ctx.fillStyle = rgbaStr(skyBand0, moonAlpha);
+      ctx.fillRect(moonX + 1, moonY, 2, 3);
     }
   }
 
-  // 3. Drifting layered pixel clouds
-  const cloudSpeed = cabin.weather === 'breezy' ? 2.8 : cabin.weather === 'rainy' ? 2.1 : 1.05;
-  const cloudColorTop =
-    cabin.weather === 'rainy'
-      ? cabin.timeOfDay === 'night'
-        ? '#26385E'
-        : '#899DB3'
-      : cabin.timeOfDay === 'sunset'
-      ? '#FFE0B5'
-      : cabin.timeOfDay === 'night'
-      ? '#344A7E'
-      : '#FFFFFF';
-  const cloudColorBottom =
-    cabin.weather === 'rainy'
-      ? cabin.timeOfDay === 'night'
-        ? '#1A2745'
-        : '#5D7188'
-      : cabin.timeOfDay === 'sunset'
-      ? '#C87B72'
-      : cabin.timeOfDay === 'night'
-      ? '#22325A'
-      : '#D7E8F6';
+  const dayVis = (1 - w.night) * clearFactor;
+  if (dayVis > 0.05) {
+    const sunColor = mixPhaseRgb(
+      w,
+      [255, 247, 200],
+      [255, 223, 109],
+      [255, 155, 75],
+      [255, 140, 68]
+    );
+    const sunCore = mixPhaseRgb(
+      w,
+      [255, 252, 228],
+      [255, 249, 207],
+      [255, 224, 132],
+      [255, 200, 110]
+    );
+    const sunX = Math.round(mixPhaseNum(w, cx + 11, cx + 1, cx - 9, cx - 12));
+    const sunY = Math.round(mixPhaseNum(w, glassY + 7, glassY + 2, glassY + 8, glassY + 12));
+    ctx.fillStyle = rgbaStr(sunColor, 0.34 * dayVis);
+    ctx.fillRect(sunX - 1, sunY - 1, 5, 5);
+    ctx.fillStyle = rgbaStr(sunColor, dayVis);
+    ctx.fillRect(sunX, sunY, 3, 3);
+    ctx.fillStyle = rgbaStr(sunCore, dayVis);
+    ctx.fillRect(sunX + 1, sunY, 2, 2);
+  }
 
-  const drawCloud = (baseX: number, y: number, w: number) => {
+  // 3. Drifting layered pixel clouds (smooth color blend)
+  const cloudSpeed = cabin.weather === 'breezy' ? 2.8 : cabin.weather === 'rainy' ? 2.1 : 1.05;
+  const cloudColorTop = rgbStr(
+    lerpRgb(
+      mixPhaseRgb(w, [255, 255, 255], [255, 255, 255], [255, 224, 181], [52, 74, 126]),
+      mixPhaseRgb(w, [137, 157, 179], [137, 157, 179], [148, 124, 138], [38, 56, 94]),
+      rainMix
+    )
+  );
+  const cloudColorBottom = rgbStr(
+    lerpRgb(
+      mixPhaseRgb(w, [215, 232, 246], [215, 232, 246], [200, 123, 114], [34, 50, 90]),
+      mixPhaseRgb(w, [93, 113, 136], [93, 113, 136], [108, 86, 102], [26, 39, 69]),
+      rainMix
+    )
+  );
+
+  const drawCloud = (baseX: number, y: number, wPx: number) => {
     const ox = glassX + Math.round(((baseX + timeSec * cloudSpeed) % (glassW + 20)) - 12);
-    px(ctx, ox + 2, y, w - 4, 1, cloudColorTop);
-    px(ctx, ox + 1, y + 1, w - 2, 1, cloudColorTop);
-    px(ctx, ox, y + 2, w, 1, cloudColorBottom);
+    px(ctx, ox + 2, y, wPx - 4, 1, cloudColorTop);
+    px(ctx, ox + 1, y + 1, wPx - 2, 1, cloudColorTop);
+    px(ctx, ox, y + 2, wPx, 1, cloudColorBottom);
   };
   drawCloud(6, glassY + 2, 10);
   drawCloud(28, glassY + 4, 12);
@@ -1936,27 +2283,21 @@ function drawDoubleCasementWindow(
     drawCloud(16, glassY + 1, 14);
   }
 
-  // 4. Distant rolling mountain ridge & tree crowns
-  const hillFar =
-    cabin.weather === 'rainy'
-      ? cabin.timeOfDay === 'night'
-        ? '#111B33'
-        : '#4A686E'
-      : cabin.timeOfDay === 'sunset'
-      ? '#5C4366'
-      : cabin.timeOfDay === 'night'
-      ? '#17264A'
-      : '#669C7D';
-  const hillNear =
-    cabin.weather === 'rainy'
-      ? cabin.timeOfDay === 'night'
-        ? '#0B1224'
-        : '#355052'
-      : cabin.timeOfDay === 'sunset'
-      ? '#3B2A47'
-      : cabin.timeOfDay === 'night'
-      ? '#0F1B36'
-      : '#427A54';
+  // 4. Distant rolling mountain ridge & tree crowns (smooth color blend)
+  const hillFar = rgbStr(
+    lerpRgb(
+      mixPhaseRgb(w, [102, 156, 125], [102, 156, 125], [92, 67, 102], [23, 38, 74]),
+      mixPhaseRgb(w, [74, 104, 110], [74, 104, 110], [74, 72, 92], [17, 27, 51]),
+      rainMix
+    )
+  );
+  const hillNear = rgbStr(
+    lerpRgb(
+      mixPhaseRgb(w, [66, 122, 84], [66, 122, 84], [59, 42, 71], [15, 27, 54]),
+      mixPhaseRgb(w, [53, 80, 82], [53, 80, 82], [50, 48, 64], [11, 18, 36]),
+      rainMix
+    )
+  );
 
   // Stepped ridge silhouette across bottom of viewport
   const ridgeHeights = [10, 10, 11, 11, 12, 12, 11, 11, 10, 11, 12, 13, 13, 12, 11, 10, 10, 11, 11, 12];
@@ -1976,31 +2317,95 @@ function drawDoubleCasementWindow(
   }
   px(ctx, glassX, glassY + glassH - 2, glassW, 2, hillNear);
 
-  // Distant warm valley lantern spark at night
-  if (cabin.timeOfDay === 'night') {
-    const lanternGlow = 0.65 + 0.35 * Math.sin(timeSec * 4.2);
+  // Distant warm valley lantern spark fading smoothly in at dusk/night
+  if (light.nightFactor > 0.15) {
+    const lanternGlow = (0.65 + 0.35 * Math.sin(timeSec * 4.2)) * light.nightFactor;
     ctx.fillStyle = `rgba(255, 214, 102, ${lanternGlow.toFixed(2)})`;
     ctx.fillRect(glassX + 10, glassY + glassH - 3, 1, 1);
   }
 
-  // 5. Weather particle animations inside the window view
+  // 5. Seasonal outdoor backdrop particles (Spring cherry blossom petals / Autumn falling leaves)
+  const season = resolveWindowSeason(cabin.dayCount);
+  if (season !== 'none') {
+    const windSpeed = cabin.weather === 'breezy' ? 1.55 : cabin.weather === 'rainy' ? 0.85 : 1.0;
+    const fallSpeed = cabin.weather === 'rainy' ? 1.35 : 1.0;
+    const dimMix = light.nightFactor * 0.42;
+
+    if (season === 'spring') {
+      const springPalette: ReadonlyArray<RGB> = [
+        [249, 198, 211], // blush sakura
+        [242, 153, 178], // rose petal
+        [255, 229, 238], // pale blossom highlight
+        [245, 174, 196], // mid petal pink
+      ];
+      for (let i = 0; i < 8; i++) {
+        const seed = i * 1.93;
+        const driftX = (timeSec * (5.2 + (i % 3) * 1.4) * windSpeed + i * 6.3 + Math.sin(timeSec * 1.9 + seed) * 2.2) % (glassW + 6);
+        const dropY = (timeSec * (3.2 + (i % 4) * 0.7) * fallSpeed + i * 3.1) % (glassH + 4);
+        const pxPos = glassX + Math.round(driftX) - 2;
+        const pyPos = glassY + Math.round(dropY) - 2;
+        const baseRgb = springPalette[i % springPalette.length];
+        const col = rgbStr(lerpRgb(baseRgb, [186, 148, 176], dimMix));
+        const flip = Math.floor(timeSec * 3.2 + i) % 3;
+        if (flip === 0) {
+          px(ctx, pxPos, pyPos, 2, 1, col);
+        } else if (flip === 1) {
+          px(ctx, pxPos, pyPos, 1, 1, col);
+          px(ctx, pxPos + 1, pyPos + 1, 1, 1, col);
+        } else {
+          px(ctx, pxPos, pyPos, 1, 2, col);
+        }
+      }
+    } else {
+      const autumnPalette: ReadonlyArray<RGB> = [
+        [217, 78, 52],  // crimson maple
+        [232, 130, 46], // burnt amber
+        [242, 190, 66], // ginkgo gold
+        [181, 84, 42],  // russet oak
+      ];
+      for (let i = 0; i < 8; i++) {
+        const seed = i * 2.17;
+        const sway = Math.sin(timeSec * 2.3 + seed) * 2.6;
+        const driftX = (timeSec * (4.1 + (i % 3) * 1.1) * windSpeed + i * 5.9 + sway + glassW + 6) % (glassW + 6);
+        const dropY = (timeSec * (3.8 + (i % 3) * 0.9) * fallSpeed + i * 2.9) % (glassH + 4);
+        const pxPos = glassX + Math.round(driftX) - 2;
+        const pyPos = glassY + Math.round(dropY) - 2;
+        const baseRgb = autumnPalette[i % autumnPalette.length];
+        const col = rgbStr(lerpRgb(baseRgb, [152, 92, 68], dimMix));
+        const tumble = Math.floor(timeSec * 2.8 + i) % 4;
+        if (tumble === 0) {
+          px(ctx, pxPos, pyPos, 2, 1, col);
+          px(ctx, pxPos + 1, pyPos + 1, 1, 1, col);
+        } else if (tumble === 1) {
+          px(ctx, pxPos, pyPos, 1, 2, col);
+        } else if (tumble === 2) {
+          px(ctx, pxPos, pyPos + 1, 2, 1, col);
+          px(ctx, pxPos + 1, pyPos, 1, 1, col);
+        } else {
+          px(ctx, pxPos, pyPos, 2, 1, col);
+        }
+      }
+    }
+  }
+
+  // 6. Weather particle animations inside the window view
   if (cabin.weather === 'breezy') {
+    const petalCol = rgbStr(
+      mixPhaseRgb(w, [244, 197, 206], [255, 244, 194], [255, 216, 174], [214, 236, 255])
+    );
     for (let i = 0; i < 4; i++) {
       const pxPos = glassX + Math.round(((timeSec * 11 + i * 11.5) % (glassW + 8)) - 4);
       const pyPos =
         glassY + 2 + Math.round(((timeSec * 4.5 + i * 4.2 + Math.sin(timeSec * 2 + i) * 2) % 12));
-      px(
-        ctx,
-        pxPos,
-        pyPos,
-        1,
-        1,
-        cabin.timeOfDay === 'night' ? '#D6ECFF' : i % 2 === 0 ? '#F4C5CE' : '#FFF4C2'
-      );
+      const windDotColor =
+        season === 'autumn' ? (i % 2 === 0 ? '#F2BE42' : '#E89B54') : i % 2 === 0 ? petalCol : '#FFF4C2';
+      px(ctx, pxPos, pyPos, 1, 1, windDotColor);
     }
   } else if (cabin.weather === 'rainy') {
-    ctx.fillStyle =
-      cabin.timeOfDay === 'night' ? 'rgba(155, 192, 240, 0.55)' : 'rgba(220, 240, 255, 0.72)';
+    ctx.fillStyle = rgbaStr(
+      lerpRgb([220, 240, 255], [155, 192, 240], light.nightFactor),
+      lerpNum(0.72, 0.55, light.nightFactor)
+    );
     for (let i = 0; i < 12; i++) {
       const rx = glassX + ((i * 7 + Math.floor(timeSec * 18)) % glassW);
       const ry = glassY + ((i * 5 + Math.floor(timeSec * 36)) % glassH);
@@ -2036,15 +2441,21 @@ function drawDoubleCasementWindow(
 
     // Diagonal glass specular glint streaks (or rainy glass water streaks)
     if (cabin.weather === 'rainy') {
-      ctx.fillStyle = 'rgba(210, 236, 255, 0.45)';
+      ctx.fillStyle = rgbaStr(lerpRgb([210, 236, 255], [160, 198, 245], light.nightFactor), 0.45);
       for (let i = 0; i < 6; i++) {
         const sx = glassX + 3 + ((i * 6) % (glassW - 6));
         const sy = glassY + 1 + ((i * 5 + Math.floor(timeSec * 12)) % (glassH - 4));
         ctx.fillRect(sx, sy, 1, 3);
       }
     } else {
-      ctx.fillStyle =
-        cabin.weather === 'sunny' ? 'rgba(255, 252, 220, 0.36)' : 'rgba(255, 255, 255, 0.25)';
+      const glintRgb = mixPhaseRgb(
+        w,
+        [255, 252, 224],
+        [255, 255, 255],
+        [255, 214, 152],
+        [198, 228, 255]
+      );
+      ctx.fillStyle = rgbaStr(glintRgb, cabin.weather === 'sunny' ? 0.36 : 0.25);
       ctx.fillRect(glassX + 3, glassY + 2, 2, 1);
       ctx.fillRect(glassX + 2, glassY + 3, 2, 1);
       ctx.fillRect(glassX + 2, glassY + 4, 1, 1);
@@ -2066,11 +2477,12 @@ function drawDoubleCasementWindow(
     px(ctx, cx + 1, glassY + 6, 1, 1, '#FFF5B8');
   } else {
     // Open state: two hinged casement doors swung outward to left & right sides
+    const openGlassTint = rgbaStr(lerpRgb(skyBand0, light.windowBeamRgb, 0.55), 0.48);
     // Left open wing (x: 36..44, y: 7..25)
     px(ctx, frameX - 4, frameY + 1, 8, frameH - 1, '#3B1D0D');
     px(ctx, frameX - 3, frameY + 2, 6, frameH - 3, '#9A5628');
     px(ctx, frameX - 3, frameY + 2, 1, frameH - 3, '#D59352');
-    ctx.fillStyle = 'rgba(186, 226, 255, 0.45)';
+    ctx.fillStyle = openGlassTint;
     ctx.fillRect(frameX - 2, frameY + 3, 4, 5);
     ctx.fillRect(frameX - 2, frameY + 10, 4, 6);
     px(ctx, frameX - 2, frameY + 9, 4, 1, '#7A3E1D');
@@ -2081,7 +2493,7 @@ function drawDoubleCasementWindow(
     px(ctx, frameX + frameW - 4, frameY + 1, 8, frameH - 1, '#3B1D0D');
     px(ctx, frameX + frameW - 3, frameY + 2, 6, frameH - 3, '#9A5628');
     px(ctx, frameX + frameW + 2, frameY + 2, 1, frameH - 3, '#D59352');
-    ctx.fillStyle = 'rgba(186, 226, 255, 0.45)';
+    ctx.fillStyle = openGlassTint;
     ctx.fillRect(frameX + frameW - 2, frameY + 3, 4, 5);
     ctx.fillRect(frameX + frameW - 2, frameY + 10, 4, 6);
     px(ctx, frameX + frameW - 2, frameY + 9, 4, 1, '#7A3E1D');
@@ -2541,19 +2953,21 @@ function drawFireplaceFloorGlow(
   timeSec: number
 ) {
   if (!cabin.fireplaceLit) return;
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
   const cx = TEA_CABIN_FIREPLACE.cx;
   const cy = TEA_CABIN_FIREPLACE.baseY - 2;
   const flicker = 0.92 + Math.sin(timeSec * 7.2) * 0.05 + Math.cos(timeSec * 11.5) * 0.03;
-  const nightBoost = cabin.timeOfDay === 'night' ? 1.35 : cabin.timeOfDay === 'sunset' ? 1.15 : 0.85;
-  const alpha = Math.min(0.42, 0.22 * flicker * nightBoost);
+  const radius = Math.round(42 + light.fireplaceNightReach * 30);
+  const alpha = Math.min(0.48, 0.20 * flicker * light.fireplaceBoost);
 
   ctx.save();
-  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy + 12, 46);
-  grad.addColorStop(0, `rgba(255, 198, 96, ${alpha.toFixed(3)})`);
-  grad.addColorStop(0.45, `rgba(255, 134, 52, ${(alpha * 0.55).toFixed(3)})`);
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy + 14, radius);
+  grad.addColorStop(0, `rgba(255, 206, 108, ${alpha.toFixed(3)})`);
+  grad.addColorStop(0.45, `rgba(255, 138, 52, ${(alpha * 0.60).toFixed(3)})`);
+  grad.addColorStop(0.8, `rgba(255, 98, 32, ${(alpha * 0.22).toFixed(3)})`);
   grad.addColorStop(1, 'rgba(255, 96, 32, 0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(cx - 48, 36, 96, 56);
+  ctx.fillRect(cx - radius - 8, 34, (radius + 8) * 2, radius + 24);
   ctx.restore();
 }
 
@@ -2807,6 +3221,10 @@ function drawStardewFireplace(
   px(ctx, cx + 8, 41, 1, 3, '#4E3D34');
   px(ctx, cx - 22, 43, 44, 1, '#635147');
 
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
+  const nightReach = light.fireplaceNightReach;
+  const fireIntensity = light.fireplaceBoost;
+
   // Arched recessed soot firebox (x: cx-9..cx+9, y: 26..40)
   px(ctx, cx - 9, 26, 18, 14, '#24140D');
   px(ctx, cx - 8, 25, 16, 1, '#24140D');
@@ -2814,9 +3232,19 @@ function drawStardewFireplace(
   // Subtle brick fireback inner texture
   px(ctx, cx - 6, 27, 12, 8, cabin.fireplaceLit ? '#4E2212' : '#261814');
   if (cabin.fireplaceLit) {
-    const wallGlow = 0.25 + Math.sin(timeSec * 8) * 0.06;
-    ctx.fillStyle = `rgba(255, 142, 54, ${wallGlow.toFixed(3)})`;
+    const wallGlow = Math.min(0.56, (0.24 + Math.sin(timeSec * 8) * 0.06) * (0.88 + nightReach * 0.72));
+    ctx.fillStyle = `rgba(255, 148, 56, ${wallGlow.toFixed(3)})`;
     ctx.fillRect(cx - 6, 27, 12, 10);
+
+    // Warm firelight bounce along the inner stone arch & hearth flagstone apron at dusk/night
+    if (nightReach > 0.05) {
+      const bounceAlpha = 0.26 * nightReach * (0.94 + Math.sin(timeSec * 9.2) * 0.06);
+      ctx.fillStyle = `rgba(255, 168, 76, ${bounceAlpha.toFixed(3)})`;
+      ctx.fillRect(cx - 12, 23, 24, 3);
+      ctx.fillRect(cx - 12, 26, 3, 14);
+      ctx.fillRect(cx + 9, 26, 3, 14);
+      ctx.fillRect(cx - 16, 41, 32, 3);
+    }
   }
 
   // Wrought-iron fireplace grate & split oak firewood logs
@@ -2833,31 +3261,36 @@ function drawStardewFireplace(
   px(ctx, cx + 4, 35, 2, 1, cabin.fireplaceLit ? '#FF8F2E' : '#5E534D');
 
   if (cabin.fireplaceLit) {
-    // Glowing coal bed & animated multi-layer Stardew flames
+    // Glowing coal bed & animated multi-layer Stardew flames (taller & brighter at night)
     px(ctx, cx - 5, 37, 10, 1, '#D93B18');
     px(ctx, cx - 3, 37, 6, 1, '#FFB73B');
 
     const f1 = Math.round(Math.sin(timeSec * 10.5) * 1.2);
     const f2 = Math.round(Math.cos(timeSec * 13.0) * 1.1);
     const f3 = Math.round(Math.sin(timeSec * 8.5 + 1.4) * 1.0);
+    const nightHeightBoost = nightReach > 0.4 ? 1 : 0;
 
     // Outer crimson-orange flame tongues
-    px(ctx, cx - 5, 32 + (f1 > 0 ? 0 : 1), 3, 5, '#E84418');
-    px(ctx, cx - 2, 29 + f2, 5, 8, '#F25B1D');
-    px(ctx, cx + 2, 31 + f3, 3, 6, '#E84418');
+    px(ctx, cx - 5, 32 + (f1 > 0 ? 0 : 1) - nightHeightBoost, 3, 5 + nightHeightBoost, '#E84418');
+    px(ctx, cx - 2, 29 + f2 - nightHeightBoost, 5, 8 + nightHeightBoost, '#F25B1D');
+    px(ctx, cx + 2, 31 + f3 - nightHeightBoost, 3, 6 + nightHeightBoost, '#E84418');
 
     // Mid amber flames
     px(ctx, cx - 4, 33 + f1, 2, 3, '#FF9E2C');
-    px(ctx, cx - 1, 31 + f2, 3, 5, '#FFA834');
+    px(ctx, cx - 1, 31 + f2 - nightHeightBoost, 3, 5 + nightHeightBoost, '#FFA834');
     px(ctx, cx + 2, 33 + f3, 2, 3, '#FF9E2C');
 
     // Bright yellow-cream inner core
-    px(ctx, cx - 1, 33 + (f2 > 0 ? 1 : 0), 2, 3, '#FFE76B');
-    px(ctx, cx, 34, 1, 2, '#FFF9D4');
+    px(ctx, cx - 1, 33 + (f2 > 0 ? 1 : 0), 2, 3 + nightHeightBoost, '#FFE76B');
+    px(ctx, cx, 33, 1, 3, '#FFF9D4');
 
-    // Dancing single spark above flame
+    // Dancing sparks above flame (extra bright spark at night)
     const sparkY = 27 + ((Math.floor(timeSec * 5) + 1) % 3);
     px(ctx, cx + f1, sparkY, 1, 1, '#FFE47D');
+    if (fireIntensity > 1.25) {
+      const sparkY2 = 26 + ((Math.floor(timeSec * 6.5) + 2) % 3);
+      px(ctx, cx - 2 + f3, sparkY2, 1, 1, '#FFF6C8');
+    }
   } else {
     // Cool ash specks on unlit logs
     px(ctx, cx - 3, 37, 2, 1, '#6E6660');
@@ -2877,6 +3310,13 @@ function drawStardewFireplace(
   px(ctx, cx - 16, 12, 2, 3, '#FFF6DE');
   if (cabin.fireplaceLit) {
     const cFlick = Math.floor(timeSec * 6) % 2;
+    if (nightReach > 0.1) {
+      const candleHalo = ctx.createRadialGradient(cx - 15, 11, 1, cx - 15, 11, 11);
+      candleHalo.addColorStop(0, rgbaStr([255, 224, 132], 0.42 * nightReach));
+      candleHalo.addColorStop(1, 'rgba(255, 180, 72, 0)');
+      ctx.fillStyle = candleHalo;
+      ctx.fillRect(cx - 26, 0, 22, 22);
+    }
     px(ctx, cx - 16, 10 + cFlick, 2, 2, '#FFAE34');
     px(ctx, cx - 15, 10, 1, 1, '#FFF8C8');
   }
@@ -3563,6 +4003,7 @@ interface CabinAmbientOptions {
   curtainProgress?: number;
   fogIntensity?: number;
   doorUnlocked?: boolean;
+  fireplaceLit?: boolean;
 }
 
 function drawCabinAmbientLight(
@@ -3571,104 +4012,155 @@ function drawCabinAmbientLight(
   timeSec = 0,
   opts: CabinAmbientOptions = {}
 ) {
-  const { windowCx, curtainProgress = 0, fogIntensity = 0, doorUnlocked = false } = opts;
+  const {
+    windowCx,
+    curtainProgress = 0,
+    fogIntensity = 0,
+    doorUnlocked = false,
+    fireplaceLit = false,
+  } = opts;
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
+  const w = light.weights;
+  const rainMix = light.rainMix;
   const curtainDim = Math.max(0.18, 1 - curtainProgress * 0.82);
   const fogDim = Math.max(0.15, 1 - fogIntensity * 0.85);
 
   ctx.save();
+  // Smoothly interpolated full-room ambient tint across morning -> afternoon -> sunset -> night
+  const ambientTopRgb = mixPhaseRgb(
+    w,
+    [255, 248, 215],
+    [255, 240, 185],
+    [255, 148, 66],
+    [18, 26, 64]
+  );
+  const ambientBottomRgb = mixPhaseRgb(
+    w,
+    [210, 235, 255],
+    [255, 220, 160],
+    [165, 62, 42],
+    [10, 14, 38]
+  );
+  const ambientTopAlpha = mixPhaseNum(w, 0.12, 0.08, 0.24, 0.48);
+  const ambientBottomAlpha = mixPhaseNum(w, 0.04, 0.02, 0.22, 0.62);
+
   const ambientGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
-  if (cabin.timeOfDay === 'morning') {
-    ambientGrad.addColorStop(0, 'rgba(255, 248, 215, 0.12)');
-    ambientGrad.addColorStop(1, 'rgba(210, 235, 255, 0.04)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  } else if (cabin.timeOfDay === 'afternoon') {
-    ambientGrad.addColorStop(0, 'rgba(255, 240, 185, 0.08)');
-    ambientGrad.addColorStop(1, 'rgba(255, 220, 160, 0.02)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  } else if (cabin.timeOfDay === 'sunset') {
-    ambientGrad.addColorStop(0, 'rgba(255, 148, 66, 0.24)');
-    ambientGrad.addColorStop(0.6, 'rgba(235, 108, 48, 0.20)');
-    ambientGrad.addColorStop(1, 'rgba(165, 62, 42, 0.22)');
-    ctx.fillStyle = ambientGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-  } else {
-    ambientGrad.addColorStop(0, 'rgba(18, 26, 64, 0.46)');
-    ambientGrad.addColorStop(1, 'rgba(10, 14, 38, 0.62)');
-    ctx.fillStyle = ambientGrad;
+  ambientGrad.addColorStop(0, rgbaStr(ambientTopRgb, ambientTopAlpha));
+  ambientGrad.addColorStop(1, rgbaStr(ambientBottomRgb, ambientBottomAlpha));
+  ctx.fillStyle = ambientGrad;
+  ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+  // Smooth rainy cool overcast wash (fades smoothly into night)
+  if (rainMix > 0.02 && light.nightFactor < 0.95) {
+    ctx.fillStyle = rgbaStr([68, 100, 142], 0.16 * rainMix * (1 - light.nightFactor));
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   }
 
-  if (cabin.weather === 'rainy') {
-    if (cabin.timeOfDay !== 'night') {
-      ctx.fillStyle = 'rgba(68, 100, 142, 0.16)';
-      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
-    }
-    // Cool rainy window / doorway reflection mist sheen
-    if (windowCx !== undefined) {
-      const rainHalo = ctx.createRadialGradient(windowCx, 18, 4, windowCx, 26, 56);
-      rainHalo.addColorStop(
-        0,
-        `rgba(168, 206, 244, ${(0.16 * curtainDim * (cabin.windowOpen ? 1.3 : 1)).toFixed(3)})`
-      );
-      rainHalo.addColorStop(1, 'rgba(130, 172, 220, 0)');
-      ctx.fillStyle = rainHalo;
-      ctx.fillRect(windowCx - 58, 0, 116, 86);
-    }
-    if (doorUnlocked) {
-      // Damp rainy threshold reflection near south doorway
-      ctx.fillStyle = 'rgba(155, 198, 238, 0.20)';
-      ctx.fillRect(118, 166, 20, 4);
-      ctx.fillRect(121, 161, 14, 3);
-    }
-  } else if (cabin.weather === 'sunny') {
-    // Sunny golden light halo (or clear moonlit halo at night)
-    const haloCx = windowCx !== undefined ? windowCx : doorUnlocked ? 128 : 96;
-    const haloCy = windowCx !== undefined ? 18 : doorUnlocked ? 170 : 28;
+  // Smooth window halo & volumetric diagonal light shaft (sunlight -> sunset rays -> silver moonlight)
+  if (windowCx !== undefined) {
     const pulse = 0.92 + Math.sin(timeSec * 1.45) * 0.08;
-    const strength =
-      (windowCx !== undefined ? curtainDim * (cabin.windowOpen ? 1.2 : 1.0) : fogDim) * pulse;
+    const openMult = cabin.windowOpen ? 1.2 : 1.0;
+    const weatherMult = cabin.weather === 'sunny' ? 1.0 : lerpNum(0.75, 0.56, rainMix);
+    const strength = curtainDim * openMult * weatherMult * pulse;
 
-    const innerColor =
-      cabin.timeOfDay === 'night'
-        ? `rgba(195, 226, 255, ${(0.22 * strength).toFixed(3)})`
-        : cabin.timeOfDay === 'sunset'
-        ? `rgba(255, 196, 112, ${(0.34 * strength).toFixed(3)})`
-        : `rgba(255, 246, 182, ${(0.34 * strength).toFixed(3)})`;
-    const midColor =
-      cabin.timeOfDay === 'night'
-        ? `rgba(145, 186, 245, ${(0.10 * strength).toFixed(3)})`
-        : cabin.timeOfDay === 'sunset'
-        ? `rgba(255, 148, 72, ${(0.14 * strength).toFixed(3)})`
-        : `rgba(255, 224, 130, ${(0.14 * strength).toFixed(3)})`;
-
-    const haloGrad = ctx.createRadialGradient(haloCx, haloCy, 4, haloCx, haloCy + 14, 88);
-    haloGrad.addColorStop(0, innerColor);
-    haloGrad.addColorStop(0.5, midColor);
-    haloGrad.addColorStop(1, 'rgba(255, 230, 150, 0)');
+    const innerAlpha = mixPhaseNum(w, 0.34, 0.34, 0.35, 0.24) * strength;
+    const midAlpha = mixPhaseNum(w, 0.14, 0.14, 0.15, 0.11) * strength;
+    const haloGrad = ctx.createRadialGradient(windowCx, 18, 4, windowCx, 26, 86);
+    haloGrad.addColorStop(0, rgbaStr(light.windowBeamRgb, innerAlpha));
+    haloGrad.addColorStop(0.5, rgbaStr(light.windowBeamRgb, midAlpha));
+    haloGrad.addColorStop(1, rgbaStr(light.windowBeamRgb, 0));
     ctx.fillStyle = haloGrad;
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
-    // Subtle soft sunbeam shaft + floating sunlit dust motes
-    if (windowCx !== undefined && cabin.timeOfDay !== 'night' && curtainDim > 0.25) {
-      ctx.fillStyle = `rgba(255, 245, 192, ${(0.07 * strength).toFixed(3)})`;
+    // Volumetric light shaft streaming into the cabin from the window
+    if (curtainDim > 0.22) {
+      const shaftAlpha =
+        mixPhaseNum(w, 0.072, 0.078, 0.085, 0.048) *
+        strength *
+        (1 - rainMix * 0.65);
+      const sx = light.windowBeamShiftX;
+      ctx.fillStyle = rgbaStr(light.windowBeamRgb, shaftAlpha);
       ctx.beginPath();
       ctx.moveTo(windowCx - 18, 12);
       ctx.lineTo(windowCx + 18, 12);
-      ctx.lineTo(windowCx + 42, 122);
-      ctx.lineTo(windowCx - 30, 122);
+      ctx.lineTo(windowCx + 40 + sx * 1.6, 122);
+      ctx.lineTo(windowCx - 30 + sx * 1.3, 122);
       ctx.closePath();
       ctx.fill();
-    } else if (windowCx === undefined && cabin.timeOfDay !== 'night' && fogDim > 0.3) {
+    }
+  } else if (cabin.weather === 'sunny') {
+    const haloCx = doorUnlocked ? 128 : 96;
+    const haloCy = doorUnlocked ? 170 : 28;
+    const pulse = 0.92 + Math.sin(timeSec * 1.45) * 0.08;
+    const strength = fogDim * pulse;
+    const haloGrad = ctx.createRadialGradient(haloCx, haloCy, 4, haloCx, haloCy + 14, 88);
+    haloGrad.addColorStop(0, rgbaStr(light.windowBeamRgb, 0.3 * strength));
+    haloGrad.addColorStop(0.5, rgbaStr(light.windowBeamRgb, 0.12 * strength));
+    haloGrad.addColorStop(1, rgbaStr(light.windowBeamRgb, 0));
+    ctx.fillStyle = haloGrad;
+    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    if (light.nightFactor < 0.7 && fogDim > 0.3) {
       for (let i = 0; i < 6; i++) {
         const mx = Math.round(48 + ((i * 31 + timeSec * 4) % 160));
         const my = Math.round(48 + ((i * 23 + Math.sin(timeSec * 1.2 + i) * 6) % 90));
-        ctx.fillStyle = `rgba(255, 246, 190, ${(0.28 * fogDim).toFixed(2)})`;
+        ctx.fillStyle = rgbaStr(light.windowBeamRgb, 0.28 * fogDim * (1 - light.nightFactor));
         ctx.fillRect(mx, my, 1, 1);
       }
     }
-  } else if (cabin.weather === 'breezy') {
+  }
+
+  // Smooth doorway threshold light accent on 1F south door (evening lantern + outdoor light)
+  if (doorUnlocked) {
+    const doorGlowAlpha = lerpNum(0.11, 0.16, light.doorLanternWarmth);
+    const doorColor = lerpRgb(
+      light.doorSpillRgb,
+      [255, 204, 120],
+      light.doorLanternWarmth * 0.55
+    );
+    const doorHalo = ctx.createRadialGradient(128, 178, 3, 128, 170, 34);
+    doorHalo.addColorStop(0, rgbaStr(doorColor, doorGlowAlpha));
+    doorHalo.addColorStop(1, rgbaStr(doorColor, 0));
+    ctx.fillStyle = doorHalo;
+    ctx.fillRect(92, 136, 72, 56);
+
+    if (rainMix > 0.1) {
+      ctx.fillStyle = `rgba(155, 198, 238, ${(0.2 * rainMix).toFixed(3)})`;
+      ctx.fillRect(118, 166, 20, 4);
+      ctx.fillRect(121, 161, 14, 3);
+    }
+  }
+
+  // Automatic nighttime Fireplace illumination bloom (cuts smoothly through night darkness)
+  if (fireplaceLit) {
+    const fCx = TEA_CABIN_FIREPLACE.cx;
+    const fCy = 36;
+    const flicker = 0.93 + Math.sin(timeSec * 6.8) * 0.04 + Math.cos(timeSec * 10.9) * 0.03;
+    const nightReach = light.fireplaceNightReach;
+    const coreAlpha = (0.07 + nightReach * 0.36) * flicker;
+    const wideAlpha = (0.03 + nightReach * 0.22) * flicker;
+    const bloomRadius = Math.round(52 + nightReach * 64);
+
+    // Wide warm hearth light bathing the tea house interior at night
+    const fireBloom = ctx.createRadialGradient(fCx, fCy, 4, fCx - 4, fCy + 14, bloomRadius);
+    fireBloom.addColorStop(0, `rgba(255, 214, 126, ${coreAlpha.toFixed(3)})`);
+    fireBloom.addColorStop(0.35, `rgba(255, 152, 62, ${wideAlpha.toFixed(3)})`);
+    fireBloom.addColorStop(0.75, `rgba(242, 102, 34, ${(wideAlpha * 0.42).toFixed(3)})`);
+    fireBloom.addColorStop(1, 'rgba(255, 96, 32, 0)');
+    ctx.fillStyle = fireBloom;
+    ctx.fillRect(fCx - bloomRadius - 12, 0, (bloomRadius + 12) * 2, VIRTUAL_HEIGHT);
+
+    // Subtle mantel candle warm gleam at night
+    if (nightReach > 0.1) {
+      const candleBloom = ctx.createRadialGradient(fCx - 15, 11, 1, fCx - 15, 11, 18);
+      candleBloom.addColorStop(0, `rgba(255, 228, 142, ${(0.28 * nightReach * flicker).toFixed(3)})`);
+      candleBloom.addColorStop(1, 'rgba(255, 184, 80, 0)');
+      ctx.fillStyle = candleBloom;
+      ctx.fillRect(fCx - 33, 0, 36, 30);
+    }
+  }
+
+  if (cabin.weather === 'breezy') {
     // Gentle drifting indoor air ribbons & light pollen/dust motes
     const wBoost = cabin.windowOpen ? 1.35 : 0.7;
     const startX = windowCx !== undefined ? windowCx - 30 : 32;
@@ -3806,7 +4298,7 @@ export function renderTeaCabinScene(
   drawWindowFloorLight(ctx, cabin, Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE), 0, timeSec);
   drawFireplaceFloorGlow(ctx, cabin, timeSec);
   drawDoubleCasementWindow(ctx, cabin, timeSec, nearWindow);
-  drawSouthExitDoorMat(ctx, 1, timeSec);
+  drawSouthExitDoorMat(ctx, 1, timeSec, cabin);
 
   const depthDrawables: Array<{ y: number; draw: () => void }> = [
     {
@@ -3889,14 +4381,15 @@ export function renderTeaCabinScene(
     item.draw();
   }
 
-  drawSouthExitDoorFrame(ctx, 1, timeSec, doorUnlocked, chegan?.doorOpenProgress ?? 0);
+  drawSouthExitDoorFrame(ctx, 1, timeSec, doorUnlocked, chegan?.doorOpenProgress ?? 0, cabin);
   if (chegan?.visible && chegan.nearNpc) {
     drawNpcPrompt(ctx, chegan.npc, timeSec);
   }
   drawParticles(ctx, particles);
   drawCabinAmbientLight(ctx, cabin, timeSec, {
     windowCx: Math.round(TEA_CABIN_WINDOW.x * TILE_SIZE),
-    doorUnlocked,
+    doorUnlocked: true,
+    fireplaceLit: cabin.fireplaceLit,
   });
   if (doorUnlocked && nearDoor) {
     drawPromptBubble(ctx, CABIN_DOOR.x * TILE_SIZE, 162, timeSec);
@@ -4493,15 +4986,15 @@ function drawStardewBedLampGlow(
   timeSec: number
 ) {
   if (!cabin.lampOn) return;
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
   const cx = TEA_CABIN_2F_FLOOR_LAMP.cx;
   const cy = 22;
   const shimmer = 0.94 + Math.sin(timeSec * 3.4) * 0.04;
-  const timeMult =
-    cabin.timeOfDay === 'night' ? 1.45 : cabin.timeOfDay === 'sunset' ? 1.2 : 0.85;
-  const alpha = Math.min(0.42, 0.24 * shimmer * timeMult);
+  const timeMult = mixPhaseNum(light.weights, 0.85, 0.85, 1.24, 1.62);
+  const alpha = Math.min(0.46, 0.24 * shimmer * timeMult);
 
   ctx.save();
-  const grad = ctx.createRadialGradient(cx, cy + 8, 4, cx + 10, cy + 24, 52);
+  const grad = ctx.createRadialGradient(cx, cy + 8, 4, cx + 10, cy + 24, 54);
   grad.addColorStop(0, `rgba(255, 224, 138, ${alpha.toFixed(3)})`);
   grad.addColorStop(0.5, `rgba(255, 184, 88, ${(alpha * 0.45).toFixed(3)})`);
   grad.addColorStop(1, 'rgba(255, 150, 60, 0)');

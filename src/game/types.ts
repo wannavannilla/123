@@ -127,7 +127,12 @@ export type SceneId =
   | 'tea_cabin_2f'
   | 'street'
   | 'street_east'
-  | 'pasture';
+  | 'pasture'
+  | 'mountain_trail'
+  | 'mountain_valley'
+  | 'wang_cabin';
+
+export type MissingCowQuestPhase = 'locked' | 'given' | 'wang_agreed' | 'completed';
 
 export interface DialogueState {
   speaker: string;
