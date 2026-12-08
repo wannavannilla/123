@@ -3183,6 +3183,7 @@ export function renderStreetEastScene(
   drawOutdoorSkyBirdShadows(ctx, 'street_east', env, timeSec);
   drawStreetEastBuildings(ctx, env, timeSec);
   drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_street');
+  drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_dock');
 
   const isLampLit = streetLight.warmEveningFactor > 0.25 || env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
   const props: Array<{ y: number; draw: () => void }> = [

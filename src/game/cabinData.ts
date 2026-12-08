@@ -25,7 +25,14 @@ export function getSceneCanvasDimensions(scene: SceneId): { width: number; heigh
   if (scene === 'valley') {
     return { width: VALLEY_WIDTH, height: VALLEY_HEIGHT };
   }
-  if (scene === 'mountain_trail' || scene === 'mountain_valley' || scene === 'wang_cabin') {
+  if (
+    scene === 'mountain_trail' ||
+    scene === 'mountain_valley' ||
+    scene === 'wang_cabin' ||
+    scene === 'deep_forest' ||
+    scene === 'dock' ||
+    scene === 'lake_island'
+  ) {
     return { width: HIRES_WIDTH, height: HIRES_HEIGHT };
   }
   return { width: VIRTUAL_WIDTH, height: VIRTUAL_HEIGHT };
@@ -690,9 +697,10 @@ export const STREET_EAST_COLLIDERS: ColliderRect[] = [
   { x: 8.1, y: 3.25, w: 2.3, h: 1.28 },
   // Town noticeboard & painted postbox
   { x: 12.6, y: 3.2, w: 1.85, h: 0.78 },
-  // West & East lane borders
+  // West & East lane borders (east opens at y: 4.15..9.45 toward the dock)
   { x: 0, y: 0, w: 0.65, h: MAP_ROWS },
-  { x: 15.35, y: 0, w: 0.65, h: MAP_ROWS },
+  { x: 15.35, y: 0, w: 0.65, h: 4.15 },
+  { x: 15.35, y: 9.45, w: 0.65, h: 2.55 },
   // South stone balustrade & shrub verge (leaving central dirt path opening x: 7.0..9.0)
   { x: 0, y: 9.75, w: 7.0, h: 2.25 },
   { x: 9.0, y: 9.75, w: 7.0, h: 2.25 },
@@ -704,7 +712,8 @@ export type StreetEastInteractId =
   | 'flower_stall'
   | 'fountain'
   | 'postbox'
-  | 'south_pasture';
+  | 'south_pasture'
+  | 'east_dock';
 
 export interface StreetEastInteractSpot {
   id: StreetEastInteractId;
@@ -749,6 +758,13 @@ export const STREET_EAST_INTERACTABLES: readonly StreetEastInteractSpot[] = [
     y: 11.0,
     radius: 1.45,
     promptYOffset: -24,
+  },
+  {
+    id: 'east_dock',
+    x: 15.15,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
   },
 ] as const;
 
@@ -988,8 +1004,9 @@ export const MOUNTAIN_VALLEY_COLLIDERS: ColliderRect[] = [
   { x: 3.25, y: 4.5, w: 1.35, h: 1.0 },
   // Wooden cabin signboard & lantern post on right of porch
   { x: 11.35, y: 4.65, w: 0.9, h: 0.9 },
-  // West & East alpine pine borders
-  { x: 0, y: 0, w: 1.25, h: MAP_ROWS },
+  // West & East alpine pine borders (west opens at y: 4.15..9.45 toward deep_forest)
+  { x: 0, y: 0, w: 1.25, h: 4.15 },
+  { x: 0, y: 9.45, w: 1.25, h: 2.55 },
   { x: 14.75, y: 0, w: 1.25, h: MAP_ROWS },
   // East valley wooden overlook fence
   { x: 12.1, y: 7.35, w: 2.65, h: 0.95 },
@@ -1004,7 +1021,8 @@ export type MountainValleyInteractId =
   | 'wang_cabin_door'
   | 'firewood_pile'
   | 'mail_lantern_post'
-  | 'valley_overlook';
+  | 'valley_overlook'
+  | 'west_deep_forest';
 
 export interface MountainValleyInteractSpot {
   id: MountainValleyInteractId;
@@ -1049,6 +1067,13 @@ export const MOUNTAIN_VALLEY_INTERACTABLES: readonly MountainValleyInteractSpot[
     y: 8.55,
     radius: 1.45,
     promptYOffset: -24,
+  },
+  {
+    id: 'west_deep_forest',
+    x: 0.85,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
   },
 ] as const;
 

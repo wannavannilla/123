@@ -7,6 +7,8 @@ import { WeatherType } from '../game/types';
 interface FishingQteModalProps {
   weather: WeatherType;
   unlockedFishIds?: readonly string[];
+  fishPool?: readonly PastureFishEntry[];
+  title?: string;
   onCatchFish: (fish: PastureFishEntry) => void;
   onClose: () => void;
 }
@@ -16,8 +18,11 @@ type FishingPhase = 'casting' | 'qte' | 'caught' | 'missed';
 const TARGET_WIDTH_PCT = 24;
 const QTE_TIME_LIMIT_SEC = 7.5;
 
-function pickRandomFish(weather: WeatherType): PastureFishEntry {
-  const weighted = PASTURE_FISH_POOL.map((fish) => ({
+function pickRandomFish(
+  weather: WeatherType,
+  pool: readonly PastureFishEntry[]
+): PastureFishEntry {
+  const weighted = pool.map((fish) => ({
     fish,
     weight:
       weather === 'rainy' && fish.rarityLabel !== '常见'
@@ -30,7 +35,7 @@ function pickRandomFish(weather: WeatherType): PastureFishEntry {
     roll -= entry.weight;
     if (roll <= 0) return entry.fish;
   }
-  return PASTURE_FISH_POOL[0];
+  return pool[0];
 }
 
 function randomZoneStart(): number {
@@ -40,6 +45,8 @@ function randomZoneStart(): number {
 export const FishingQteModal: React.FC<FishingQteModalProps> = ({
   weather,
   unlockedFishIds = [],
+  fishPool = PASTURE_FISH_POOL,
+  title = '牧场池塘垂钓',
   onCatchFish,
   onClose,
 }) => {
@@ -153,7 +160,7 @@ export const FishingQteModal: React.FC<FishingQteModalProps> = ({
     const zoneEnd = zoneStart + TARGET_WIDTH_PCT;
 
     if (pos >= zoneStart - 1.5 && pos <= zoneEnd + 1.5) {
-      const fish = pickRandomFish(weather);
+      const fish = pickRandomFish(weather, fishPool);
       const firstTime = !unlockedFishIds.includes(fish.id);
       soundEngine.playFishingCatch();
       setIsNewDiscovery(firstTime);
@@ -167,7 +174,7 @@ export const FishingQteModal: React.FC<FishingQteModalProps> = ({
       setPhase('missed');
       phaseRef.current = 'missed';
     }
-  }, [onCatchFish, unlockedFishIds, weather]);
+  }, [fishPool, onCatchFish, unlockedFishIds, weather]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -197,7 +204,7 @@ export const FishingQteModal: React.FC<FishingQteModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="牧场池塘垂钓 QTE"
+      aria-label={title}
       onClick={onClose}
       className="absolute inset-0 z-40 flex items-center justify-center bg-[#180c07]/45 backdrop-blur-[2px] p-3"
     >
@@ -218,7 +225,7 @@ export const FishingQteModal: React.FC<FishingQteModalProps> = ({
           <span className="text-xl leading-none">🎣</span>
           <div>
             <h3 className="text-sm sm:text-base font-bold text-[#6e2e11]">
-              牧场池塘垂钓
+              {title}
             </h3>
             <p className="text-[11px] text-[#7a4b2b]">
               {phase === 'casting'
@@ -226,7 +233,7 @@ export const FishingQteModal: React.FC<FishingQteModalProps> = ({
                 : phase === 'qte'
                 ? '鱼儿咬钩了！指针划过金色区域时按【空格 / E】或点击收杆！'
                 : phase === 'caught'
-                ? '漂亮！已将渔获记录进牧场【钓鱼图鉴】！'
+                ? '漂亮！已将渔获记录进【钓鱼图鉴】！'
                 : '差一点就上钩了，要不要再抛一竿？'}
             </p>
           </div>

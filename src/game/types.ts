@@ -130,9 +130,26 @@ export type SceneId =
   | 'pasture'
   | 'mountain_trail'
   | 'mountain_valley'
-  | 'wang_cabin';
+  | 'wang_cabin'
+  | 'dock'
+  | 'deep_forest'
+  | 'lake_island';
 
 export type MissingCowQuestPhase = 'locked' | 'given' | 'wang_agreed' | 'completed';
+
+export type DockBoatRepairPhase = 'broken' | 'axe_received' | 'repaired';
+
+export interface SuanniaoPetState {
+  adopted: boolean;
+  following: boolean;
+  x: number;
+  y: number;
+  dir: Direction;
+  walkFrame: number;
+  isMoving: boolean;
+  happyUntil: number;
+  trail: Array<{ x: number; y: number }>;
+}
 
 export interface DialogueState {
   speaker: string;

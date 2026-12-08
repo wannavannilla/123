@@ -35,7 +35,7 @@ import {
 } from './pixelRenderer';
 import { CabinState, MissingCowQuestPhase, NpcState, Particle, PlayerState } from './types';
 
-function resolveEnvWithProgress(
+export function resolveEnvWithProgress(
   env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>>,
   timeSec: number
 ) {
@@ -303,11 +303,11 @@ export function drawWangCoachNpc(
   }
 }
 
-const HI_SCALE = HIRES_PIXEL_SCALE; // 2
-const HI_W = HIRES_WIDTH; // 512
-const HI_H = HIRES_HEIGHT; // 384
+export const HI_SCALE = HIRES_PIXEL_SCALE; // 2
+export const HI_W = HIRES_WIDTH; // 512
+export const HI_H = HIRES_HEIGHT; // 384
 
-function hpx(
+export function hpx(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -319,7 +319,7 @@ function hpx(
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
-function hRect(
+export function hRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -340,7 +340,7 @@ function hRect(
   }
 }
 
-function hBlob(
+export function hBlob(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -362,7 +362,7 @@ function hBlob(
   }
 }
 
-function withLogicalScale(ctx: CanvasRenderingContext2D, drawFn: () => void) {
+export function withLogicalScale(ctx: CanvasRenderingContext2D, drawFn: () => void) {
   ctx.save();
   ctx.scale(HI_SCALE, HI_SCALE);
   drawFn();
@@ -377,7 +377,7 @@ const PEBBLE_PALETTES = [
   { rim: '#2F3D2A', body: '#667B5A', hi: '#93AB82' }, // mossy river stone
 ] as const;
 
-function drawHiResRiverPebble(
+export function drawHiResRiverPebble(
   ctx: CanvasRenderingContext2D,
   hx: number,
   hy: number,
@@ -398,7 +398,7 @@ function drawHiResRiverPebble(
   }
 }
 
-function drawHiResGrassTuft(
+export function drawHiResGrassTuft(
   ctx: CanvasRenderingContext2D,
   hx: number,
   hy: number,
@@ -421,9 +421,9 @@ function drawHiResGrassTuft(
   hpx(ctx, x + 4 + sway, y - 2, 1, 3, dark);
 }
 
-type FlowerVariant = 'daisy' | 'pink_campion' | 'bluebell' | 'buttercup' | 'lavender';
+export type FlowerVariant = 'daisy' | 'pink_campion' | 'bluebell' | 'buttercup' | 'lavender';
 
-function drawHiResWildflower(
+export function drawHiResWildflower(
   ctx: CanvasRenderingContext2D,
   hx: number,
   hy: number,
@@ -471,14 +471,14 @@ function drawHiResWildflower(
   }
 }
 
-function drawHiResCloverCluster(ctx: CanvasRenderingContext2D, hx: number, hy: number) {
+export function drawHiResCloverCluster(ctx: CanvasRenderingContext2D, hx: number, hy: number) {
   hpx(ctx, hx - 2, hy, 2, 2, '#4A8236');
   hpx(ctx, hx + 1, hy - 1, 2, 2, '#629F48');
   hpx(ctx, hx, hy + 2, 2, 2, '#4A8236');
   hpx(ctx, hx - 1, hy - 1, 1, 1, '#8CC765');
 }
 
-function drawHiResFernCluster(ctx: CanvasRenderingContext2D, hx: number, hy: number, sway = 0) {
+export function drawHiResFernCluster(ctx: CanvasRenderingContext2D, hx: number, hy: number, sway = 0) {
   const x = Math.round(hx);
   const y = Math.round(hy);
   hBlob(ctx, x, y + 1, 7, 3, 'rgba(20, 34, 16, 0.34)');
@@ -494,7 +494,7 @@ function drawHiResFernCluster(ctx: CanvasRenderingContext2D, hx: number, hy: num
   hpx(ctx, x, y - 7, 1, 6, '#35662B'); // central stem rib
 }
 
-function drawHiResCattailReed(ctx: CanvasRenderingContext2D, hx: number, baseY: number, sway = 0) {
+export function drawHiResCattailReed(ctx: CanvasRenderingContext2D, hx: number, baseY: number, sway = 0) {
   const x = Math.round(hx);
   const y = Math.round(baseY);
   hpx(ctx, x - 4, y - 12, 2, 12, '#3D6E33');
@@ -508,7 +508,7 @@ function drawHiResCattailReed(ctx: CanvasRenderingContext2D, hx: number, baseY: 
   hpx(ctx, x + sway, y - 24, 1, 4, '#B5844A');
 }
 
-function drawHiResMountainBoulder(
+export function drawHiResMountainBoulder(
   ctx: CanvasRenderingContext2D,
   cx256: number,
   baseY256: number,
@@ -542,7 +542,7 @@ function drawHiResMountainBoulder(
   }
 }
 
-function drawHiResPineTree(
+export function drawHiResPineTree(
   ctx: CanvasRenderingContext2D,
   cx256: number,
   cy256: number,
@@ -600,7 +600,7 @@ function drawHiResPineTree(
   hpx(ctx, cx + sway, cy - 90, 2, 4, '#86C971');
 }
 
-function drawHiResRedMapleTree(
+export function drawHiResRedMapleTree(
   ctx: CanvasRenderingContext2D,
   cx256: number,
   cy256: number,
@@ -678,7 +678,7 @@ function drawHiResRedMapleTree(
   }
 }
 
-function drawHiResShrubCluster(
+export function drawHiResShrubCluster(
   ctx: CanvasRenderingContext2D,
   cx256: number,
   cy256: number,
@@ -700,7 +700,7 @@ function drawHiResShrubCluster(
   }
 }
 
-function drawHiResFenceRun(
+export function drawHiResFenceRun(
   ctx: CanvasRenderingContext2D,
   startX256: number,
   endX256: number,
@@ -733,7 +733,7 @@ function drawHiResFenceRun(
   }
 }
 
-function drawHiResStoneLantern(
+export function drawHiResStoneLantern(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -2045,6 +2045,7 @@ export function renderMountainValleyScene(
   withLogicalScale(ctx, () => {
     drawOutdoorRainPuddles(ctx, 'mountain_valley', player, env, timeSec);
     drawOutdoorSkyBirdShadows(ctx, 'mountain_valley', env, timeSec);
+    drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_deep_forest');
   });
 
   // Subtle stray cow hoofprints leading toward overlook when quest is active

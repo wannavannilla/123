@@ -81,12 +81,36 @@ import {
   WangCabinInteractId,
   WEATHER_ORDER,
 } from './game/cabinData';
+import { ChoppingMinigameModal } from './components/ChoppingMinigameModal';
 import { FishingDexModal } from './components/FishingDexModal';
 import { FishingQteModal } from './components/FishingQteModal';
+import { JiaozhuTradeModal } from './components/JiaozhuTradeModal';
 import { MangaIntroCutscene } from './components/MangaIntroCutscene';
 import { MilkBoxModal } from './components/MilkBoxModal';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
+import { SuanniaoInteractModal } from './components/SuanniaoInteractModal';
+import {
+  DEEP_FOREST_COLLIDERS,
+  DEEP_FOREST_INTERACTABLES,
+  DeepForestInteractId,
+  DOCK_COLLIDERS,
+  DOCK_FISH_POOL,
+  DOCK_INTERACTABLES,
+  DockInteractId,
+  DRIFT_BOTTLE_MESSAGES,
+  isJiaozhuDockDay,
+  LAKE_ISLAND_COLLIDERS,
+  LAKE_ISLAND_INTERACTABLES,
+  LakeIslandInteractId,
+  TEA_CABIN_2F_SUANNIAO_HOME,
+} from './game/dockData';
+import {
+  drawSuanniaoInScene,
+  renderDeepForestScene,
+  renderDockScene,
+  renderLakeIslandScene,
+} from './game/dockRenderer';
 import {
   getQuestHighlightState,
   renderMountainTrailScene,
@@ -108,6 +132,7 @@ import {
   ColliderRect,
   DialogueState,
   Direction,
+  DockBoatRepairPhase,
   MissingCowQuestPhase,
   TeaCabinTrackId,
   MilkBoxBottle,
@@ -116,6 +141,7 @@ import {
   PlayerState,
   SceneId,
   ShelfStorageItem,
+  SuanniaoPetState,
   TimeOfDay,
   WeatherType,
 } from './game/types';
@@ -177,6 +203,9 @@ function resolveStartTarget(): StartTarget {
     param === 'tea_cabin_2f' ||
     param === 'street' ||
     param === 'street_east' ||
+    param === 'dock' ||
+    param === 'deep_forest' ||
+    param === 'lake_island' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -256,6 +285,12 @@ function collidesAt(
       ? STREET_COLLIDERS
       : scene === 'street_east'
       ? STREET_EAST_COLLIDERS
+      : scene === 'dock'
+      ? DOCK_COLLIDERS
+      : scene === 'deep_forest'
+      ? DEEP_FOREST_COLLIDERS
+      : scene === 'lake_island'
+      ? LAKE_ISLAND_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -348,13 +383,14 @@ export default function App() {
         ? 3.85
         : initialScene === 'street'
         ? 4.5
-        : initialScene === 'street_east'
+        : initialScene === 'street_east' || initialScene === 'dock'
         ? 1.45
-        : initialScene === 'mountain_trail'
+        : initialScene === 'mountain_trail' || initialScene === 'deep_forest'
         ? 14.35
         : initialScene === 'pasture' ||
           initialScene === 'mountain_valley' ||
-          initialScene === 'wang_cabin'
+          initialScene === 'wang_cabin' ||
+          initialScene === 'lake_island'
         ? 8.0
         : 8.0,
     y:
@@ -364,7 +400,10 @@ export default function App() {
         ? 6.6
         : initialScene === 'courtyard' || initialScene === 'street'
         ? 4.05
-        : initialScene === 'street_east' || initialScene === 'mountain_trail'
+        : initialScene === 'street_east' ||
+          initialScene === 'dock' ||
+          initialScene === 'mountain_trail' ||
+          initialScene === 'deep_forest'
         ? 6.75
         : initialScene === 'pasture'
         ? 3.25
@@ -372,13 +411,15 @@ export default function App() {
         ? 10.35
         : initialScene === 'wang_cabin'
         ? 9.95
+        : initialScene === 'lake_island'
+        ? 9.0
         : initialScene === 'valley'
         ? 8.5
         : 8.8,
     dir:
-      initialScene === 'tea_cabin_2f' || initialScene === 'street_east'
+      initialScene === 'tea_cabin_2f' || initialScene === 'street_east' || initialScene === 'dock'
         ? 'right'
-        : initialScene === 'mountain_trail'
+        : initialScene === 'mountain_trail' || initialScene === 'deep_forest'
         ? 'left'
         : initialScene === 'tea_cabin' ||
           initialScene === 'courtyard' ||
@@ -483,12 +524,34 @@ export default function App() {
   const pendingCourtyardSpotRef = useRef<CourtyardInteractId | null>(null);
   const pendingStreetSpotRef = useRef<StreetInteractId | null>(null);
   const pendingStreetEastSpotRef = useRef<StreetEastInteractId | null>(null);
+  const pendingDockSpotRef = useRef<DockInteractId | null>(null);
+  const pendingDeepForestSpotRef = useRef<DeepForestInteractId | null>(null);
+  const pendingLakeIslandSpotRef = useRef<LakeIslandInteractId | null>(null);
+  const pendingSuanniaoInteractRef = useRef(false);
   const pendingPastureSpotRef = useRef<PastureInteractId | null>(null);
   const pendingMountainTrailSpotRef = useRef<MountainTrailInteractId | null>(null);
   const pendingMountainValleySpotRef = useRef<MountainValleyInteractId | null>(null);
   const pendingWangCabinSpotRef = useRef<WangCabinInteractId | null>(null);
   const pendingWangTalkRef = useRef(false);
   const pendingTeaCabinDoorRef = useRef(false);
+  const dockBoatInspectedRef = useRef(false);
+  const dockBoatPhaseRef = useRef<DockBoatRepairPhase>('broken');
+  const hasAxeRef = useRef(false);
+  const woodCountRef = useRef(0);
+  const choppedTreeIdsRef = useRef<string[]>([]);
+  const dockLanternLitRef = useRef(true);
+  const lastBottleDayRef = useRef<number | null>(null);
+  const suanniaoRef = useRef<SuanniaoPetState>({
+    adopted: false,
+    following: false,
+    x: TEA_CABIN_2F_SUANNIAO_HOME.x,
+    y: TEA_CABIN_2F_SUANNIAO_HOME.y,
+    dir: 'down',
+    walkFrame: 0,
+    isMoving: false,
+    happyUntil: 0,
+    trail: [],
+  });
   const npcTurnTimerRef = useRef(0);
   const npcLookAroundTimerRef = useRef(0);
   const fogIntensityRef = useRef(initialScene === 'cabin' && initialTarget === 'cabin' ? 1 : 0);
@@ -527,6 +590,9 @@ export default function App() {
   const teaCabinDoorUnlockedRef = useRef(
     initialScene === 'street' ||
       initialScene === 'street_east' ||
+      initialScene === 'dock' ||
+      initialScene === 'deep_forest' ||
+      initialScene === 'lake_island' ||
       initialScene === 'pasture' ||
       initialScene === 'mountain_trail' ||
       initialScene === 'mountain_valley' ||
@@ -610,12 +676,21 @@ export default function App() {
   const shelfStorageOpenRef = useRef(false);
   const [fishingQteOpen, setFishingQteOpen] = useState(false);
   const fishingQteOpenRef = useRef(false);
+  const [fishingSource, setFishingSource] = useState<'pasture' | 'dock'>('pasture');
   const [fishingDexOpen, setFishingDexOpen] = useState(false);
   const fishingDexOpenRef = useRef(false);
   const [milkBoxOpen, setMilkBoxOpen] = useState(false);
   const milkBoxOpenRef = useRef(false);
   const [milkBoxBottles, setMilkBoxBottles] = useState<MilkBoxBottle[]>([]);
   const milkBoxBottlesRef = useRef<MilkBoxBottle[]>([]);
+  const [teaBoxCount, setTeaBoxCount] = useState(0);
+  const teaBoxCountRef = useRef(0);
+  const [jiaozhuTradeOpen, setJiaozhuTradeOpen] = useState(false);
+  const jiaozhuTradeOpenRef = useRef(false);
+  const [choppingTreeId, setChoppingTreeId] = useState<string | null>(null);
+  const choppingTreeIdRef = useRef<string | null>(null);
+  const [suanniaoMenuOpen, setSuanniaoMenuOpen] = useState(false);
+  const suanniaoMenuOpenRef = useRef(false);
   const [fishingDexRecords, setFishingDexRecords] = useState<Record<string, CaughtFishRecord>>(() =>
     loadFishingDexRecords()
   );
@@ -639,6 +714,12 @@ export default function App() {
       ? '青石茶巷 · 街道'
       : initialScene === 'street_east'
       ? '青石茶巷 · 前街'
+      : initialScene === 'dock'
+      ? '青石船坞 · 码头'
+      : initialScene === 'deep_forest'
+      ? '深山林区'
+      : initialScene === 'lake_island'
+      ? '湖心岛'
       : initialScene === 'pasture'
       ? '奶爸的牧场'
       : initialScene === 'mountain_trail'
@@ -673,6 +754,22 @@ export default function App() {
   useEffect(() => {
     milkBoxOpenRef.current = milkBoxOpen;
   }, [milkBoxOpen]);
+
+  useEffect(() => {
+    teaBoxCountRef.current = teaBoxCount;
+  }, [teaBoxCount]);
+
+  useEffect(() => {
+    jiaozhuTradeOpenRef.current = jiaozhuTradeOpen;
+  }, [jiaozhuTradeOpen]);
+
+  useEffect(() => {
+    choppingTreeIdRef.current = choppingTreeId;
+  }, [choppingTreeId]);
+
+  useEffect(() => {
+    suanniaoMenuOpenRef.current = suanniaoMenuOpen;
+  }, [suanniaoMenuOpen]);
 
   const updateMilkBoxBottles = useCallback(
     (updater: (prev: MilkBoxBottle[]) => MilkBoxBottle[]) => {
@@ -718,6 +815,9 @@ export default function App() {
       initialTarget === 'tea_cabin_2f' ||
       initialTarget === 'street' ||
       initialTarget === 'street_east' ||
+      initialTarget === 'dock' ||
+      initialTarget === 'deep_forest' ||
+      initialTarget === 'lake_island' ||
       initialTarget === 'pasture' ||
       initialTarget === 'mountain_trail' ||
       initialTarget === 'mountain_valley' ||
@@ -735,6 +835,9 @@ export default function App() {
       initialTarget === 'tea_cabin_2f' ||
       initialTarget === 'street' ||
       initialTarget === 'street_east' ||
+      initialTarget === 'dock' ||
+      initialTarget === 'deep_forest' ||
+      initialTarget === 'lake_island' ||
       initialTarget === 'pasture' ||
       initialTarget === 'mountain_trail' ||
       initialTarget === 'mountain_valley' ||
@@ -756,6 +859,9 @@ export default function App() {
           sceneRef.current === 'tea_cabin_2f' ||
           sceneRef.current === 'street' ||
           sceneRef.current === 'street_east' ||
+          sceneRef.current === 'dock' ||
+          sceneRef.current === 'deep_forest' ||
+          sceneRef.current === 'lake_island' ||
           sceneRef.current === 'pasture' ||
           sceneRef.current === 'mountain_trail' ||
           sceneRef.current === 'mountain_valley' ||
@@ -768,6 +874,9 @@ export default function App() {
             sceneRef.current === 'tea_cabin_2f' ||
             sceneRef.current === 'street' ||
             sceneRef.current === 'street_east' ||
+            sceneRef.current === 'dock' ||
+            sceneRef.current === 'deep_forest' ||
+            sceneRef.current === 'lake_island' ||
             sceneRef.current === 'pasture' ||
             sceneRef.current === 'mountain_trail' ||
             sceneRef.current === 'mountain_valley' ||
@@ -777,6 +886,9 @@ export default function App() {
           const rainOpen =
             sceneRef.current === 'street' ||
             sceneRef.current === 'street_east' ||
+            sceneRef.current === 'dock' ||
+            sceneRef.current === 'deep_forest' ||
+            sceneRef.current === 'lake_island' ||
             sceneRef.current === 'pasture' ||
             sceneRef.current === 'mountain_trail' ||
             sceneRef.current === 'mountain_valley'
@@ -1098,6 +1210,10 @@ export default function App() {
       pendingCourtyardSpotRef.current = null;
       pendingStreetSpotRef.current = null;
       pendingStreetEastSpotRef.current = null;
+      pendingDockSpotRef.current = null;
+      pendingDeepForestSpotRef.current = null;
+      pendingLakeIslandSpotRef.current = null;
+      pendingSuanniaoInteractRef.current = false;
       pendingPastureSpotRef.current = null;
       pendingMountainTrailSpotRef.current = null;
       pendingMountainValleySpotRef.current = null;
@@ -1117,6 +1233,9 @@ export default function App() {
       setFishingQteOpen(false);
       setFishingDexOpen(false);
       setMilkBoxOpen(false);
+      setJiaozhuTradeOpen(false);
+      setChoppingTreeId(null);
+      setSuanniaoMenuOpen(false);
       setSlowFadeTransition(isValleyToTeaCabin);
       setWakeFadeOpacity(1);
 
@@ -1264,6 +1383,10 @@ export default function App() {
             player.x = 8.0;
             player.y = 6.15;
             player.dir = 'down';
+          } else if (prevScene === 'deep_forest') {
+            player.x = 1.45;
+            player.y = 7.45;
+            player.dir = 'right';
           } else {
             player.x = 8.0;
             player.y = 10.35;
@@ -1295,12 +1418,58 @@ export default function App() {
             player.x = 8.0;
             player.y = 10.35;
             player.dir = 'up';
+          } else if (prevScene === 'dock') {
+            player.x = 14.35;
+            player.y = 6.75;
+            player.dir = 'left';
           } else {
             player.x = 1.45;
             player.y = 6.75;
             player.dir = 'right';
           }
           showAreaBanner('青石茶巷 · 前街');
+        } else if (nextScene === 'dock') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          if (prevScene === 'lake_island') {
+            player.x = 4.65;
+            player.y = 7.4;
+            player.dir = 'down';
+          } else {
+            player.x = 1.45;
+            player.y = 6.75;
+            player.dir = 'right';
+          }
+          showAreaBanner('青石船坞 · 码头');
+        } else if (nextScene === 'deep_forest') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 14.35;
+          player.y = 6.75;
+          player.dir = 'left';
+          showAreaBanner('深山林区');
+        } else if (nextScene === 'lake_island') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.0;
+          player.dir = 'up';
+          showAreaBanner('湖心岛');
         } else if (nextScene === 'pasture') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -1353,6 +1522,15 @@ export default function App() {
           player.y = 10.15;
           player.dir = 'up';
           showAreaBanner('神秘木屋');
+        }
+
+        const sn = suanniaoRef.current;
+        if (sn.adopted && sn.following && nextScene !== 'valley') {
+          sn.x = Math.max(1.2, Math.min(14.8, player.x - 0.75));
+          sn.y = Math.max(2.5, Math.min(10.8, player.y + 0.12));
+          sn.dir = player.dir;
+          sn.isMoving = false;
+          sn.walkFrame = 0;
         }
 
         requestAnimationFrame(() => {
@@ -1526,6 +1704,10 @@ export default function App() {
         enterScene('mountain_trail');
         return;
       }
+      if (spotId === 'west_deep_forest') {
+        enterScene('deep_forest');
+        return;
+      }
       if (spotId === 'wang_cabin_door') {
         enterScene('wang_cabin');
         return;
@@ -1635,6 +1817,38 @@ export default function App() {
     }
 
     if (phase === 'completed') {
+      if (dockBoatInspectedRef.current && !hasAxeRef.current) {
+        hasAxeRef.current = true;
+        dockBoatPhaseRef.current = 'axe_received';
+        soundEngine.playNapChime();
+        const entries: DialogueState[] = [
+          {
+            speaker: '蒜泥',
+            text: '“王教练！船坞那边有艘木壳旧船破了个大洞，我想借把结实的伐木斧进山砍几根松木修船！”',
+            npcId: wang.id,
+            npcPortrait: WANG_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '王教练',
+            text: '“修船可是件大好事！这把锋利的伐木斧你拿去用吧，往山谷西边的林间小路走就是深山林区，那里有不少上好的老松树，砍够三根木头就够修补船身了。”',
+            npcId: wang.id,
+            npcPortrait: WANG_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '旁白',
+            text: '获得了【王教练的伐木斧】！现在可以从山谷木屋前向西前往「深山林区」砍伐松木了。',
+            npcId: wang.id,
+            npcPortrait: WANG_PORTRAIT_PATH,
+            playerPortrait,
+            isNarration: true,
+          },
+        ];
+        dialogueQueueRef.current = entries.slice(1);
+        setDialogue(entries[0]);
+        return;
+      }
       setDialogue({
         speaker: '王教练',
         text: '“那头黑白花奶牛已经乖乖待回牧场了吧？山里风大露重，平时进山走动记得多添件衣裳，可别感冒了。”',
@@ -1713,6 +1927,10 @@ export default function App() {
         enterScene('street');
         return;
       }
+      if (spotId === 'east_dock') {
+        enterScene('dock');
+        return;
+      }
       if (spotId === 'south_pasture') {
         enterScene('pasture');
         return;
@@ -1740,6 +1958,284 @@ export default function App() {
           speaker: '旁白',
           text: '木制公告栏上贴着集市告示，旁边的墨绿邮筒漆面崭新，里面似乎还等着接收街坊寄出的信件。',
           playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactSuanniao = useCallback(() => {
+    const sn = suanniaoRef.current;
+    if (!sn.adopted) return;
+    playerRef.current.targetX = null;
+    playerRef.current.targetY = null;
+    playerRef.current.isMoving = false;
+    playerRef.current.walkFrame = 0;
+    playerRef.current.dir = directionToward(playerRef.current.x, playerRef.current.y, sn.x, sn.y);
+    sn.dir = directionToward(sn.x, sn.y, playerRef.current.x, playerRef.current.y);
+    keysRef.current.clear();
+    soundEngine.playClick();
+    setSuanniaoMenuOpen(true);
+  }, []);
+
+  const handlePetSuanniao = useCallback(() => {
+    const sn = suanniaoRef.current;
+    sn.happyUntil = Date.now() + 2500;
+    setSuanniaoMenuOpen(false);
+    soundEngine.playNapChime();
+    for (let i = 0; i < 4; i++) {
+      spawnParticle(
+        sn.x * TILE_SIZE + (Math.random() - 0.5) * 12,
+        sn.y * TILE_SIZE - 14 - Math.random() * 6,
+        'heart',
+        (Math.random() - 0.5) * 10,
+        -14 - Math.random() * 6,
+        0.95,
+        '#F46A84'
+      );
+    }
+  }, [spawnParticle]);
+
+  const handleToggleSuanniaoFollow = useCallback(() => {
+    const sn = suanniaoRef.current;
+    if (!sn.adopted) return;
+    setSuanniaoMenuOpen(false);
+    soundEngine.playClick();
+    if (sn.following) {
+      sn.following = false;
+      sn.x = TEA_CABIN_2F_SUANNIAO_HOME.x;
+      sn.y = TEA_CABIN_2F_SUANNIAO_HOME.y;
+      sn.dir = 'down';
+      sn.isMoving = false;
+      sn.walkFrame = 0;
+      setDialogue({
+        speaker: '旁白',
+        text: '蒜鸟乖巧地扑棱着小翅膀，飞回茶屋二楼床边的小窝休息去了。',
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+        isNarration: true,
+      });
+    } else {
+      sn.following = true;
+      sn.x = Math.max(1.2, Math.min(14.8, playerRef.current.x - 0.75));
+      sn.y = Math.max(2.5, Math.min(10.8, playerRef.current.y + 0.12));
+      sn.dir = playerRef.current.dir;
+      sn.happyUntil = Date.now() + 2000;
+      setDialogue({
+        speaker: '旁白',
+        text: '蒜鸟开心地叫了一声，圆滚滚地跟在了你的身后！',
+        playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+        isNarration: true,
+      });
+    }
+  }, []);
+
+  const handleTradeTea = useCallback(() => {
+    const freshBottles = milkBoxBottlesRef.current.filter((b) => !b.spoiled);
+    if (freshBottles.length < 2) return;
+    const toConsume = new Set(freshBottles.slice(0, 2).map((b) => b.id));
+    updateMilkBoxBottles((prev) => prev.filter((b) => !toConsume.has(b.id)));
+    const nextCount = teaBoxCountRef.current + 1;
+    teaBoxCountRef.current = nextCount;
+    setTeaBoxCount(nextCount);
+    soundEngine.playSipOrEat();
+  }, [updateMilkBoxBottles]);
+
+  const handleTradeSuanniao = useCallback(() => {
+    if (suanniaoRef.current.adopted) return;
+    const freshBottles = milkBoxBottlesRef.current.filter((b) => !b.spoiled);
+    if (freshBottles.length < 5) return;
+    const toConsume = new Set(freshBottles.slice(0, 5).map((b) => b.id));
+    updateMilkBoxBottles((prev) => prev.filter((b) => !toConsume.has(b.id)));
+    const sn = suanniaoRef.current;
+    sn.adopted = true;
+    sn.following = true;
+    sn.x = Math.max(1.2, Math.min(14.8, playerRef.current.x - 0.75));
+    sn.y = Math.max(2.5, Math.min(10.8, playerRef.current.y + 0.12));
+    sn.dir = 'right';
+    sn.happyUntil = Date.now() + 2500;
+    setJiaozhuTradeOpen(false);
+    soundEngine.playNapChime();
+    for (let i = 0; i < 5; i++) {
+      spawnParticle(
+        sn.x * TILE_SIZE + (Math.random() - 0.5) * 14,
+        sn.y * TILE_SIZE - 14 - Math.random() * 6,
+        'heart',
+        (Math.random() - 0.5) * 10,
+        -14 - Math.random() * 6,
+        1.0,
+        '#F46A84'
+      );
+    }
+    setDialogue({
+      speaker: '教主',
+      text: '“哈哈，这只叫‘蒜鸟’的小家伙可喜欢新鲜牛奶了！从今往后就由它陪着你游历茶屋与山水吧——按 E 键或点击它就能随时抚摸或让它回二楼休息。”',
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+    });
+  }, [spawnParticle, updateMilkBoxBottles]);
+
+  const handleChopSuccess = useCallback(() => {
+    const treeId = choppingTreeIdRef.current;
+    setChoppingTreeId(null);
+    if (!treeId || choppedTreeIdsRef.current.includes(treeId)) return;
+    choppedTreeIdsRef.current = [...choppedTreeIdsRef.current, treeId];
+    woodCountRef.current += 1;
+    soundEngine.playChestToggle(true);
+    const total = woodCountRef.current;
+    setDialogue({
+      speaker: '旁白',
+      text:
+        total >= 3
+          ? '获得了【山林松木 ×1】！已经集齐 3 根修船所需的木头，可以回船坞修好小船了！'
+          : `获得了【山林松木 ×1】（当前 ${total}/3 根）。`,
+      playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+      isNarration: true,
+    });
+  }, []);
+
+  const interactDock = useCallback(
+    (spotId: DockInteractId) => {
+      if (spotId === 'west_street_east') {
+        enterScene('street_east');
+        return;
+      }
+      if (spotId === 'fishing_lantern') {
+        dockLanternLitRef.current = !dockLanternLitRef.current;
+        playerRef.current.dir = 'up';
+        soundEngine.playLampSwitch(dockLanternLitRef.current);
+        return;
+      }
+      if (spotId === 'dock_fishing_spot') {
+        playerRef.current.dir = 'right';
+        playerRef.current.targetX = null;
+        playerRef.current.targetY = null;
+        keysRef.current.clear();
+        setFishingSource('dock');
+        setFishingQteOpen(true);
+        return;
+      }
+      if (spotId === 'jiaozhu_npc') {
+        if (!isJiaozhuDockDay(cabinRef.current.dayCount)) return;
+        playerRef.current.dir = 'up';
+        playerRef.current.targetX = null;
+        playerRef.current.targetY = null;
+        keysRef.current.clear();
+        soundEngine.playClick();
+        setJiaozhuTradeOpen(true);
+        return;
+      }
+      if (spotId === 'drift_bottle') {
+        const day = cabinRef.current.dayCount;
+        if (lastBottleDayRef.current === day) return;
+        lastBottleDayRef.current = day;
+        playerRef.current.dir = 'down';
+        soundEngine.playWaterSplash();
+        const msg = DRIFT_BOTTLE_MESSAGES[(day - 1) % DRIFT_BOTTLE_MESSAGES.length];
+        if (msg.bonusTea) {
+          const nextTea = teaBoxCountRef.current + 1;
+          teaBoxCountRef.current = nextTea;
+          setTeaBoxCount(nextTea);
+        }
+        setDialogue({
+          speaker: '旁白',
+          text: `【${msg.title}】${msg.body}`,
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+        return;
+      }
+      if (spotId === 'repair_boat') {
+        playerRef.current.dir = 'up';
+        const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+        if (dockBoatPhaseRef.current === 'repaired') {
+          enterScene('lake_island');
+          return;
+        }
+        dockBoatInspectedRef.current = true;
+        if (woodCountRef.current >= 3) {
+          dockBoatPhaseRef.current = 'repaired';
+          soundEngine.playDoorAppear();
+          setDialogue({
+            speaker: '旁白',
+            text: '你用集齐的 3 根山林松木仔细修补好了船底漏洞并刷上桐油！小船焕然一新地浮在水面上，现在可以划船前往「湖心岛」了。',
+            playerPortrait,
+            isNarration: true,
+          });
+          return;
+        }
+        soundEngine.playClick();
+        if (!hasAxeRef.current) {
+          setDialogue({
+            speaker: '旁白',
+            text:
+              missingCowQuestPhaseRef.current === 'completed'
+                ? '这艘木壳旧船的船底破了个大洞，需要 3 根结实的木头才能修好。奶爸牧场的事已经解决了，或许可以去山谷木屋找王教练借把伐木斧。'
+                : '这艘木壳旧船的船底破了个大洞，需要 3 根结实的木头才能修好。听说山谷木屋的王教练有伐木斧，不过得先把牧场失踪奶牛的事帮奶爸解决才行。',
+            playerPortrait,
+            isNarration: true,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: `船底还差 ${3 - woodCountRef.current} 根松木才能修好（当前已有 ${woodCountRef.current}/3 根）。从山谷木屋前向西进入「深山林区」砍伐松树吧！`,
+            playerPortrait,
+            isNarration: true,
+          });
+        }
+      }
+    },
+    [enterScene]
+  );
+
+  const interactDeepForest = useCallback(
+    (spotId: DeepForestInteractId) => {
+      if (spotId === 'east_valley') {
+        enterScene('mountain_valley');
+        return;
+      }
+      if (choppedTreeIdsRef.current.includes(spotId)) return;
+      playerRef.current.dir = 'up';
+      if (!hasAxeRef.current) {
+        soundEngine.playClick();
+        setDialogue({
+          speaker: '旁白',
+          text: '这棵老松树十分粗壮，徒手可砍不动。需要先把船坞破船调查过、并完成奶爸的奶牛委托后，去找王教练借来伐木斧才行。',
+          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          isNarration: true,
+        });
+        return;
+      }
+      playerRef.current.targetX = null;
+      playerRef.current.targetY = null;
+      keysRef.current.clear();
+      soundEngine.playClick();
+      setChoppingTreeId(spotId);
+    },
+    [enterScene]
+  );
+
+  const interactLakeIsland = useCallback(
+    (spotId: LakeIslandInteractId) => {
+      if (spotId === 'return_dock') {
+        enterScene('dock');
+        return;
+      }
+      soundEngine.playClick();
+      const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+      if (spotId === 'island_pavilion') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '湖心岛上的六角青瓦亭四面环水，微风拂过湖面带来清凉水汽，站在这里能望见远处青石茶巷的轮廓。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'island_lantern') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '旁白',
+          text: '长满青苔的湖心石灯笼静静亮着暖光，据说这是海上之市的教主早年游历到此立下的指路灯。',
+          playerPortrait,
           isNarration: true,
         });
       }
@@ -1997,6 +2493,7 @@ export default function App() {
         playerRef.current.targetX = null;
         playerRef.current.targetY = null;
         keysRef.current.clear();
+        setFishingSource('pasture');
         setFishingQteOpen(true);
         return;
       }
@@ -2795,6 +3292,48 @@ export default function App() {
     return best;
   };
 
+  const findNearestDockSpot = (pxX: number, pxY: number): DockInteractId | null => {
+    let best: DockInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of DOCK_INTERACTABLES) {
+      if (spot.id === 'jiaozhu_npc' && !isJiaozhuDockDay(cabinRef.current.dayCount)) continue;
+      if (spot.id === 'drift_bottle' && lastBottleDayRef.current === cabinRef.current.dayCount) continue;
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestDeepForestSpot = (pxX: number, pxY: number): DeepForestInteractId | null => {
+    let best: DeepForestInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of DEEP_FOREST_INTERACTABLES) {
+      if (spot.id !== 'east_valley' && choppedTreeIdsRef.current.includes(spot.id)) continue;
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
+  const findNearestLakeIslandSpot = (pxX: number, pxY: number): LakeIslandInteractId | null => {
+    let best: LakeIslandInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of LAKE_ISLAND_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.x, pxY - spot.y);
+      if (d <= spot.radius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestPastureSpot = (pxX: number, pxY: number): PastureInteractId | null => {
     let best: PastureInteractId | null = null;
     let bestDist = Infinity;
@@ -3339,7 +3878,10 @@ export default function App() {
       isTransitioningRef.current ||
       fishingQteOpenRef.current ||
       fishingDexOpenRef.current ||
-      milkBoxOpenRef.current
+      milkBoxOpenRef.current ||
+      jiaozhuTradeOpenRef.current ||
+      choppingTreeIdRef.current !== null ||
+      suanniaoMenuOpenRef.current
     )
       return;
     if (shelfStorageOpenRef.current) {
@@ -3356,6 +3898,15 @@ export default function App() {
     }
     if (isSleepingInBedRef.current) return;
     const player = playerRef.current;
+    const sn = suanniaoRef.current;
+    const snVisibleInScene =
+      sn.adopted &&
+      sceneRef.current !== 'valley' &&
+      (sn.following || sceneRef.current === 'tea_cabin_2f');
+    if (snVisibleInScene && Math.hypot(player.x - sn.x, player.y - sn.y) <= 1.35) {
+      interactSuanniao();
+      return;
+    }
     if (sceneRef.current === 'cabin') {
       const npc = npcRef.current;
       const distNpc = Math.hypot(player.x - npc.x, player.y - npc.y);
@@ -3384,6 +3935,21 @@ export default function App() {
       const spotId = findNearestStreetEastSpot(player.x, player.y);
       if (spotId) {
         interactStreetEast(spotId);
+      }
+    } else if (sceneRef.current === 'dock') {
+      const spotId = findNearestDockSpot(player.x, player.y);
+      if (spotId) {
+        interactDock(spotId);
+      }
+    } else if (sceneRef.current === 'deep_forest') {
+      const spotId = findNearestDeepForestSpot(player.x, player.y);
+      if (spotId) {
+        interactDeepForest(spotId);
+      }
+    } else if (sceneRef.current === 'lake_island') {
+      const spotId = findNearestLakeIslandSpot(player.x, player.y);
+      if (spotId) {
+        interactLakeIsland(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -3645,6 +4211,9 @@ export default function App() {
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactDeepForest,
+    interactDock,
+    interactLakeIsland,
     interactMountainTrail,
     interactMountainValley,
     interactPasture,
@@ -3652,6 +4221,7 @@ export default function App() {
     interactSettledChegan,
     interactStreet,
     interactStreetEast,
+    interactSuanniao,
     interactTeaCabin2FBed,
     interactTeaCabin2FCat,
     interactTeaCabin2FClothesRack,
@@ -3716,7 +4286,10 @@ export default function App() {
         showIntroRef.current ||
         fishingQteOpenRef.current ||
         fishingDexOpenRef.current ||
-        milkBoxOpenRef.current
+        milkBoxOpenRef.current ||
+        jiaozhuTradeOpenRef.current ||
+        choppingTreeIdRef.current !== null ||
+        suanniaoMenuOpenRef.current
       ) {
         return;
       }
@@ -3825,6 +4398,9 @@ export default function App() {
         !fishingQteOpenRef.current &&
         !fishingDexOpenRef.current &&
         !milkBoxOpenRef.current &&
+        !jiaozhuTradeOpenRef.current &&
+        choppingTreeIdRef.current === null &&
+        !suanniaoMenuOpenRef.current &&
         !cutsceneLocked &&
         sceneRef.current !== 'valley'
       ) {
@@ -3864,6 +4440,10 @@ export default function App() {
         pendingCourtyardSpotRef.current = null;
         pendingStreetSpotRef.current = null;
         pendingStreetEastSpotRef.current = null;
+        pendingDockSpotRef.current = null;
+        pendingDeepForestSpotRef.current = null;
+        pendingLakeIslandSpotRef.current = null;
+        pendingSuanniaoInteractRef.current = false;
         pendingPastureSpotRef.current = null;
         pendingMountainTrailSpotRef.current = null;
         pendingMountainValleySpotRef.current = null;
@@ -3879,6 +4459,9 @@ export default function App() {
         !fishingQteOpenRef.current &&
         !fishingDexOpenRef.current &&
         !milkBoxOpenRef.current &&
+        !jiaozhuTradeOpenRef.current &&
+        choppingTreeIdRef.current === null &&
+        !suanniaoMenuOpenRef.current &&
         player.targetX !== null &&
         player.targetY !== null
       ) {
@@ -3986,10 +4569,25 @@ export default function App() {
             const spotId = pendingStreetSpotRef.current;
             pendingStreetSpotRef.current = null;
             interactStreet(spotId);
+          } else if (pendingSuanniaoInteractRef.current) {
+            pendingSuanniaoInteractRef.current = false;
+            interactSuanniao();
           } else if (pendingStreetEastSpotRef.current) {
             const spotId = pendingStreetEastSpotRef.current;
             pendingStreetEastSpotRef.current = null;
             interactStreetEast(spotId);
+          } else if (pendingDockSpotRef.current) {
+            const spotId = pendingDockSpotRef.current;
+            pendingDockSpotRef.current = null;
+            interactDock(spotId);
+          } else if (pendingDeepForestSpotRef.current) {
+            const spotId = pendingDeepForestSpotRef.current;
+            pendingDeepForestSpotRef.current = null;
+            interactDeepForest(spotId);
+          } else if (pendingLakeIslandSpotRef.current) {
+            const spotId = pendingLakeIslandSpotRef.current;
+            pendingLakeIslandSpotRef.current = null;
+            interactLakeIsland(spotId);
           } else if (pendingPastureSpotRef.current) {
             const spotId = pendingPastureSpotRef.current;
             pendingPastureSpotRef.current = null;
@@ -4421,6 +5019,14 @@ export default function App() {
               pendingStreetSpotRef.current = null;
               interactStreet(spotId);
             }
+          } else if (
+            pendingSuanniaoInteractRef.current &&
+            Math.hypot(player.x - suanniaoRef.current.x, player.y - suanniaoRef.current.y) <= 1.35
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingSuanniaoInteractRef.current = false;
+            interactSuanniao();
           } else if (activeScene === 'street_east' && pendingStreetEastSpotRef.current) {
             const spot = STREET_EAST_INTERACTABLES.find(
               (s) => s.id === pendingStreetEastSpotRef.current
@@ -4431,6 +5037,37 @@ export default function App() {
               player.targetY = null;
               pendingStreetEastSpotRef.current = null;
               interactStreetEast(spotId);
+            }
+          } else if (activeScene === 'dock' && pendingDockSpotRef.current) {
+            const spot = DOCK_INTERACTABLES.find((s) => s.id === pendingDockSpotRef.current);
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingDockSpotRef.current = null;
+              interactDock(spotId);
+            }
+          } else if (activeScene === 'deep_forest' && pendingDeepForestSpotRef.current) {
+            const spot = DEEP_FOREST_INTERACTABLES.find(
+              (s) => s.id === pendingDeepForestSpotRef.current
+            );
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingDeepForestSpotRef.current = null;
+              interactDeepForest(spotId);
+            }
+          } else if (activeScene === 'lake_island' && pendingLakeIslandSpotRef.current) {
+            const spot = LAKE_ISLAND_INTERACTABLES.find(
+              (s) => s.id === pendingLakeIslandSpotRef.current
+            );
+            if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingLakeIslandSpotRef.current = null;
+              interactLakeIsland(spotId);
             }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
@@ -4701,12 +5338,40 @@ export default function App() {
         clockChimeTimerRef.current = Math.max(0, clockChimeTimerRef.current - dt);
       }
 
+      const snState = suanniaoRef.current;
+      if (snState.adopted && snState.following && sceneRef.current !== 'valley') {
+        const followOffsetX = player.dir === 'right' ? -0.85 : player.dir === 'left' ? 0.85 : 0;
+        const followOffsetY = player.dir === 'down' ? -0.75 : player.dir === 'up' ? 0.75 : 0.1;
+        const targetSnX = Math.max(1.0, Math.min(15.0, player.x + followOffsetX));
+        const targetSnY = Math.max(2.4, Math.min(10.8, player.y + followOffsetY));
+        const sdx = targetSnX - snState.x;
+        const sdy = targetSnY - snState.y;
+        const sdist = Math.hypot(sdx, sdy);
+        if (sdist > 0.22) {
+          const step = Math.min(sdist, 3.8 * dt);
+          snState.x += (sdx / sdist) * step;
+          snState.y += (sdy / sdist) * step;
+          snState.dir = directionToward(snState.x, snState.y, targetSnX, targetSnY);
+          snState.isMoving = true;
+          snState.walkFrame += dt * 18;
+        } else {
+          snState.isMoving = false;
+          snState.walkFrame = 0;
+        }
+      } else {
+        snState.isMoving = false;
+        snState.walkFrame = 0;
+      }
+
       const shouldPlayRain =
         !showIntroRef.current &&
         (sceneRef.current === 'tea_cabin' ||
           sceneRef.current === 'tea_cabin_2f' ||
           sceneRef.current === 'street' ||
           sceneRef.current === 'street_east' ||
+          sceneRef.current === 'dock' ||
+          sceneRef.current === 'deep_forest' ||
+          sceneRef.current === 'lake_island' ||
           sceneRef.current === 'pasture' ||
           sceneRef.current === 'mountain_trail' ||
           sceneRef.current === 'mountain_valley' ||
@@ -4715,6 +5380,9 @@ export default function App() {
       const rainOpen =
         sceneRef.current === 'street' ||
         sceneRef.current === 'street_east' ||
+        sceneRef.current === 'dock' ||
+        sceneRef.current === 'deep_forest' ||
+        sceneRef.current === 'lake_island' ||
         sceneRef.current === 'pasture' ||
         sceneRef.current === 'mountain_trail' ||
         sceneRef.current === 'mountain_valley'
@@ -4866,6 +5534,21 @@ export default function App() {
       const nearMountainValleySpot =
         sceneRef.current === 'mountain_valley' && !dialogueRef.current
           ? findNearestMountainValleySpot(player.x, player.y)
+          : null;
+
+      const nearDockSpot =
+        sceneRef.current === 'dock' && !dialogueRef.current && !jiaozhuTradeOpenRef.current
+          ? findNearestDockSpot(player.x, player.y)
+          : null;
+
+      const nearDeepForestSpot =
+        sceneRef.current === 'deep_forest' && !dialogueRef.current && choppingTreeIdRef.current === null
+          ? findNearestDeepForestSpot(player.x, player.y)
+          : null;
+
+      const nearLakeIslandSpot =
+        sceneRef.current === 'lake_island' && !dialogueRef.current
+          ? findNearestLakeIslandSpot(player.x, player.y)
           : null;
 
       const rawNearWangCabinSpot =
@@ -5325,6 +6008,45 @@ export default function App() {
               timeSec,
               cabin
             );
+          } else if (sceneRef.current === 'dock') {
+            renderDockScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearDockSpot,
+              timeSec,
+              cabin,
+              {
+                jiaozhuPresent: isJiaozhuDockDay(cabin.dayCount),
+                boatPhase: dockBoatPhaseRef.current,
+                woodCount: woodCountRef.current,
+                lanternLit: dockLanternLitRef.current,
+                bottleAvailable: lastBottleDayRef.current !== cabin.dayCount,
+                isFishing: fishingQteOpenRef.current,
+                suanniao: suanniaoRef.current,
+              }
+            );
+          } else if (sceneRef.current === 'deep_forest') {
+            renderDeepForestScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearDeepForestSpot,
+              timeSec,
+              cabin,
+              choppedTreeIdsRef.current,
+              suanniaoRef.current
+            );
+          } else if (sceneRef.current === 'lake_island') {
+            renderLakeIslandScene(
+              ctx,
+              player,
+              particlesRef.current,
+              nearLakeIslandSpot,
+              timeSec,
+              cabin,
+              suanniaoRef.current
+            );
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -5468,6 +6190,17 @@ export default function App() {
               cabin
             );
           }
+          if (
+            sceneRef.current !== 'dock' &&
+            sceneRef.current !== 'deep_forest' &&
+            sceneRef.current !== 'lake_island'
+          ) {
+            const isHiresScene =
+              sceneRef.current === 'mountain_trail' ||
+              sceneRef.current === 'mountain_valley' ||
+              sceneRef.current === 'wang_cabin';
+            drawSuanniaoInScene(ctx, suanniaoRef.current, sceneRef.current, timeSec, isHiresScene);
+          }
         }
       }
 
@@ -5490,6 +6223,9 @@ export default function App() {
     inspectTeaCabinScreen,
     inspectTeaCabinTable,
     interactCourtyard,
+    interactDeepForest,
+    interactDock,
+    interactLakeIsland,
     interactMountainTrail,
     interactMountainValley,
     interactPasture,
@@ -5497,6 +6233,7 @@ export default function App() {
     interactSettledChegan,
     interactStreet,
     interactStreetEast,
+    interactSuanniao,
     interactTeaCabin2FBed,
     interactTeaCabin2FCat,
     interactTeaCabin2FClothesRack,
@@ -5705,6 +6442,7 @@ export default function App() {
 
   const getStreetEastClickedSpot = (tx: number, ty: number): StreetEastInteractId | null => {
     if (tx >= 0.0 && tx <= 2.0 && ty >= 4.4 && ty <= 9.2) return 'west_street';
+    if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_dock';
     if (tx >= 2.2 && tx <= 5.6 && ty >= 1.8 && ty <= 4.1) return 'flower_stall';
     if (tx >= 7.9 && tx <= 10.6 && ty >= 2.8 && ty <= 4.6) return 'fountain';
     if (tx >= 12.2 && tx <= 14.6 && ty >= 2.1 && ty <= 4.1) return 'postbox';
@@ -5739,6 +6477,7 @@ export default function App() {
 
   const getMountainValleyClickedSpot = (tx: number, ty: number): MountainValleyInteractId | null => {
     if (tx >= 6.8 && tx <= 9.2 && ty >= 10.0 && ty <= 12.0) return 'south_trail';
+    if (tx >= 0.0 && tx <= 1.8 && ty >= 5.2 && ty <= 9.6) return 'west_deep_forest';
     if (tx >= 7.0 && tx <= 9.0 && ty >= 2.5 && ty <= 5.65) return 'wang_cabin_door';
     if (tx >= 3.0 && tx <= 4.8 && ty >= 4.2 && ty <= 5.6) return 'firewood_pile';
     if (tx >= 11.1 && tx <= 12.5 && ty >= 3.9 && ty <= 5.65) return 'mail_lantern_post';
@@ -5761,13 +6500,70 @@ export default function App() {
     return tx >= wang.x - 0.65 && tx <= wang.x + 0.65 && ty >= wang.y - 1.5 && ty <= wang.y + 0.25;
   };
 
+  const getDockClickedSpot = (tx: number, ty: number): DockInteractId | null => {
+    if (tx >= 0.0 && tx <= 1.8 && ty >= 4.8 && ty <= 8.8) return 'west_street_east';
+    if (tx >= 2.3 && tx <= 5.6 && ty >= 7.3 && ty <= 9.8) return 'repair_boat';
+    if (
+      isJiaozhuDockDay(cabinRef.current.dayCount) &&
+      tx >= 7.3 &&
+      tx <= 9.0 &&
+      ty >= 4.3 &&
+      ty <= 6.2
+    ) {
+      return 'jiaozhu_npc';
+    }
+    if (tx >= 9.0 && tx <= 10.5 && ty >= 4.8 && ty <= 6.8) return 'fishing_lantern';
+    if (tx >= 12.2 && tx <= 14.5 && ty >= 5.2 && ty <= 7.8) return 'dock_fishing_spot';
+    if (
+      lastBottleDayRef.current !== cabinRef.current.dayCount &&
+      tx >= 5.6 &&
+      tx <= 7.3 &&
+      ty >= 8.4 &&
+      ty <= 10.4
+    ) {
+      return 'drift_bottle';
+    }
+    return null;
+  };
+
+  const getDeepForestClickedSpot = (tx: number, ty: number): DeepForestInteractId | null => {
+    if (tx >= 14.2 && tx <= 16.0 && ty >= 4.8 && ty <= 8.8) return 'east_valley';
+    if (!choppedTreeIdsRef.current.includes('pine_tree_1') && tx >= 3.0 && tx <= 5.2 && ty >= 2.2 && ty <= 5.8) {
+      return 'pine_tree_1';
+    }
+    if (!choppedTreeIdsRef.current.includes('pine_tree_2') && tx >= 7.0 && tx <= 9.2 && ty >= 1.8 && ty <= 5.4) {
+      return 'pine_tree_2';
+    }
+    if (!choppedTreeIdsRef.current.includes('pine_tree_3') && tx >= 10.2 && tx <= 12.4 && ty >= 4.4 && ty <= 8.0) {
+      return 'pine_tree_3';
+    }
+    return null;
+  };
+
+  const getLakeIslandClickedSpot = (tx: number, ty: number): LakeIslandInteractId | null => {
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 8.6 && ty <= 11.2) return 'return_dock';
+    if (tx >= 6.2 && tx <= 9.8 && ty >= 2.2 && ty <= 5.6) return 'island_pavilion';
+    if (tx >= 10.8 && tx <= 12.3 && ty >= 4.5 && ty <= 6.8) return 'island_lantern';
+    return null;
+  };
+
+  const isPointOnSuanniao = (tx: number, ty: number) => {
+    const sn = suanniaoRef.current;
+    if (!sn.adopted || sceneRef.current === 'valley') return false;
+    if (!sn.following && sceneRef.current !== 'tea_cabin_2f') return false;
+    return tx >= sn.x - 0.55 && tx <= sn.x + 0.55 && ty >= sn.y - 0.85 && ty <= sn.y + 0.35;
+  };
+
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (
       isTransitioningRef.current ||
       shelfStorageOpenRef.current ||
       fishingQteOpenRef.current ||
       fishingDexOpenRef.current ||
-      milkBoxOpenRef.current
+      milkBoxOpenRef.current ||
+      jiaozhuTradeOpenRef.current ||
+      choppingTreeIdRef.current !== null ||
+      suanniaoMenuOpenRef.current
     )
       return;
     if (dialogue) {
@@ -6298,6 +7094,19 @@ export default function App() {
       return;
     }
 
+    if (isPointOnSuanniao(coords.tx, coords.ty)) {
+      const sn = suanniaoRef.current;
+      const dist = Math.hypot(player.x - sn.x, player.y - sn.y);
+      if (dist <= 1.35) {
+        interactSuanniao();
+      } else {
+        player.targetX = sn.x;
+        player.targetY = sn.y + 0.6;
+        pendingSuanniaoInteractRef.current = true;
+      }
+      return;
+    }
+
     if (sceneRef.current === 'street_east') {
       const spotId = getStreetEastClickedSpot(coords.tx, coords.ty);
       if (spotId) {
@@ -6323,6 +7132,72 @@ export default function App() {
         player.targetX = Math.max(0.95, Math.min(15.05, coords.tx));
         player.targetY = Math.max(3.65, Math.min(9.55, coords.ty));
       }
+      return;
+    }
+
+    if (sceneRef.current === 'dock') {
+      const spotId = getDockClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = DOCK_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactDock(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingDockSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingDockSpotRef.current = null;
+      player.targetX = Math.max(1.0, Math.min(13.6, coords.tx));
+      player.targetY = Math.max(5.5, Math.min(9.2, coords.ty));
+      return;
+    }
+
+    if (sceneRef.current === 'deep_forest') {
+      const spotId = getDeepForestClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = DEEP_FOREST_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactDeepForest(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingDeepForestSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingDeepForestSpotRef.current = null;
+      player.targetX = Math.max(1.8, Math.min(15.0, coords.tx));
+      player.targetY = Math.max(4.4, Math.min(10.0, coords.ty));
+      return;
+    }
+
+    if (sceneRef.current === 'lake_island') {
+      const spotId = getLakeIslandClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = LAKE_ISLAND_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.x, player.y - spot.y);
+          if (dist <= spot.radius) {
+            interactLakeIsland(spotId);
+          } else {
+            player.targetX = spot.x;
+            player.targetY = spot.y;
+            pendingLakeIslandSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingLakeIslandSpotRef.current = null;
+      player.targetX = Math.max(3.6, Math.min(12.4, coords.tx));
+      player.targetY = Math.max(4.8, Math.min(9.6, coords.ty));
       return;
     }
 
@@ -6485,13 +7360,20 @@ export default function App() {
       shelfStorageOpenRef.current ||
       fishingQteOpenRef.current ||
       fishingDexOpenRef.current ||
-      milkBoxOpenRef.current
+      milkBoxOpenRef.current ||
+      jiaozhuTradeOpenRef.current ||
+      choppingTreeIdRef.current !== null ||
+      suanniaoMenuOpenRef.current
     ) {
       setIsHoveringInteractive(false);
       return;
     }
     const coords = getTileCoords(e);
     if (!coords) return;
+    if (isPointOnSuanniao(coords.tx, coords.ty)) {
+      setIsHoveringInteractive(true);
+      return;
+    }
     if (sceneRef.current === 'cabin') {
       setIsHoveringInteractive(
         isPointOnNpc(coords.tx, coords.ty) || isPointOnCabinDoor(coords.tx, coords.ty)
@@ -6502,6 +7384,12 @@ export default function App() {
       setIsHoveringInteractive(getStreetClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'street_east') {
       setIsHoveringInteractive(getStreetEastClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'dock') {
+      setIsHoveringInteractive(getDockClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'deep_forest') {
+      setIsHoveringInteractive(getDeepForestClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'lake_island') {
+      setIsHoveringInteractive(getLakeIslandClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -6583,9 +7471,12 @@ export default function App() {
                 { id: 'tea_cabin_2f', label: '茶室 2F' },
                 { id: 'street', label: '街道' },
                 { id: 'street_east', label: '下段街道' },
+                { id: 'dock', label: '船坞' },
+                { id: 'lake_island', label: '湖心岛' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },
+                { id: 'deep_forest', label: '深山林区' },
                 { id: 'wang_cabin', label: '王教练木屋' },
               ] as const
             ).map((s) => (
@@ -6779,19 +7670,51 @@ export default function App() {
             </div>
           )}
 
-          {!showIntro && activeSceneState === 'pasture' && fishingQteOpen && (
-            <FishingQteModal
-              weather={cabinRef.current.weather}
-              unlockedFishIds={Object.keys(fishingDexRecords)}
-              onCatchFish={handleCatchFish}
-              onClose={() => setFishingQteOpen(false)}
-            />
-          )}
+          {!showIntro &&
+            (activeSceneState === 'pasture' || activeSceneState === 'dock') &&
+            fishingQteOpen && (
+              <FishingQteModal
+                weather={cabinRef.current.weather}
+                unlockedFishIds={Object.keys(fishingDexRecords)}
+                fishPool={fishingSource === 'dock' ? DOCK_FISH_POOL : undefined}
+                title={fishingSource === 'dock' ? '船坞栈桥垂钓' : undefined}
+                onCatchFish={handleCatchFish}
+                onClose={() => setFishingQteOpen(false)}
+              />
+            )}
 
           {!showIntro && activeSceneState === 'pasture' && fishingDexOpen && (
             <FishingDexModal
               records={fishingDexRecords}
               onClose={() => setFishingDexOpen(false)}
+            />
+          )}
+
+          {!showIntro && activeSceneState === 'dock' && jiaozhuTradeOpen && (
+            <JiaozhuTradeModal
+              freshMilkCount={milkBoxBottles.filter((b) => !b.spoiled).length}
+              teaBoxCount={teaBoxCount}
+              hasSuanniaoPet={suanniaoRef.current.adopted}
+              onTradeTea={handleTradeTea}
+              onTradeSuanniao={handleTradeSuanniao}
+              onClose={() => setJiaozhuTradeOpen(false)}
+            />
+          )}
+
+          {!showIntro && activeSceneState === 'deep_forest' && choppingTreeId !== null && (
+            <ChoppingMinigameModal
+              treeLabel="山林老松树"
+              onSuccess={handleChopSuccess}
+              onClose={() => setChoppingTreeId(null)}
+            />
+          )}
+
+          {!showIntro && suanniaoMenuOpen && (
+            <SuanniaoInteractModal
+              following={suanniaoRef.current.following}
+              onPet={handlePetSuanniao}
+              onToggleFollow={handleToggleSuanniaoFollow}
+              onClose={() => setSuanniaoMenuOpen(false)}
             />
           )}
         </div>

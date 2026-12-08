@@ -1,7 +1,10 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { PASTURE_FISH_POOL } from '../game/cabinData';
+import { DOCK_FISH_POOL } from '../game/dockData';
 import { CaughtFishRecord } from '../game/types';
+
+const ALL_FISH_POOL = [...PASTURE_FISH_POOL, ...DOCK_FISH_POOL];
 
 interface FishingDexModalProps {
   records: Record<string, CaughtFishRecord>;
@@ -22,8 +25,8 @@ function getRarityBadgeClass(rarity: '常见' | '稀有' | '珍稀', unlocked: b
 }
 
 export const FishingDexModal: React.FC<FishingDexModalProps> = ({ records, onClose }) => {
-  const totalCount = PASTURE_FISH_POOL.length;
-  const unlockedCount = PASTURE_FISH_POOL.filter((fish) => Boolean(records[fish.id])).length;
+  const totalCount = ALL_FISH_POOL.length;
+  const unlockedCount = ALL_FISH_POOL.filter((fish) => Boolean(records[fish.id])).length;
   const progressPct = Math.round((unlockedCount / totalCount) * 100);
 
   useEffect(() => {
@@ -43,7 +46,7 @@ export const FishingDexModal: React.FC<FishingDexModalProps> = ({ records, onClo
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="牧场钓鱼图鉴展板"
+      aria-label="牧场与船坞钓鱼图鉴展板"
       onClick={onClose}
       className="absolute inset-0 z-40 flex items-center justify-center bg-[#180c07]/45 backdrop-blur-[2px] p-3"
     >
@@ -64,10 +67,10 @@ export const FishingDexModal: React.FC<FishingDexModalProps> = ({ records, onClo
           <span className="text-2xl leading-none">📖</span>
           <div className="min-w-0 flex-1">
             <h3 className="text-sm sm:text-base font-bold text-[#6e2e11]">
-              牧场池塘 · 钓鱼图鉴
+              牧场与船坞 · 钓鱼图鉴
             </h3>
             <p className="text-[11px] text-[#7a4b2b]">
-              已收录 {unlockedCount} / {totalCount} 种池塘鱼类
+              已收录 {unlockedCount} / {totalCount} 种鱼类（牧场池塘 + 船坞栈桥）
             </p>
           </div>
           <span className="px-2 py-0.5 rounded-sm border border-[#965c2e] bg-[#f7e5c0] text-xs font-bold text-[#6e2e11]">
@@ -83,7 +86,7 @@ export const FishingDexModal: React.FC<FishingDexModalProps> = ({ records, onClo
         </div>
 
         <div className="overflow-y-auto pr-1 space-y-2">
-          {PASTURE_FISH_POOL.map((fish) => {
+          {ALL_FISH_POOL.map((fish) => {
             const record = records[fish.id];
             const unlocked = Boolean(record);
 
