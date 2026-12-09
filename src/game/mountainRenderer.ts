@@ -1438,9 +1438,52 @@ function drawMountainWoodenCabinExterior(
     }
   }
 
-  // --- 3. Detailed Multi-Pane Wooden Windows, Louvered Shutters & Flower Boxes (木屋窗棂细节) ---
+  // --- 2b. Climbing Alpine Ivy Vines up Chimney & Left Log Corner (藤蔓植物纹理) ---
+  const drawIvyLeafCluster = (
+    lx: number,
+    ly: number,
+    scale = 1,
+    hasBlossom = false,
+    blossomCol = '#F27C88'
+  ) => {
+    const s = scale;
+    hpx(ctx, lx, ly, 4 * s, 3 * s, '#254B22');
+    hpx(ctx, lx + 1, ly, 3 * s, 2 * s, '#437D36');
+    hpx(ctx, lx + 1, ly + 1, 2 * s, 1 * s, '#6FB353');
+    hpx(ctx, lx + 2, ly, 1, 1, '#98D46E');
+    if (hasBlossom) {
+      hpx(ctx, lx + 1, ly + 1, 2, 2, blossomCol);
+      hpx(ctx, lx + 2, ly + 1, 1, 1, '#FFF4C8');
+    }
+  };
+
+  // Woody climbing stem from mossy foundation up left log corner to roof eave & chimney shoulder
+  hpx(ctx, 161, 86, 2, 74, '#2A421E');
+  hpx(ctx, 162, 88, 1, 70, '#466830');
+  hpx(ctx, 165, 22, 2, 54, '#2A421E');
+  hpx(ctx, 166, 24, 1, 50, '#466830');
+  for (const [vx, vy, bl, col] of [
+    [157, 152, false, '#F27C88'],
+    [162, 144, true, '#FFE084'],
+    [156, 134, false, '#F27C88'],
+    [162, 124, false, '#F27C88'],
+    [157, 112, true, '#F27C88'],
+    [161, 100, false, '#F27C88'],
+    [158, 90, false, '#F27C88'],
+    [166, 62, false, '#F27C88'],
+    [162, 50, true, '#FFF4CF'],
+    [167, 38, false, '#F27C88'],
+    [164, 26, true, '#F27C88'],
+    [172, 34, false, '#F27C88'],
+    [178, 48, false, '#F27C88'],
+  ] as const) {
+    drawIvyLeafCluster(vx, vy, 1, bl, col);
+  }
+
+  // --- 3. Detailed Multi-Pane Wooden Windows, Mullion Ornaments, Shutters & Trailing Flower Boxes ---
   for (const wx of [172, 304]) {
-    // Louvered sage-pine shutters with 1px beveled louvers & iron strap hinges
+    const paneSway = Math.round(Math.sin(timeSec * 2.1 + wx * 0.05) * 0.7);
+    // Louvered sage-pine shutters with 1px beveled louvers, wood pegs & iron strap hinges
     hRect(ctx, wx - 8, 94, 8, 30, '#466B4A', '#203322');
     hRect(ctx, wx + 36, 94, 8, 30, '#466B4A', '#203322');
     for (let ly = 97; ly <= 119; ly += 3) {
@@ -1454,10 +1497,12 @@ function drawMountainWoodenCabinExterior(
     hpx(ctx, wx + 36, 98, 2, 2, '#343742');
     hpx(ctx, wx + 36, 116, 2, 2, '#343742');
 
-    // Molded oak window casing + recessed glass panes
+    // Molded oak window casing, carved corner rosettes & recessed glass panes
     hRect(ctx, wx, 92, 36, 32, '#5A2E14', '#291207');
     hpx(ctx, wx + 2, 93, 32, 2, '#9E5C30'); // beveled head trim
     hpx(ctx, wx + 3, 94, 30, 1, '#BE7745');
+    hpx(ctx, wx + 2, 93, 2, 2, '#D9A74E'); // brass corner studs
+    hpx(ctx, wx + 32, 93, 2, 2, '#D9A74E');
     hpx(ctx, wx + 4, 97, 28, 23, '#381B0C'); // interior shadow reveal
     hpx(ctx, wx + 5, 98, 26, 21, winGlow);
 
@@ -1474,25 +1519,79 @@ function drawMountainWoodenCabinExterior(
     hpx(ctx, wx + 16, 100, 5, 5, winHi);
     hpx(ctx, wx + 8, 111, 5, 5, winHi);
 
-    // Fine crisp 2×3 wooden lattice mullions/muntins (木屋窗棂细节)
-    // Two vertical 2px mullions (dividing into 3 crisp narrow vertical lights) & 1 horizontal transom bar
+    // Scalloped cream lace header valance & carved top corner spandrel brackets (窗棂挂饰)
+    for (let vx = wx + 5; vx < wx + 30; vx += 3) {
+      hpx(ctx, vx, 98, 2, 2, '#F4E4C3');
+      hpx(ctx, vx + 1, 99, 1, 2, '#DFC492');
+    }
+    hpx(ctx, wx + 5, 98, 3, 2, '#6A381A');
+    hpx(ctx, wx + 28, 98, 3, 2, '#6A381A');
+
+    // Swaying hanging ornaments suspended inside the upper glass panes (窗棂挂饰)
+    // Left pane: amber crystal prism / brass chime
+    hpx(ctx, wx + 9, 99, 1, 3, '#5C3A21');
+    hpx(ctx, wx + 8 + paneSway, 102, 3, 4, '#F5C54E');
+    hpx(ctx, wx + 9 + paneSway, 103, 1, 2, '#FFF9C8');
+    // Center pane: miniature evergreen herb wreath with crimson bow
+    hpx(ctx, wx + 17, 99, 1, 2, '#5C3A21');
+    hpx(ctx, wx + 15 + paneSway, 101, 5, 5, '#35662E');
+    hpx(ctx, wx + 16 + paneSway, 102, 3, 3, '#69AD52');
+    hpx(ctx, wx + 17 + paneSway, 103, 1, 1, winGlow);
+    hpx(ctx, wx + 17 + paneSway, 105, 2, 2, '#DE423C');
+    // Right pane: tiny woven pine-charm / turquoise glass bead
+    hpx(ctx, wx + 26, 99, 1, 3, '#5C3A21');
+    hpx(ctx, wx + 25 + paneSway, 102, 3, 3, '#65C9DC');
+    hpx(ctx, wx + 26 + paneSway, 102, 1, 2, '#DDF8FF');
+
+    // Fine crisp 2×3 wooden lattice mullions/muntins with brass rosette pins (木屋窗棂细节)
     hpx(ctx, wx + 13, 98, 2, 21, '#4E2610');
     hpx(ctx, wx + 13, 98, 1, 21, '#8C4E27');
     hpx(ctx, wx + 21, 98, 2, 21, '#4E2610');
     hpx(ctx, wx + 21, 98, 1, 21, '#8C4E27');
     hpx(ctx, wx + 5, 108, 26, 2, '#4E2610');
     hpx(ctx, wx + 5, 108, 26, 1, '#8C4E27');
+    hpx(ctx, wx + 13, 108, 2, 2, '#E5B454');
+    hpx(ctx, wx + 21, 108, 2, 2, '#E5B454');
 
-    // Deep carved window sill & overflowing flower box with multi-petal blossoms
+    // Deep carved window sill, support corbels & overflowing flower box with multi-petal blossoms
     hRect(ctx, wx - 2, 123, 40, 8, '#8A4E27', '#35180A');
     hpx(ctx, wx, 124, 36, 2, '#BC7746');
     hpx(ctx, wx + 1, 128, 34, 1, '#5A2E14');
+    // Twin carved support corbels beneath window box
+    hpx(ctx, wx + 3, 131, 4, 5, '#4A240F');
+    hpx(ctx, wx + 4, 131, 2, 3, '#98592E');
+    hpx(ctx, wx + 29, 131, 4, 5, '#4A240F');
+    hpx(ctx, wx + 30, 131, 2, 3, '#98592E');
+
     // Dense hanging foliage & crisp pixel flowers
     hpx(ctx, wx + 2, 119, 10, 5, '#3E6E33');
     hpx(ctx, wx + 12, 117, 12, 7, '#589445');
     hpx(ctx, wx + 24, 119, 10, 5, '#3E6E33');
     hpx(ctx, wx + 6, 122, 6, 3, '#72B259'); // trailing ivy lip
     hpx(ctx, wx + 22, 122, 6, 3, '#72B259');
+
+    // Lush 4-strand trailing ivy vines draping down over the window box onto cabin logs (藤蔓植物纹理)
+    const boxSway = Math.round(Math.sin(timeSec * 2.4 + wx * 0.1) * 0.7);
+    const vineStrands: ReadonlyArray<readonly [number, number, boolean, string]> = [
+      [wx + 1, 12, false, '#F27C88'],
+      [wx + 9, 17, true, '#FFE084'],
+      [wx + 19, 14, true, '#F27C88'],
+      [wx + 31, 16, false, '#FFF4D0'],
+    ];
+    for (const [vx, len, hasBud, budCol] of vineStrands) {
+      hpx(ctx, vx + 1, 124, 1, len, '#244A20');
+      for (let dy = 2; dy <= len; dy += 4) {
+        const dxShift = ((dy / 4) % 2 === 0 ? -1 : 1) + (dy > 8 ? boxSway : 0);
+        hpx(ctx, vx + dxShift, 124 + dy, 4, 3, '#2E5D28');
+        hpx(ctx, vx + dxShift + 1, 124 + dy, 2, 2, '#539342');
+        hpx(ctx, vx + dxShift + 1, 124 + dy, 1, 1, '#82C662');
+      }
+      if (hasBud) {
+        hpx(ctx, vx + boxSway, 124 + len - 2, 2, 2, budCol);
+        hpx(ctx, vx + boxSway, 124 + len - 2, 1, 1, '#FFF9DF');
+      }
+    }
+
     // Red geranium, golden marigold, & white daisy clusters
     hpx(ctx, wx + 4, 116, 5, 4, '#E84D4A');
     hpx(ctx, wx + 5, 117, 2, 2, '#FFE084');
@@ -1504,7 +1603,20 @@ function drawMountainWoodenCabinExterior(
     hpx(ctx, wx + 22, 119, 3, 3, '#FFF8E2');
   }
 
-  // --- 4. Iron-Hooped Rainwater Barrel tucked neatly on right front corner (x512: 338..354) ---
+  // --- 4. Iron-Hooped Rainwater Barrel & Right Log Corner Climbing Ivy (x512: 338..356) ---
+  // Trailing ivy descending from right eave down log end-grains toward rainwater barrel
+  hpx(ctx, 350, 86, 2, 48, '#2A421E');
+  hpx(ctx, 351, 88, 1, 44, '#466830');
+  for (const [vx, vy, bl, col] of [
+    [346, 92, false, '#F27C88'],
+    [350, 102, true, '#FFF4CF'],
+    [346, 114, false, '#F27C88'],
+    [350, 124, true, '#FFE084'],
+    [347, 132, false, '#F27C88'],
+  ] as const) {
+    drawIvyLeafCluster(vx, vy, 1, bl, col);
+  }
+
   hRect(ctx, 338, 142, 16, 22, '#7D4722', '#2E1509');
   hpx(ctx, 341, 144, 4, 18, '#A46436');
   hpx(ctx, 347, 144, 3, 18, '#69391A');
@@ -1513,7 +1625,7 @@ function drawMountainWoodenCabinExterior(
   hpx(ctx, 340, 142, 12, 2, '#5889A8');
   hpx(ctx, 342, 142, 5, 1, '#92C7E8'); // rainwater top gleam
 
-  // --- 5. Covered Front Porch, Knee Braces, Balusters, Oak Door & Wreath (cx512 = 256) ---
+  // --- 5. Covered Front Porch, Knee Braces, Climbing Post Vines, Balusters, Oak Door & Wreath (cx512 = 256) ---
   // Chamfered porch posts & diagonal timber knee braces
   hpx(ctx, 222, 84, 8, 82, '#36180B');
   hpx(ctx, 224, 86, 4, 78, '#93552B');
@@ -1526,6 +1638,27 @@ function drawMountainWoodenCabinExterior(
   hpx(ctx, 284, 86, 2, 76, '#B87242');
   hpx(ctx, 278, 86, 4, 4, '#6E3B1B');
   hpx(ctx, 280, 90, 2, 4, '#6E3B1B');
+
+  // Twining climbing vines wrapping up both porch posts with blossoms
+  for (const [vx, vy, bl, col] of [
+    [221, 142, false, '#FFF4CF'],
+    [225, 130, true, '#FFF4CF'],
+    [221, 118, false, '#F27C88'],
+    [225, 104, false, '#F27C88'],
+    [222, 92, true, '#F27C88'],
+    [285, 140, false, '#FFF4CF'],
+    [281, 126, true, '#FFE084'],
+    [285, 114, false, '#F27C88'],
+    [281, 100, false, '#F27C88'],
+    [285, 90, true, '#FFF4CF'],
+  ] as const) {
+    drawIvyLeafCluster(vx, vy, 1, bl, col);
+  }
+  // Hanging dried alpine herb & brass bell charm under left porch knee brace (balancing lantern)
+  hpx(ctx, 232, 94, 1, 3, '#3E2212');
+  hpx(ctx, 230, 97, 5, 6, '#508941');
+  hpx(ctx, 231, 98, 3, 4, '#79BD5E');
+  hpx(ctx, 231, 102, 3, 2, '#E5B454');
 
   // Oak plank doorway & molded door jamb (x512: 236..276, y512: 92..164)
   hpx(ctx, 236, 92, 40, 72, '#2A1308');
@@ -1612,6 +1745,23 @@ function drawMountainWoodenCabinExterior(
   for (let rx = 148; rx <= 360; rx += 14) {
     hpx(ctx, rx, 84, 4, 4, '#7C4828');
   }
+  // Swaying hanging ivy tendrils draped gently beneath the eave fascia bargeboard
+  const eaveSway = Math.round(Math.sin(timeSec * 1.8) * 0.7);
+  for (const [ex, drop] of [
+    [146, 10],
+    [154, 7],
+    [206, 9],
+    [214, 6],
+    [298, 8],
+    [306, 11],
+    [354, 9],
+    [362, 6],
+  ] as const) {
+    hpx(ctx, ex, 84, 2, drop, '#264D22');
+    hpx(ctx, ex - 1, 85, 4, 3, '#458038');
+    hpx(ctx, ex + eaveSway, 84 + drop - 3, 3, 3, '#6AB051');
+    hpx(ctx, ex + eaveSway + 1, 84 + drop - 2, 1, 1, '#96D36B');
+  }
   // Cozy moss clusters nestled on cedar roof shingles
   hpx(ctx, 200, 46, 14, 4, '#4F7B3B');
   hpx(ctx, 204, 44, 6, 2, '#6EA854');
@@ -1641,12 +1791,26 @@ function drawMountainWoodenCabinExterior(
     hpx(ctx, 256 + hw - 6, 34 + gy, 6, 1, '#623217');
   }
   hpx(ctx, 218, 74, 76, 6, '#4E2712');
-  // Spoked round attic window with crisp 1px crossbars
+  // Spoked round attic window with crisp 1px crossbars, brass sun-charm & dormer ivy vine
   hRect(ctx, 247, 47, 18, 18, '#3B1D0D', '#241108');
   hpx(ctx, 249, 49, 14, 14, winGlow);
   hpx(ctx, 251, 51, 4, 4, winHi);
   hpx(ctx, 255, 49, 2, 14, '#5A2D15');
   hpx(ctx, 249, 55, 14, 2, '#5A2D15');
+  hpx(ctx, 255, 55, 2, 2, '#E5B454');
+  hpx(ctx, 255, 58, 2, 3, '#F4C95D');
+  // Climbing ivy framing the left & upper-right gable dormer bargeboard
+  for (const [dx, dy, bl, col] of [
+    [222, 68, false, '#F27C88'],
+    [228, 60, true, '#FFF4CF'],
+    [235, 52, false, '#F27C88'],
+    [243, 45, false, '#F27C88'],
+    [264, 46, true, '#FFE084'],
+    [274, 56, false, '#F27C88'],
+    [282, 66, false, '#F27C88'],
+  ] as const) {
+    drawIvyLeafCluster(dx, dy, 1, bl, col);
+  }
 
   if (warmGlow > 0.05) {
     ctx.save();
@@ -2158,6 +2322,21 @@ export function renderMountainValleyScene(
  * High-Res (512×384) Mountain Wooden Cabin Interior (王教练木屋 · 室内)
  */
 function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: number) {
+  // 5-tone Stardew velvet-moss layering with lichen flecks & occasional woodland spore stalks (青苔层次)
+  const drawMossPatch = (mx: number, my: number, w: number, h: number, seed = 0) => {
+    hpx(ctx, mx, my, w, h, '#193617');
+    hpx(ctx, mx + 1, my, Math.max(2, w - 2), Math.max(2, h - 1), '#2D5E26');
+    hpx(ctx, mx + 1 + (seed % 2), my, Math.max(2, Math.floor(w * 0.7)), Math.max(1, h - 2), '#4A8639');
+    hpx(ctx, mx + 2 + (seed % 2), my, Math.max(1, Math.floor(w * 0.48)), 2, '#76BA54');
+    if (w >= 7) {
+      hpx(ctx, mx + 2 + ((seed * 3) % Math.max(2, w - 4)), my + 1, 2, 1, '#A6D48A'); // pale sage lichen fleck
+    }
+    if (seed % 3 === 0 && w >= 8) {
+      hpx(ctx, mx + Math.floor(w * 0.5), my - 2, 1, 2, '#64A64B');
+      hpx(ctx, mx + Math.floor(w * 0.5), my - 3, 1, 1, '#DFBA5C'); // tiny moss spore tip
+    }
+  };
+
   // Cut-away outer log cabin shell & corner end-grain cross-sections
   hpx(ctx, 0, 0, HI_W, HI_H, '#281309');
   for (let ly = 12; ly < 352; ly += 16) {
@@ -2171,11 +2350,31 @@ function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: numbe
     hpx(ctx, HI_W - 24, ly + 2, 16, 8, '#8E532A');
     hpx(ctx, HI_W - 20, ly + 4, 10, 4, '#C4834F');
     hpx(ctx, HI_W - 16, ly + 5, 4, 2, '#7D4722');
+
+    // Organic stepped moss & lichen cushions creeping across damp outer log notches (青苔层次)
+    if (ly === 28 || ly === 76 || ly === 140 || ly === 204 || ly === 268 || ly === 316) {
+      drawMossPatch(6, ly + 8, 11, 5, ly);
+      hpx(ctx, 15, ly + 10, 4, 3, '#3F7633');
+      hpx(ctx, 11, ly + 12, 3, 2, '#64A64B');
+    }
+    if (ly === 44 || ly === 92 || ly === 156 || ly === 220 || ly === 284 || ly === 332) {
+      drawMossPatch(HI_W - 18, ly + 8, 11, 5, ly + 1);
+      hpx(ctx, HI_W - 21, ly + 10, 4, 3, '#4A8639');
+      hpx(ctx, HI_W - 14, ly + 12, 3, 2, '#76BA54');
+    }
   }
   // Bottom cut-away log wall framing south exit (y512: 348..384)
   hpx(ctx, 28, 348, HI_W - 56, 32, '#482410');
   hpx(ctx, 32, 352, HI_W - 64, 20, '#6E3D1F');
   hpx(ctx, 32, 354, HI_W - 64, 4, '#9E5E33');
+  for (const sx of [42, 94, 158, 210, 300, 356, 412, 456]) {
+    drawMossPatch(sx, 349, 12, 5, sx);
+    hpx(ctx, sx + 2, 354, 6, 2, '#3D7032');
+    hpx(ctx, sx + 4, 356, 3, 2, '#76BA54');
+    if (sx % 2 === 0) {
+      hpx(ctx, sx + 9, 352, 2, 3, '#A6D48A');
+    }
+  }
 
   // --- 1. North Log Wall, Molded Dado Rail & Cedar Wainscot Paneling (y512: 8..72) ---
   hpx(ctx, 32, 8, HI_W - 64, 64, '#6E3E1F');
@@ -2184,7 +2383,7 @@ function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: numbe
     hpx(ctx, 32, ly + 2, HI_W - 64, 4, '#824B26');
     hpx(ctx, 32, ly + 6, HI_W - 64, 2, '#6C3C1D');
     hpx(ctx, 32, ly + 8, HI_W - 64, 2, '#482410');
-    // Subtle log woodgrain streaks
+    // Subtle log woodgrain streaks & aged bark knots
     const gx = 48 + ((ly * 31) % 340);
     hpx(ctx, gx, ly + 3, 18, 1, '#5F3217');
     hpx(ctx, gx + 42, ly + 1, 14, 1, '#BF7A49');
@@ -2199,10 +2398,14 @@ function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: numbe
     hpx(ctx, wx, 53, 1, 14, '#9B5E34');
     hpx(ctx, wx + 6, 52, 2, 16, '#532B14');
   }
-  // Baseboard molding & soft floor drop shadow
+  // Baseboard molding, stepped Stardew floor shadow ledge & wall-corner moss seams
   hpx(ctx, 32, 68, HI_W - 64, 4, '#3D1E0D');
   hpx(ctx, 32, 68, HI_W - 64, 1, '#6C3C1D');
   hpx(ctx, 32, 72, HI_W - 64, 4, 'rgba(20, 10, 5, 0.34)');
+  hpx(ctx, 32, 76, HI_W - 64, 2, 'rgba(20, 10, 5, 0.16)');
+  for (const bx of [36, 152, 198, 304, 396, 460]) {
+    drawMossPatch(bx, 68, 10, 5, bx);
+  }
 
   // Corner & structural vertical timber pilasters + overhead ceiling ridge beam
   hpx(ctx, 28, 8, 8, 340, '#5A3117');
@@ -2211,10 +2414,91 @@ function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: numbe
   hpx(ctx, HI_W - 34, 10, 4, 336, '#8E532A');
   hpx(ctx, 20, 0, HI_W - 40, 10, '#462310');
   hpx(ctx, 24, 2, HI_W - 48, 4, '#864E29');
+  // Stepped pixel shadow under overhead ceiling ridge beam
+  hpx(ctx, 32, 10, HI_W - 64, 2, 'rgba(18, 9, 4, 0.30)');
   for (const bx of [40, 192, 320, 468]) {
     hpx(ctx, bx, 8, 6, 6, '#4A2611');
     hpx(ctx, bx + 2, 8, 2, 4, '#9E5E33');
+    drawMossPatch(bx - 1, 8, 5, 3, bx);
   }
+
+  // Organic meandering ivy vines with forked shoots, curled tendrils & 4-tone leaf clusters (细腻藤蔓生长纹理)
+  const beamSway = Math.round(Math.sin(timeSec * 1.6) * 0.6);
+  const drawInteriorVineTrail = (
+    vx: number,
+    vy: number,
+    drop: number,
+    blossom: boolean,
+    blossomCol = '#FFF3CB',
+    driftDir = 1
+  ) => {
+    let curX = vx;
+    for (let dy = 0; dy < drop; dy += 2) {
+      if (dy % 6 === 4) {
+        curX += dy % 12 === 4 ? driftDir : -driftDir;
+      }
+      const swayShift = dy > 8 ? beamSway : 0;
+      hpx(ctx, curX + swayShift, vy + dy, 1, 2, '#1C3C18');
+      if (dy % 4 === 0) {
+        const leafSide = (dy / 4) % 2 === 0 ? -2 : 1;
+        hpx(ctx, curX + leafSide + swayShift, vy + dy, 4, 3, '#224A1E');
+        hpx(ctx, curX + leafSide + swayShift + 1, vy + dy, 3, 2, '#438136');
+        hpx(ctx, curX + leafSide + swayShift + 1, vy + dy, 2, 1, '#71B954');
+        hpx(ctx, curX + leafSide + swayShift + 2, vy + dy, 1, 1, '#98DB6F');
+      }
+      // Delicate 2px curled pixel tendril offshoot mid-vine
+      if (dy === 6 || dy === 14) {
+        const tx = curX + (dy === 6 ? -driftDir * 2 : driftDir * 2) + swayShift;
+        hpx(ctx, tx, vy + dy + 1, 2, 1, '#4A893C');
+        hpx(ctx, tx + (dy === 6 ? -1 : 2), vy + dy + 2, 1, 1, '#79BE5B');
+      }
+    }
+    if (blossom) {
+      hpx(ctx, curX + beamSway, vy + drop - 2, 2, 2, blossomCol);
+      hpx(ctx, curX + beamSway, vy + drop - 2, 1, 1, '#FFF9DF');
+    }
+  };
+  for (const [vx, vy, drop, bl, col, dir] of [
+    [44, 8, 16, true, '#FFF3CB', 1],
+    [54, 8, 12, false, '#FFF3CB', -1],
+    [66, 8, 14, true, '#F27C88', 1],
+    [78, 8, 10, false, '#FFF3CB', -1],
+    [114, 10, 11, true, '#FFE084', 1],
+    [126, 10, 8, false, '#FFF3CB', -1],
+    [198, 8, 14, true, '#FFF3CB', 1],
+    [206, 8, 10, false, '#FFF3CB', -1],
+    [214, 8, 13, true, '#FFE084', 1],
+    [298, 8, 12, true, '#FFE084', -1],
+    [306, 8, 15, false, '#FFF3CB', 1],
+    [314, 8, 10, true, '#F27C88', -1],
+    [390, 10, 11, true, '#FFF3CB', 1],
+    [408, 8, 12, false, '#FFF3CB', -1],
+    [422, 8, 16, true, '#FFF3CB', 1],
+    [438, 8, 13, true, '#F27C88', -1],
+    [454, 8, 11, false, '#FFF3CB', 1],
+    // Vertical corner pilaster climbing tendrils (growing down from ceiling & up from corner moss)
+    [32, 16, 24, false, '#FFF3CB', 1],
+    [36, 38, 18, true, '#FFF3CB', -1],
+    [31, 112, 18, true, '#FFE084', 1],
+    [32, 174, 20, false, '#FFF3CB', 1],
+    [34, 278, 36, true, '#FFF3CB', 1],
+    [474, 16, 24, true, '#FFF3CB', -1],
+    [470, 40, 18, false, '#FFF3CB', 1],
+    [474, 116, 20, true, '#F27C88', -1],
+    [472, 188, 18, false, '#FFF3CB', -1],
+    [474, 260, 22, true, '#FFE084', -1],
+    [470, 286, 32, true, '#FFF3CB', -1],
+  ] as const) {
+    drawInteriorVineTrail(vx, vy, drop, bl, col, dir);
+  }
+
+  // Diagonal creeping vine runner along upper left & right log seams above art/clock
+  hpx(ctx, 106, 12, 26, 2, '#1F421B');
+  hpx(ctx, 112, 11, 5, 3, '#4A893C');
+  hpx(ctx, 122, 13, 5, 3, '#69AF52');
+  hpx(ctx, 386, 12, 24, 2, '#1F421B');
+  hpx(ctx, 392, 11, 5, 3, '#4A893C');
+  hpx(ctx, 402, 13, 4, 3, '#7BC065');
 
   // --- 2. Cozy Non-Blocking Wall Decor (Herbs, Framed Peak Art, Pinned Chart & Wall Clock) ---
   // Dried mountain herb bundle & cast-iron skillet beside stove (x512: 134..156, y512: 22..48)
@@ -2277,7 +2561,7 @@ function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: numbe
       }
     }
   }
-  // Subtle wood knots & floor perimeter contact shadow
+  // Subtle wood knots & aged plank seam moss flecks
   for (const [kx, ky] of [
     [132, 130],
     [304, 178],
@@ -2288,9 +2572,46 @@ function drawWangCabinArchitecture(ctx: CanvasRenderingContext2D, timeSec: numbe
     hpx(ctx, kx, ky, 6, 4, '#6B3D1C');
     hpx(ctx, kx + 2, ky + 1, 2, 2, '#522C12');
   }
-  hpx(ctx, 32, 74, 6, 274, 'rgba(22, 12, 6, 0.22)');
-  hpx(ctx, HI_W - 38, 74, 6, 274, 'rgba(22, 12, 6, 0.22)');
-  hpx(ctx, 32, 342, HI_W - 64, 6, 'rgba(22, 12, 6, 0.20)');
+  for (const [pmx, pmy] of [
+    [52, 120],
+    [142, 326],
+    [372, 326],
+    [452, 200],
+  ] as const) {
+    hpx(ctx, pmx, pmy, 6, 2, '#3D6E31');
+    hpx(ctx, pmx + 1, pmy, 3, 1, '#68A84E');
+  }
+  // Stepped Stardew pixel ambient corner & perimeter shadows
+  hpx(ctx, 32, 74, 8, 274, 'rgba(20, 10, 5, 0.24)');
+  hpx(ctx, 40, 74, 4, 274, 'rgba(20, 10, 5, 0.12)');
+  hpx(ctx, HI_W - 40, 74, 8, 274, 'rgba(20, 10, 5, 0.24)');
+  hpx(ctx, HI_W - 44, 74, 4, 274, 'rgba(20, 10, 5, 0.12)');
+  hpx(ctx, 32, 340, HI_W - 64, 8, 'rgba(20, 10, 5, 0.22)');
+
+  // Wall-edge mossy floor tufts & south-corner fern planters tucked flush along non-walkable walls
+  for (const [mx, my] of [
+    [34, 136],
+    [34, 212],
+    [470, 148],
+    [470, 226],
+    [470, 304],
+  ] as const) {
+    drawMossPatch(mx, my, 8, 4, mx + my);
+  }
+  // Bottom-left & bottom-right mossy corner stone & fern tubs (flush in wall corners)
+  for (const [cx, flip] of [
+    [36, 1],
+    [460, -1],
+  ] as const) {
+    drawMossPatch(cx, 338, 16, 8, cx);
+    hRect(ctx, cx + 2, 330, 12, 10, '#8A4F2B', '#36190B');
+    hpx(ctx, cx + 1, 329, 14, 2, '#B57042');
+    hpx(ctx, cx + 3, 321, 10, 9, '#2D5E28');
+    hpx(ctx, cx + 4 + flip, 318, 7, 7, '#4F9442');
+    hpx(ctx, cx + 6 + flip, 319, 3, 4, '#83CA63');
+    hpx(ctx, cx + 1, 326, 4, 4, '#5EA54C');
+    hpx(ctx, cx + 11, 326, 4, 4, '#5EA54C');
+  }
 
   // --- 4. Woven Alpine Kilim Rug (x512: 168..344, y512: 148..260) ---
   hpx(ctx, 168, 150, 176, 112, 'rgba(24, 12, 8, 0.22)');
@@ -2349,7 +2670,7 @@ function drawWangCabinMountainWindow(
     mixPhaseRgb(light.weights, [58, 92, 64], [54, 96, 62], [68, 56, 64], [20, 34, 42])
   );
 
-  // Turned wooden curtain rod with brass rings & finials (y512: 13..18)
+  // Turned wooden curtain rod with brass rings, finials & twining ivy garland (y512: 12..18)
   hpx(ctx, 216, 14, 80, 4, '#5A2E14');
   hpx(ctx, 218, 14, 76, 1, '#9E5E33');
   hpx(ctx, 214, 13, 4, 5, '#D9A74E');
@@ -2357,10 +2678,22 @@ function drawWangCabinMountainWindow(
   for (const ringX of [228, 234, 276, 282]) {
     hpx(ctx, ringX, 13, 2, 5, '#D9A74E');
   }
+  // Twining leafy vine along curtain rod connecting left wall to hanging right basket
+  hpx(ctx, 222, 13, 66, 2, '#244A20');
+  for (let rx = 224; rx <= 284; rx += 10) {
+    hpx(ctx, rx, 11, 5, 3, '#3E7734');
+    hpx(ctx, rx + 1, 12, 3, 2, '#6AB352');
+    hpx(ctx, rx + 4, 15, 4, 3, '#4E8D3E');
+    if (rx === 244 || rx === 264) {
+      hpx(ctx, rx + 2, 11, 2, 2, '#FFF3CB');
+    }
+  }
 
   // Outer molded timber casing (cx512 = 256, x512: 220..292, y512: 18..64)
   hRect(ctx, 220, 18, 72, 46, highlighted ? '#B87644' : '#7D4824', '#33190B');
   hpx(ctx, 222, 19, 68, 2, '#AC6C3A'); // upper mitered molding highlight
+  hpx(ctx, 222, 19, 2, 2, '#E5B454'); // carved brass frame corner rivets
+  hpx(ctx, 288, 19, 2, 2, '#E5B454');
   hpx(ctx, 224, 22, 64, 38, '#3B1D0D'); // recessed frame rabbet
   const winGrad = ctx.createLinearGradient(0, 24, 0, 58);
   winGrad.addColorStop(0, skyTop);
@@ -2396,16 +2729,71 @@ function drawWangCabinMountainWindow(
   hpx(ctx, 254, 27, 4, 8, 'rgba(255, 255, 255, 0.16)');
   hpx(ctx, 272, 27, 4, 8, 'rgba(255, 255, 255, 0.16)');
 
-  // Fine crisp 3×2 lattice wooden mullions/muntins (木屋窗棂细节)
-  // Two vertical mullions (x512=245, 265) + 1 horizontal crossbar (y512=40) with sunlit bevels
+  // Fine crisp 3×2 lattice wooden mullions/muntins + carved corner fretwork brackets (木屋窗棂细节)
+  // Scalloped cream crochet valance lace tucked under top window transom
+  hpx(ctx, 232, 23, 48, 1, '#B68B56');
+  for (let vx = 233; vx < 278; vx += 4) {
+    hpx(ctx, vx, 24, 3, 2, '#F7EAD0');
+    hpx(ctx, vx + 1, 24, 1, 1, '#DFC492');
+    hpx(ctx, vx + 1, 26, 2, 1, '#E8D2A6');
+  }
+  // Carved timber arch spandrel brackets inside upper pane corners of all 3 lights
+  for (const bx of [226, 248, 268]) {
+    hpx(ctx, bx, 24, 4, 2, '#5C3116');
+    hpx(ctx, bx, 26, 2, 2, '#5C3116');
+  }
+  for (const bx of [241, 261, 282]) {
+    hpx(ctx, bx, 24, 4, 2, '#5C3116');
+    hpx(ctx, bx + 2, 26, 2, 2, '#5C3116');
+  }
+
+  // Swaying hanging ornaments suspended inside the 3 upper window panes (精致像素窗棂挂饰)
+  const chimeSway = Math.round(Math.sin(timeSec * 2.1) * 0.8);
+  const prismSway = Math.round(Math.sin(timeSec * 2.4 + 1.1) * 0.8);
+  // Left upper pane: brass alpine bell & dangling cream feather chime
+  hpx(ctx, 238, 25, 1, 3, '#4A2B14');
+  hpx(ctx, 236 + chimeSway, 28, 5, 2, '#8F5A2B');
+  hpx(ctx, 237 + chimeSway, 29, 3, 4, '#E5B454');
+  hpx(ctx, 236 + chimeSway, 32, 5, 1, '#F2C94C');
+  hpx(ctx, 238 + chimeSway, 30, 1, 2, '#FFF7CC');
+  hpx(ctx, 238 + chimeSway, 33, 1, 4, '#F5E7C8');
+  hpx(ctx, 239 + chimeSway, 35, 1, 2, '#D98C45');
+
+  // Center upper pane: lush dried herb, pinecone & crimson-berry wreath with double ribbon tails
+  hpx(ctx, 256, 25, 1, 2, '#4A2B14');
+  hpx(ctx, 252 + chimeSway, 27, 9, 8, '#265322');
+  hpx(ctx, 253 + chimeSway, 28, 7, 6, '#589D45');
+  hpx(ctx, 254 + chimeSway, 29, 5, 4, '#7CC45E');
+  hpx(ctx, 255 + chimeSway, 29, 3, 3, skyTop); // open wreath center showing mountain sky
+  hpx(ctx, 253 + chimeSway, 28, 1, 1, '#FFE084'); // dried marigold
+  hpx(ctx, 259 + chimeSway, 30, 1, 1, '#E24642'); // rosehip berry
+  hpx(ctx, 254 + chimeSway, 33, 5, 2, '#D92E2E'); // crimson ribbon bow
+  hpx(ctx, 254 + chimeSway, 35, 2, 2, '#A61E1C');
+  hpx(ctx, 257 + chimeSway, 35, 2, 2, '#A61E1C');
+
+  // Right upper pane: faceted stained-glass diamond sun-catcher prism & crystal drop
+  hpx(ctx, 273, 25, 1, 3, '#4A2B14');
+  hpx(ctx, 271 + prismSway, 28, 5, 5, '#D9A74E'); // brass diamond bezel
+  hpx(ctx, 272 + prismSway, 28, 3, 2, '#6CE0F4');
+  hpx(ctx, 272 + prismSway, 30, 2, 2, '#7CE08A');
+  hpx(ctx, 274 + prismSway, 30, 1, 2, '#FFE46E');
+  hpx(ctx, 273 + prismSway, 29, 1, 1, '#FFFFFF');
+  hpx(ctx, 273 + prismSway, 33, 1, 4, '#6CE0F4');
+  hpx(ctx, 273 + prismSway, 36, 1, 1, '#FFFFFF');
+
+  // Two vertical mullions (x512=245, 265) + 1 horizontal crossbar (y512=40) with sunlit bevels & brass rosettes
   hpx(ctx, 245, 24, 3, 34, '#4B2711');
   hpx(ctx, 245, 24, 1, 34, '#9E5E33');
   hpx(ctx, 265, 24, 3, 34, '#4B2711');
   hpx(ctx, 265, 24, 1, 34, '#9E5E33');
   hpx(ctx, 226, 40, 60, 3, '#4B2711');
   hpx(ctx, 226, 40, 60, 1, '#9E5E33');
+  hpx(ctx, 245, 40, 3, 3, '#E5B454');
+  hpx(ctx, 246, 41, 1, 1, '#FFF4C2');
+  hpx(ctx, 265, 40, 3, 3, '#E5B454');
+  hpx(ctx, 266, 41, 1, 1, '#FFF4C2');
 
-  // Tied-back crimson plaid linen curtains framing inside edges of window
+  // Tied-back crimson plaid linen curtains framing inside edges of window + brass tie-back pins
   for (const [cx, foldDir] of [
     [226, 1],
     [278, -1],
@@ -2414,35 +2802,112 @@ function drawWangCabinMountainWindow(
     hpx(ctx, cx + (foldDir > 0 ? 2 : 1), 24, 2, 32, '#D9574A');
     hpx(ctx, cx + (foldDir > 0 ? 5 : 4), 24, 2, 32, '#96221F');
     hpx(ctx, cx, 42, 8, 2, '#F2D29B'); // brass/linen curtain sash tie
+    hpx(ctx, cx + (foldDir > 0 ? 6 : 0), 42, 2, 2, '#D9A74E');
   }
 
-  // Deep oak window sill with terracotta alpine pine pot & brass compass
+  // Deep oak window sill with mossy patina, terracotta pothos planter, mossy terrarium & brass compass
   hRect(ctx, 216, 62, 80, 6, '#A26336', '#3B1E0D');
   hpx(ctx, 220, 62, 72, 2, '#CE8B57');
-  hpx(ctx, 224, 58, 8, 6, '#B55B3D');
-  hpx(ctx, 225, 58, 6, 1, '#D67C5B');
-  hpx(ctx, 226, 51, 4, 7, '#4E8E42');
-  hpx(ctx, 227, 49, 2, 4, '#7BC065');
+  hpx(ctx, 232, 65, 6, 2, '#4E8D3E'); // subtle moss fleck on aged oak sill
+  hpx(ctx, 262, 66, 8, 2, '#3D7032');
+  // Left terracotta pot & overflowing cascading pothos vines draping onto cedar wainscot
+  hpx(ctx, 220, 56, 10, 7, '#B55B3D');
+  hpx(ctx, 219, 55, 12, 2, '#D67C5B'); // pot rim
+  hpx(ctx, 221, 58, 8, 4, '#8A3B23');
+  hpx(ctx, 220, 61, 4, 2, '#539342'); // mossy base glaze on clay pot
+  hpx(ctx, 221, 49, 8, 7, '#35682D');
+  hpx(ctx, 223, 47, 5, 6, '#5AA048');
+  hpx(ctx, 224, 48, 2, 3, '#88CD64');
+  // Cascading vine strands with curled tendrils over sill onto wall wainscot
+  hpx(ctx, 219, 56, 2, 23, '#264E22');
+  hpx(ctx, 217, 59, 4, 3, '#4A883D');
+  hpx(ctx, 220, 64, 4, 3, '#69AF52');
+  hpx(ctx, 217, 69, 4, 3, '#4A883D');
+  hpx(ctx, 215, 71, 2, 1, '#7BC065'); // tiny vine tendril curl
+  hpx(ctx, 219, 75, 4, 3, '#88CD64');
+  hpx(ctx, 226, 59, 2, 18, '#264E22');
+  hpx(ctx, 225, 63, 4, 3, '#5AA048');
+  hpx(ctx, 228, 66, 2, 1, '#88CD64');
+  hpx(ctx, 226, 69, 3, 3, '#7BC065');
+  hpx(ctx, 227, 74, 2, 2, '#FFF3CB'); // tiny white blossom tip
+
+  // Hanging woven cedar basket planter from right curtain rod finial with trailing ivy (藤蔓植物纹理)
+  hpx(ctx, 294, 18, 1, 7, '#5C3A21');
+  hpx(ctx, 290, 25, 9, 5, '#9E6134');
+  hpx(ctx, 291, 26, 7, 2, '#C4834F');
+  hpx(ctx, 289, 21, 11, 5, '#35682D');
+  hpx(ctx, 291, 20, 7, 4, '#5AA048');
+  hpx(ctx, 293, 21, 2, 2, '#FFF3CB');
+  hpx(ctx, 291, 29, 2, 21, '#264E22');
+  hpx(ctx, 295, 29, 2, 26, '#264E22');
+  hpx(ctx, 289, 34, 4, 3, '#4A883D');
+  hpx(ctx, 294, 38, 4, 3, '#69AF52');
+  hpx(ctx, 290, 44, 3, 3, '#88CD64');
+  hpx(ctx, 295, 48, 4, 3, '#4A883D');
+  hpx(ctx, 298, 50, 2, 1, '#8BD068');
+  hpx(ctx, 296, 53, 2, 2, '#F2889B');
+
+  // Climbing top-left frame ivy sprig descending from curtain rod finial
+  hpx(ctx, 216, 16, 2, 24, '#264E22');
+  hpx(ctx, 214, 20, 4, 3, '#4A883D');
+  hpx(ctx, 218, 25, 4, 3, '#69AF52');
+  hpx(ctx, 215, 31, 4, 3, '#5AA048');
+  hpx(ctx, 217, 37, 3, 3, '#88CD64');
+  hpx(ctx, 223, 18, 4, 3, '#5AA048');
+
+  // Miniature mossy glass terrarium jar & brass compass on right window sill
+  hRect(ctx, 270, 54, 8, 9, '#C8EAF5', '#4B6775');
+  hpx(ctx, 271, 53, 6, 2, '#8F582C'); // cork stopper
+  hpx(ctx, 271, 59, 6, 3, '#3F7633'); // moss cushion inside jar
+  hpx(ctx, 272, 57, 4, 3, '#72B957'); // tiny fern sprout
   hpx(ctx, 280, 59, 6, 4, '#D9A74E');
   hpx(ctx, 282, 60, 2, 2, '#FFF5C4');
 
-  // Diagonal sunlit/moonlit shaft onto pine floor with gentle floating dust motes
+  // Stardew-style sunlit/moonlit shaft with 3-pane mullion shadow stripes & twinkling dust motes (像素光影)
   ctx.save();
-  ctx.fillStyle = rgbaStr(light.windowBeamRgb, light.windowBeamAlpha * 0.85);
-  ctx.beginPath();
-  ctx.moveTo(228, 68);
-  ctx.lineTo(284, 68);
-  ctx.lineTo(284 + light.windowBeamShiftX * 2, 68 + light.windowBeamLength * 2);
-  ctx.lineTo(228 + light.windowBeamShiftX * 2, 68 + light.windowBeamLength * 2);
-  ctx.closePath();
-  ctx.fill();
+  const beamShift = light.windowBeamShiftX * 2;
+  const beamLen = light.windowBeamLength * 2;
+  const paneCols: ReadonlyArray<readonly [number, number]> = [
+    [228, 244],
+    [248, 264],
+    [268, 284],
+  ];
+  for (const [x0, x1] of paneCols) {
+    ctx.fillStyle = rgbaStr(light.windowBeamRgb, light.windowBeamAlpha * 0.92);
+    ctx.beginPath();
+    ctx.moveTo(x0, 68);
+    ctx.lineTo(x1, 68);
+    ctx.lineTo(x1 + beamShift, 68 + beamLen);
+    ctx.lineTo(x0 + beamShift, 68 + beamLen);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Crisp horizontal mid-transom shadow bar dividing upper & lower window pane light pools
+  if (light.windowBeamAlpha > 0.06 && beamLen > 40) {
+    const midY = 68 + Math.round(beamLen * 0.48);
+    const midShift = Math.round(beamShift * 0.48);
+    ctx.fillStyle = rgbaStr(light.windowBeamRgb, light.windowBeamAlpha * 0.38);
+    ctx.fillRect(228 + midShift, midY, 56, 4);
+  }
   if (light.windowBeamAlpha > 0.08) {
-    ctx.fillStyle = rgbaStr(light.windowBeamRgb, Math.min(0.62, light.windowBeamAlpha * 2.2));
-    for (let m = 0; m < 6; m++) {
+    // Stepped pixel plank highlights where window sunlight hits spruce floorboards
+    ctx.fillStyle = rgbaStr(light.windowBeamRgb, Math.min(0.45, light.windowBeamAlpha * 1.4));
+    for (let sy = 80; sy < 68 + beamLen - 8; sy += 16) {
+      const frac = (sy - 68) / Math.max(1, beamLen);
+      const sx = Math.round(234 + beamShift * frac);
+      ctx.fillRect(sx, sy, 10, 2);
+      ctx.fillRect(sx + 20, sy, 12, 2);
+      ctx.fillRect(sx + 40, sy, 10, 2);
+    }
+    // Floating pixel dust motes sparkling softly inside the beam
+    ctx.fillStyle = rgbaStr(light.windowBeamRgb, Math.min(0.68, light.windowBeamAlpha * 2.4));
+    for (let m = 0; m < 8; m++) {
       const mx = Math.round(
-        236 + m * 9 + light.windowBeamShiftX * 0.7 + Math.sin(timeSec * 1.4 + m * 1.7) * 4
+        234 + m * 7 + light.windowBeamShiftX * 0.7 + Math.sin(timeSec * 1.4 + m * 1.7) * 4
       );
-      const my = Math.round(80 + ((timeSec * 10 + m * 20) % Math.max(24, light.windowBeamLength * 2 - 16)));
+      const my = Math.round(
+        78 + ((timeSec * 10 + m * 18) % Math.max(24, beamLen - 14))
+      );
       ctx.fillRect(mx, my, 2, 2);
     }
   }
@@ -2459,7 +2924,7 @@ function drawWangCabinWoodstove(
   const cx = Math.round(cx256 * 2);
   const baseY = Math.round(baseY256 * 2);
 
-  // Dressed fieldstone hearth pad on floor (cx-36..cx+36, baseY-26..baseY+4)
+  // Dressed fieldstone hearth pad on floor with mossy mortar seams (cx-36..cx+36, baseY-26..baseY+4)
   hRect(ctx, cx - 36, baseY - 26, 72, 30, '#6B665E', '#33302B');
   for (let hx = cx - 32; hx < cx + 32; hx += 16) {
     hpx(ctx, hx, baseY - 22, 14, 10, hx % 32 === 0 ? '#8E887E' : '#807A70');
@@ -2467,6 +2932,11 @@ function drawWangCabinWoodstove(
     hpx(ctx, hx, baseY - 22, 12, 2, '#B7B0A4');
     hpx(ctx, hx, baseY - 10, 12, 2, '#ABA498');
   }
+  // Damp hearth stone moss tufts tucked along outer stone seams
+  hpx(ctx, cx - 34, baseY - 12, 6, 4, '#365D28');
+  hpx(ctx, cx - 33, baseY - 12, 4, 2, '#69AD52');
+  hpx(ctx, cx + 26, baseY - 24, 6, 3, '#365D28');
+  hpx(ctx, cx + 27, baseY - 24, 3, 2, '#7CC45E');
   // Low brass hearth fender curb
   hpx(ctx, cx - 32, baseY, 64, 2, '#C99642');
   hpx(ctx, cx - 30, baseY - 1, 60, 1, '#F2C96B');
@@ -2500,12 +2970,13 @@ function drawWangCabinWoodstove(
   const steamOffset = Math.round((timeSec * 16) % 10);
   hpx(ctx, cx + 12, baseY - 68 - steamOffset, 2, 4, 'rgba(245, 248, 255, 0.72)');
 
-  // Woven birch-log & kindling basket beside stove
+  // Woven birch-log & kindling basket beside stove (with subtle lichen & moss flecks on bark)
   hRect(ctx, cx + 24, baseY - 18, 18, 16, '#7A4723', '#331A0B');
   hpx(ctx, cx + 26, baseY - 14, 14, 2, '#9E6134');
   hpx(ctx, cx + 26, baseY - 24, 6, 8, '#EFE7D6');
   hpx(ctx, cx + 34, baseY - 22, 6, 6, '#E3D5BE');
   hpx(ctx, cx + 28, baseY - 22, 2, 2, '#5A3A22');
+  hpx(ctx, cx + 35, baseY - 21, 3, 2, '#5B9847');
 }
 
 function drawWangCabinMapDesk(
@@ -2569,6 +3040,13 @@ function drawWangCabinGearRack(
   hRect(ctx, cx - 6, baseY - 62, 12, 8, '#2A2D36', '#14161C');
   hRect(ctx, cx + 12, baseY - 64, 12, 10, '#4A6E4E', '#233626');
   hpx(ctx, cx + 16, baseY - 64, 2, 10, '#7A4723');
+  // Small potted trailing alpine ivy tucked beside binoculars on top gear shelf
+  hpx(ctx, cx + 5, baseY - 60, 6, 6, '#B55B3D');
+  hpx(ctx, cx + 4, baseY - 64, 7, 5, '#468236');
+  hpx(ctx, cx + 6, baseY - 65, 4, 3, '#7BC065');
+  hpx(ctx, cx + 8, baseY - 56, 2, 10, '#264E22');
+  hpx(ctx, cx + 7, baseY - 51, 4, 3, '#589D45');
+  hpx(ctx, cx + 9, baseY - 47, 3, 2, '#8BD068');
 
   // Coiled hemp climbing rope, canvas field satchel & ash walking staff
   hRect(ctx, cx - 22, baseY - 40, 14, 16, '#C7A066', '#5A3E1B');
@@ -2578,8 +3056,10 @@ function drawWangCabinGearRack(
   hpx(ctx, cx + 16, baseY - 44, 4, 40, '#6B3B1B');
   hpx(ctx, cx + 12, baseY - 46, 8, 4, '#9A5B30');
 
-  // Slatted cedar boot tray & sturdy laced hiking boots
+  // Slatted cedar boot tray & sturdy laced hiking boots (with subtle valley moss along boot tray)
   hRect(ctx, cx - 22, baseY - 6, 30, 6, '#734221', '#381B0C');
+  hpx(ctx, cx - 23, baseY - 3, 4, 3, '#3D7032');
+  hpx(ctx, cx + 6, baseY - 3, 4, 3, '#589D45');
   hRect(ctx, cx - 18, baseY - 14, 10, 10, '#4A2B1B', '#22120B');
   hpx(ctx, cx - 16, baseY - 12, 4, 2, '#8C5B3E');
   hRect(ctx, cx - 6, baseY - 14, 10, 10, '#4A2B1B', '#22120B');
@@ -2641,6 +3121,23 @@ function drawWangCabinSouthDoor(
   for (let dx = 244; dx <= 268; dx += 8) {
     hpx(ctx, dx, 354, 2, 22, '#5A2D14');
   }
+  // Creeping mountain ivy & lush emerald moss framing the south doorway jamb (青苔与藤蔓)
+  for (const [mx, my, w] of [
+    [228, 349, 8],
+    [276, 349, 8],
+    [230, 366, 6],
+    [276, 366, 6],
+  ] as const) {
+    hpx(ctx, mx, my, w, 4, '#274E21');
+    hpx(ctx, mx + 1, my, w - 2, 2, '#539441');
+    hpx(ctx, mx + 2, my, Math.max(2, w - 4), 1, '#8BD068');
+  }
+  hpx(ctx, 233, 353, 3, 14, '#244A20');
+  hpx(ctx, 231, 356, 4, 3, '#5AA048');
+  hpx(ctx, 234, 362, 3, 3, '#7BC065');
+  hpx(ctx, 276, 354, 3, 12, '#244A20');
+  hpx(ctx, 275, 357, 4, 3, '#5AA048');
+  hpx(ctx, 277, 363, 3, 2, '#FFF3CB');
   hpx(ctx, 238, 376, 36, 4, outdoorCol);
 }
 
@@ -2700,7 +3197,7 @@ export function renderWangCabinScene(
 
   withLogicalScale(ctx, () => drawParticles(ctx, particles));
 
-  // Smooth interior time-of-day shading + warm night stove/lamp bloom
+  // Smooth interior time-of-day shading + Stardew stepped pixel hearth/lamp light pools (像素光影)
   const duskDim = mixPhaseNum(light.weights, 0.04, 0.0, 0.16, 0.42);
   if (duskDim > 0.01) {
     ctx.save();
@@ -2712,7 +3209,7 @@ export function renderWangCabinScene(
     ctx.restore();
   }
 
-  // Cozy woodstove & hurricane oil-lamp radial glow automatically intensified at evening/night
+  // Cozy woodstove & hurricane oil-lamp radial glow + stepped pixel-art light rings & floor glints
   ctx.save();
   const stoveGlowAlpha = 0.15 + 0.25 * light.warmEveningFactor;
   const stoveBloom = ctx.createRadialGradient(94, 78, 6, 94, 88, 132 + light.warmEveningFactor * 44);
@@ -2728,6 +3225,29 @@ export function renderWangCabinScene(
   lampBloom.addColorStop(1, 'rgba(255, 180, 76, 0)');
   ctx.fillStyle = lampBloom;
   ctx.fillRect(256, 0, 256, 248);
+
+  // Stardew-style crisp 2px-aligned stepped pixel light pools & warm furniture rim glints
+  const firePulse = Math.sin(timeSec * 6.4) > 0 ? 1 : 0;
+  const ringAlpha = (0.09 + 0.16 * light.warmEveningFactor).toFixed(3);
+  hBlob(ctx, 94, 96, 46 + firePulse * 4, 26 + firePulse * 2, `rgba(255, 174, 74, ${ringAlpha})`);
+  hBlob(ctx, 94, 98, 26 + firePulse * 2, 14, `rgba(255, 218, 118, ${ringAlpha})`);
+  hBlob(ctx, 392, 114, 32, 20, `rgba(255, 224, 130, ${ringAlpha})`);
+  hBlob(ctx, 392, 114, 16, 10, `rgba(255, 242, 174, ${ringAlpha})`);
+
+  // Warm hearth amber specular glints on nearby floorboards & bedpost edges at dusk/night
+  if (light.warmEveningFactor > 0.15) {
+    const rimA = (0.28 * light.warmEveningFactor).toFixed(3);
+    hpx(ctx, 74, 108, 18, 2, `rgba(255, 198, 102, ${rimA})`);
+    hpx(ctx, 116, 124, 14, 2, `rgba(255, 178, 86, ${rimA})`);
+    hpx(ctx, 104, 240, 2, 18, `rgba(255, 186, 94, ${rimA})`); // bedpost firelight rim
+    hpx(ctx, 344, 142, 12, 2, `rgba(255, 220, 128, ${rimA})`); // map desk rim
+  }
+  // Subtle moonlit silver-blue rim glint on mountain window sill & crystal prism at night
+  if (light.nightFactor > 0.25) {
+    const moonA = (0.26 * light.nightFactor).toFixed(3);
+    hpx(ctx, 224, 62, 64, 2, `rgba(176, 212, 255, ${moonA})`);
+    hpx(ctx, 272, 28, 3, 4, `rgba(186, 238, 255, ${moonA})`);
+  }
   ctx.restore();
 
   if (nearWangNpc) {
