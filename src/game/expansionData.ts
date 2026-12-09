@@ -521,3 +521,61 @@ export const TEA_YARD_INTERACTABLES: readonly TeaYardInteractSpot[] = [
     interactRadius: 1.4,
   },
 ];
+
+// ============================================================================
+// 8. Sea Market (海上之市 — 512x384 HIRES, limited-time route off dock)
+// ============================================================================
+
+export type SeaMarketInteractId =
+  | 'return_dock'
+  | 'spice_stall'
+  | 'teaware_stall';
+
+export interface SeaMarketInteractSpot {
+  id: SeaMarketInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const SEA_MARKET_COLLIDERS: readonly ColliderRect[] = [
+  { x: 0.0, y: 0.0, w: 16.0, h: 2.2 }, // North sea & ship rigging
+  { x: 0.0, y: 0.0, w: 1.4, h: 12.0 }, // West gunwale
+  { x: 14.6, y: 0.0, w: 1.4, h: 12.0 }, // East gunwale
+  { x: 0.0, y: 10.6, w: 6.8, h: 1.4 },
+  { x: 9.2, y: 10.6, w: 6.8, h: 1.4 },
+
+  // Spice stall (west)
+  { x: 2.4, y: 3.6, w: 3.6, h: 2.2 },
+  // Teaware stall (east)
+  { x: 10.0, y: 3.6, w: 3.6, h: 2.2 },
+];
+
+export const SEA_MARKET_INTERACTABLES: readonly SeaMarketInteractSpot[] = [
+  {
+    id: 'return_dock',
+    name: '商船舷梯',
+    actionHint: '乘船返回船坞',
+    interactX: 8.0,
+    interactY: 10.0,
+    interactRadius: 1.45,
+  },
+  {
+    id: 'spice_stall',
+    name: '异域香料茶摊',
+    actionHint: '逛逛香料摊位',
+    interactX: 4.2,
+    interactY: 6.2,
+    interactRadius: 1.45,
+  },
+  {
+    id: 'teaware_stall',
+    name: '琉璃茶器摊位',
+    actionHint: '欣赏珍奇茶器',
+    interactX: 11.8,
+    interactY: 6.2,
+    interactRadius: 1.45,
+  },
+];

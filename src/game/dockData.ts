@@ -36,7 +36,12 @@ export type DockInteractId =
   | 'jiaozhu_npc'
   | 'fishing_lantern'
   | 'dock_fishing_spot'
-  | 'drift_bottle';
+  | 'drift_bottle'
+  | 'sea_market_ship';
+
+export function isSeaMarketDay(dayCount: number): boolean {
+  return dayCount > 0 && dayCount % 4 === 3;
+}
 
 export interface DockInteractSpot {
   id: DockInteractId;

@@ -610,3 +610,57 @@ export function renderTeaYardScene(
   hRect(ctx, 224, 344, 64, 40, exitHl ? '#C98952' : '#965A2E', '#47250F');
   hpx(ctx, 250, 364, 12, 4, '#F5D061');
 }
+
+// ============================================================================
+// 8. Sea Market (海上之市 — 512x384 HIRES)
+// ============================================================================
+
+export function renderSeaMarketScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  highlightedSpot: import('./expansionData').SeaMarketInteractId | null
+) {
+  // 1. Open ocean backdrop
+  hpx(ctx, 0, 0, 512, 384, '#1F5678');
+  for (let wy = 16; wy < 368; wy += 28) {
+    const wx = ((wy * 13 + Math.round(time * 22)) % 460) + 12;
+    hpx(ctx, wx, wy, 26, 3, '#67B5D6');
+  }
+
+  // 2. Wooden merchant ship deck (x: 44..468, y: 60..340)
+  hRect(ctx, 44, 60, 424, 280, '#A36B3E', '#4F2D14');
+  for (let py = 72; py < 332; py += 16) {
+    hpx(ctx, 48, py, 416, 1, '#7D4F2B');
+  }
+
+  // 3. Spice stall (west: x: 76..192, y: 115..185)
+  const spiceHl = highlightedSpot === 'spice_stall';
+  hRect(ctx, 76, 115, 116, 70, '#8A4F2B', spiceHl ? '#F5D061' : '#3E200E');
+  // Striped awning
+  hpx(ctx, 72, 102, 124, 16, '#D94A4A');
+  for (let sx = 82; sx < 188; sx += 20) {
+    hpx(ctx, sx, 102, 10, 16, '#F5E9C9');
+  }
+  // Spice jars
+  hpx(ctx, 94, 134, 14, 14, '#E8A84A');
+  hpx(ctx, 120, 134, 14, 14, '#C94A4A');
+  hpx(ctx, 146, 134, 14, 14, '#6DB85A');
+
+  // 4. Teaware stall (east: x: 320..436, y: 115..185)
+  const teaHl = highlightedSpot === 'teaware_stall';
+  hRect(ctx, 320, 115, 116, 70, '#8A4F2B', teaHl ? '#F5D061' : '#3E200E');
+  // Blue-and-white awning
+  hpx(ctx, 316, 102, 124, 16, '#3B74A8');
+  for (let sx = 326; sx < 432; sx += 20) {
+    hpx(ctx, sx, 102, 10, 16, '#E8F2F8');
+  }
+  // Glazed teapots & cups
+  hpx(ctx, 342, 134, 16, 14, '#8CE0F5');
+  hpx(ctx, 372, 136, 12, 12, '#F5E49C');
+  hpx(ctx, 398, 134, 16, 14, '#B59CE8');
+
+  // 5. South gangplank exit
+  const exitHl = highlightedSpot === 'return_dock';
+  hRect(ctx, 224, 332, 64, 52, exitHl ? '#C98952' : '#965A2E', '#47250F');
+  hpx(ctx, 250, 358, 12, 4, '#F5D061');
+}

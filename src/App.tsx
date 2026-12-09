@@ -110,6 +110,9 @@ import {
   TEA_YARD_COLLIDERS,
   TEA_YARD_INTERACTABLES,
   TeaYardInteractId,
+  SEA_MARKET_COLLIDERS,
+  SEA_MARKET_INTERACTABLES,
+  SeaMarketInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
@@ -120,6 +123,7 @@ import {
   renderAncientTeaRuinsScene,
   renderMountainHotspringScene,
   renderTeaYardScene,
+  renderSeaMarketScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -247,6 +251,7 @@ function resolveStartTarget(): StartTarget {
     param === 'ancient_tea_ruins' ||
     param === 'mountain_hotspring' ||
     param === 'tea_yard' ||
+    param === 'sea_market' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -346,6 +351,8 @@ function collidesAt(
       ? MOUNTAIN_HOTSPRING_COLLIDERS
       : scene === 'tea_yard'
       ? TEA_YARD_COLLIDERS
+      : scene === 'sea_market'
+      ? SEA_MARKET_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -586,6 +593,7 @@ export default function App() {
   const pendingAncientTeaRuinsSpotRef = useRef<AncientTeaRuinsInteractId | null>(null);
   const pendingMountainHotspringSpotRef = useRef<MountainHotspringInteractId | null>(null);
   const pendingTeaYardSpotRef = useRef<TeaYardInteractId | null>(null);
+  const pendingSeaMarketSpotRef = useRef<SeaMarketInteractId | null>(null);
   const witheredTeaCountRef = useRef<number>(0);
   const finishedTeaCountRef = useRef<number>(0);
   const harvestedAncientTreesRef = useRef<Record<'ancient_tea_tree_1' | 'ancient_tea_tree_2', number | null>>({
@@ -1572,6 +1580,18 @@ export default function App() {
           player.y = 9.6;
           player.dir = 'up';
           showAreaBanner('茶室后院 · 晒茶坪');
+        } else if (nextScene === 'sea_market') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.4;
+          player.dir = 'up';
+          showAreaBanner('远海 · 海上之市');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -2086,6 +2106,30 @@ export default function App() {
           speaker: '旁白',
           text: '原木削制的小床铺着暖和的红格羊毛毯，与王教练脖子上那条鲜红围巾一样，让人看着就觉得暖融融的。',
           playerPortrait,
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
+  const interactSeaMarket = useCallback(
+    (spotId: SeaMarketInteractId) => {
+      if (spotId === 'return_dock') {
+        enterScene('dock');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'spice_stall') {
+        setDialogue({
+          speaker: '远洋香料商',
+          text: '“远道而来的客人！这船上有肉桂、豆蔻与海盐焦糖花茶，都是顺着季风从南洋带来的稀罕货！”',
+          isNarration: true,
+        });
+      } else if (spotId === 'teaware_stall') {
+        setDialogue({
+          speaker: '琉璃茶器商',
+          text: '“瞧瞧这只海蓝琉璃公道杯，在阳光下会折射出浪花般的光影，配你们茶谷的古树茶最合适不过！”',
           isNarration: true,
         });
       }
@@ -3809,6 +3853,19 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestSeaMarketSpot = (pxX: number, pxY: number): SeaMarketInteractId | null => {
+    let best: SeaMarketInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of SEA_MARKET_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestTeaYardSpot = (pxX: number, pxY: number): TeaYardInteractId | null => {
     let best: TeaYardInteractId | null = null;
     let bestDist = Infinity;
@@ -4650,6 +4707,11 @@ export default function App() {
       const spotId = findNearestTeaYardSpot(player.x, player.y);
       if (spotId) {
         interactTeaYard(spotId);
+      }
+    } else if (sceneRef.current === 'sea_market') {
+      const spotId = findNearestSeaMarketSpot(player.x, player.y);
+      if (spotId) {
+        interactSeaMarket(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5877,6 +5939,21 @@ export default function App() {
               pendingTeaYardSpotRef.current = null;
               interactTeaYard(spotId);
             }
+          } else if (activeScene === 'sea_market' && pendingSeaMarketSpotRef.current) {
+            const spot = SEA_MARKET_INTERACTABLES.find(
+              (s) => s.id === pendingSeaMarketSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingSeaMarketSpotRef.current = null;
+              interactSeaMarket(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6923,6 +7000,12 @@ export default function App() {
                 ? findNearestTeaYardSpot(player.x, player.y)
                 : null;
             renderTeaYardScene(ctx, timeSec, hlSpot);
+          } else if (sceneRef.current === 'sea_market') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestSeaMarketSpot(player.x, player.y)
+                : null;
+            renderSeaMarketScene(ctx, timeSec, hlSpot);
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -7313,6 +7396,13 @@ export default function App() {
     if (tx >= 1.5 && tx <= 2.85 && ty >= 7.65 && ty <= 9.35) return 'street_sign';
     if (tx >= 10.3 && tx <= 15.2 && ty >= 1.2 && ty <= 3.6) return 'bakery_shop';
     if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_street';
+    return null;
+  };
+
+  const getSeaMarketClickedSpot = (tx: number, ty: number): SeaMarketInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 9.6 && ty <= 11.8) return 'return_dock';
+    if (tx >= 2.4 && tx <= 6.0 && ty >= 3.4 && ty <= 6.0) return 'spice_stall';
+    if (tx >= 10.0 && tx <= 13.6 && ty >= 3.4 && ty <= 6.0) return 'teaware_stall';
     return null;
   };
 
@@ -8316,6 +8406,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'sea_market') {
+      const spotId = getSeaMarketClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = SEA_MARKET_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactSeaMarket(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingSeaMarketSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingSeaMarketSpotRef.current = null;
+      player.targetX = Math.max(1.6, Math.min(14.4, coords.tx));
+      player.targetY = Math.max(2.4, Math.min(10.4, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -8519,6 +8631,8 @@ export default function App() {
       setIsHoveringInteractive(getMountainHotspringClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'tea_yard') {
       setIsHoveringInteractive(getTeaYardClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'sea_market') {
+      setIsHoveringInteractive(getSeaMarketClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -8609,6 +8723,7 @@ export default function App() {
                 { id: 'ancient_tea_ruins', label: '古茶园遗迹' },
                 { id: 'mountain_hotspring', label: '山涧温泉' },
                 { id: 'tea_yard', label: '晒茶坪' },
+                { id: 'sea_market', label: '海上之市' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },
