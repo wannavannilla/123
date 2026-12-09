@@ -269,3 +269,70 @@ export function renderTownBookstoreScene(
   hRect(ctx, 228, 360, 56, 24, exitHl ? '#C98952' : '#965A2E', '#47250F');
   hpx(ctx, 250, 368, 12, 4, '#F5D061');
 }
+
+// ============================================================================
+// 3. Bakery Workshop (烘焙工坊 — 512x384 HIRES)
+// ============================================================================
+
+export function renderBakeryWorkshopScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  highlightedSpot: import('./expansionData').BakeryWorkshopInteractId | null
+) {
+  // 1. Warm cream & terracotta kitchen tile floor
+  hpx(ctx, 0, 0, 512, 384, '#3A2316');
+  for (let ty = 2; ty < 11; ty++) {
+    for (let tx = 1; tx < 15; tx++) {
+      const px = tx * 32;
+      const py = ty * 32;
+      const base = (tx + ty) % 2 === 0 ? '#E6D2B5' : '#C98963';
+      hpx(ctx, px, py, 32, 32, '#8F6A4A');
+      hpx(ctx, px + 1, py + 1, 30, 30, base);
+    }
+  }
+
+  // 2. North brick & timber wall (y: 0..78)
+  hpx(ctx, 32, 8, 448, 70, '#B55B42');
+  for (let by = 12; by < 74; by += 12) {
+    const offset = (by / 12) % 2 === 0 ? 0 : 12;
+    for (let bx = 34 + offset; bx < 470; bx += 24) {
+      hpx(ctx, bx, by, 20, 8, '#C96B4F');
+    }
+  }
+  hpx(ctx, 32, 74, 448, 6, '#5E3419');
+  hpx(ctx, 0, 0, 32, 384, '#472714');
+  hpx(ctx, 480, 0, 32, 384, '#472714');
+
+  // 3. Red-brick wood-fired oven (x: 198..314, y: 76..150)
+  const ovenHl = highlightedSpot === 'baking_oven';
+  hRect(ctx, 198, 76, 116, 74, '#A84B36', ovenHl ? '#F5D061' : '#4A1D13');
+  // Arched oven mouth with glowing embers
+  hRect(ctx, 228, 102, 56, 36, '#2B140E', '#5E271A');
+  const flicker = Math.round(Math.sin(time * 7) * 2);
+  hpx(ctx, 236, 122, 40, 10, '#FF7A29');
+  hpx(ctx, 242 + flicker, 114, 28, 10, '#FFD24C');
+
+  // 4. West mixing & kneading table (x: 64..180, y: 176..246)
+  const mixHl = highlightedSpot === 'mixing_table';
+  hRect(ctx, 64, 176, 116, 70, '#D9B382', mixHl ? '#F5D061' : '#6B4625');
+  // Dough ball & rolling pin
+  hRect(ctx, 92, 196, 26, 20, '#F5E6C4', '#B59B6B');
+  hpx(ctx, 130, 198, 30, 6, '#8F582E'); // rolling pin
+  hpx(ctx, 126, 199, 4, 4, '#593316');
+  hpx(ctx, 160, 199, 4, 4, '#593316');
+
+  // 5. East pastry display counter (x: 332..448, y: 176..246)
+  const counterHl = highlightedSpot === 'pastry_counter';
+  hRect(ctx, 332, 176, 116, 70, '#9E653A', counterHl ? '#F5D061' : '#472814');
+  hRect(ctx, 342, 184, 96, 40, '#CFE8F2', '#5C7B8A'); // glass case
+  // Pastries inside
+  hpx(ctx, 352, 198, 16, 12, '#E8A84A'); // croissant
+  hpx(ctx, 382, 196, 16, 14, '#F5E09E'); // milk pudding
+  hpx(ctx, 412, 198, 16, 12, '#D97B38'); // honey cake
+
+  // 6. South exit door
+  const exitHl = highlightedSpot === 'exit_street';
+  hRect(ctx, 224, 344, 64, 16, '#C97B4A', '#6B3B1E');
+  hRect(ctx, 228, 360, 56, 24, exitHl ? '#C98952' : '#965A2E', '#47250F');
+  hpx(ctx, 250, 368, 12, 4, '#F5D061');
+}

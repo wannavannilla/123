@@ -95,11 +95,15 @@ import {
   TOWN_BOOKSTORE_COLLIDERS,
   TOWN_BOOKSTORE_INTERACTABLES,
   TownBookstoreInteractId,
+  BAKERY_WORKSHOP_COLLIDERS,
+  BAKERY_WORKSHOP_INTERACTABLES,
+  BakeryWorkshopInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
   renderFlowerGreenhouseScene,
   renderTownBookstoreScene,
+  renderBakeryWorkshopScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -222,6 +226,7 @@ function resolveStartTarget(): StartTarget {
     param === 'lake_island' ||
     param === 'flower_greenhouse' ||
     param === 'town_bookstore' ||
+    param === 'bakery_workshop' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -311,6 +316,8 @@ function collidesAt(
       ? FLOWER_GREENHOUSE_COLLIDERS
       : scene === 'town_bookstore'
       ? TOWN_BOOKSTORE_COLLIDERS
+      : scene === 'bakery_workshop'
+      ? BAKERY_WORKSHOP_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -546,6 +553,10 @@ export default function App() {
   const pendingStreetEastSpotRef = useRef<StreetEastInteractId | null>(null);
   const pendingFlowerGreenhouseSpotRef = useRef<FlowerGreenhouseInteractId | null>(null);
   const pendingTownBookstoreSpotRef = useRef<TownBookstoreInteractId | null>(null);
+  const pendingBakeryWorkshopSpotRef = useRef<BakeryWorkshopInteractId | null>(null);
+  const eggCountRef = useRef<number>(2);
+  const honeyCountRef = useRef<number>(1);
+  const bakedPastryCountRef = useRef<number>(0);
   const greenhousePotStatesRef = useRef<Record<GreenhousePotId, GreenhousePotVisualState>>({
     camellia_spring: { wateredDay: null, harvestedDay: null },
     camellia_summer: { wateredDay: null, harvestedDay: null },
@@ -1460,6 +1471,18 @@ export default function App() {
           player.y = 9.8;
           player.dir = 'up';
           showAreaBanner('东街 · 小镇书屋');
+        } else if (nextScene === 'bakery_workshop') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.8;
+          player.dir = 'up';
+          showAreaBanner('西街 · 烘焙工坊');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -1703,13 +1726,7 @@ export default function App() {
           isNarration: true,
         });
       } else if (spotId === 'bakery_shop') {
-        playerRef.current.dir = 'up';
-        setDialogue({
-          speaker: '旁白',
-          text: '隔壁点心铺的条纹遮阳棚下飘来黄油与面包的香气，橱窗里摆满了刚出炉的金黄小点心。',
-          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
-          isNarration: true,
-        });
+        enterScene('bakery_workshop');
       }
     },
     [enterScene]
@@ -1981,6 +1998,71 @@ export default function App() {
       }
     },
     [enterScene]
+  );
+
+  const interactBakeryWorkshop = useCallback(
+    (spotId: BakeryWorkshopInteractId) => {
+      if (spotId === 'exit_street') {
+        enterScene('street');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'mixing_table') {
+        setDialogue({
+          speaker: '烘焙配方手札',
+          text: '“牧场鲜牛奶可制【鲜奶布丁】，散养鸡蛋可烤【金黄蛋挞】，野花蜜可淋出【蜂蜜松饼】。皆可端回茶屋作茶点！”',
+          isNarration: true,
+        });
+        return;
+      }
+      if (spotId === 'pastry_counter') {
+        setDialogue({
+          speaker: '点心展示柜',
+          text: `当前已烘焙茶点：${bakedPastryCountRef.current} 份。（背包余料：鸡蛋 ${eggCountRef.current} 枚、野花蜜 ${honeyCountRef.current} 罐）`,
+          isNarration: true,
+        });
+        return;
+      }
+      if (spotId === 'baking_oven') {
+        const freshIdx = milkBoxBottlesRef.current.findIndex((b) => !b.spoiled);
+        if (freshIdx !== -1) {
+          milkBoxBottlesRef.current.splice(freshIdx, 1);
+          setMilkBoxBottles([...milkBoxBottlesRef.current]);
+          bakedPastryCountRef.current += 1;
+          spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: `用牧场鲜牛奶烤好了一份香浓【鲜奶布丁】！已收好作为茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
+            isNarration: true,
+          });
+        } else if (eggCountRef.current > 0) {
+          eggCountRef.current -= 1;
+          bakedPastryCountRef.current += 1;
+          spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: `用牧场鸡蛋烤好了一份酥脆【金黄蛋挞】！已收好作为茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
+            isNarration: true,
+          });
+        } else if (honeyCountRef.current > 0) {
+          honeyCountRef.current -= 1;
+          bakedPastryCountRef.current += 1;
+          spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: `用野花蜜烤好了一份松软【蜂蜜松饼】！已收好作为茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
+            isNarration: true,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: '烤炉正暖，但手头暂时没有牧场鲜牛奶、鸡蛋或野花蜜了。去牧场看看吧！',
+            isNarration: true,
+          });
+        }
+      }
+    },
+    [enterScene, spawnParticle]
   );
 
   const interactTownBookstore = useCallback(
@@ -3419,6 +3501,22 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestBakeryWorkshopSpot = (
+    pxX: number,
+    pxY: number
+  ): BakeryWorkshopInteractId | null => {
+    let best: BakeryWorkshopInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of BAKERY_WORKSHOP_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestTownBookstoreSpot = (
     pxX: number,
     pxY: number
@@ -4158,6 +4256,11 @@ export default function App() {
       const spotId = findNearestTownBookstoreSpot(player.x, player.y);
       if (spotId) {
         interactTownBookstore(spotId);
+      }
+    } else if (sceneRef.current === 'bakery_workshop') {
+      const spotId = findNearestBakeryWorkshopSpot(player.x, player.y);
+      if (spotId) {
+        interactBakeryWorkshop(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5307,6 +5410,21 @@ export default function App() {
               pendingTownBookstoreSpotRef.current = null;
               interactTownBookstore(spotId);
             }
+          } else if (activeScene === 'bakery_workshop' && pendingBakeryWorkshopSpotRef.current) {
+            const spot = BAKERY_WORKSHOP_INTERACTABLES.find(
+              (s) => s.id === pendingBakeryWorkshopSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingBakeryWorkshopSpotRef.current = null;
+              interactBakeryWorkshop(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6305,6 +6423,12 @@ export default function App() {
                 ? findNearestTownBookstoreSpot(player.x, player.y)
                 : null;
             renderTownBookstoreScene(ctx, timeSec, hlSpot);
+          } else if (sceneRef.current === 'bakery_workshop') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestBakeryWorkshopSpot(player.x, player.y)
+                : null;
+            renderBakeryWorkshopScene(ctx, timeSec, hlSpot);
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -6695,6 +6819,17 @@ export default function App() {
     if (tx >= 1.5 && tx <= 2.85 && ty >= 7.65 && ty <= 9.35) return 'street_sign';
     if (tx >= 10.3 && tx <= 15.2 && ty >= 1.2 && ty <= 3.6) return 'bakery_shop';
     if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_street';
+    return null;
+  };
+
+  const getBakeryWorkshopClickedSpot = (
+    tx: number,
+    ty: number
+  ): BakeryWorkshopInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 10.6 && ty <= 12.0) return 'exit_street';
+    if (tx >= 6.2 && tx <= 9.8 && ty >= 2.4 && ty <= 4.8) return 'baking_oven';
+    if (tx >= 2.0 && tx <= 5.6 && ty >= 5.4 && ty <= 7.8) return 'mixing_table';
+    if (tx >= 10.4 && tx <= 14.0 && ty >= 5.4 && ty <= 7.8) return 'pastry_counter';
     return null;
   };
 
@@ -7531,6 +7666,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'bakery_workshop') {
+      const spotId = getBakeryWorkshopClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = BAKERY_WORKSHOP_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactBakeryWorkshop(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingBakeryWorkshopSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingBakeryWorkshopSpotRef.current = null;
+      player.targetX = Math.max(1.2, Math.min(14.8, coords.tx));
+      player.targetY = Math.max(2.6, Math.min(10.8, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -7724,6 +7881,8 @@ export default function App() {
       setIsHoveringInteractive(getFlowerGreenhouseClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'town_bookstore') {
       setIsHoveringInteractive(getTownBookstoreClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'bakery_workshop') {
+      setIsHoveringInteractive(getBakeryWorkshopClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -7809,6 +7968,7 @@ export default function App() {
                 { id: 'lake_island', label: '湖心岛' },
                 { id: 'flower_greenhouse', label: '花房温室' },
                 { id: 'town_bookstore', label: '小镇书屋' },
+                { id: 'bakery_workshop', label: '烘焙工坊' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },

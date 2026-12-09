@@ -179,3 +179,72 @@ export const TOWN_BOOKSTORE_INTERACTABLES: readonly TownBookstoreInteractSpot[] 
     interactRadius: 1.4,
   },
 ];
+
+// ============================================================================
+// 3. Bakery Workshop (烘焙工坊 — 512x384 HIRES, off street bakery_shop)
+// ============================================================================
+
+export type BakeryWorkshopInteractId =
+  | 'exit_street'
+  | 'baking_oven'
+  | 'mixing_table'
+  | 'pastry_counter';
+
+export interface BakeryWorkshopInteractSpot {
+  id: BakeryWorkshopInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const BAKERY_WORKSHOP_COLLIDERS: readonly ColliderRect[] = [
+  { x: 0.0, y: 0.0, w: 16.0, h: 2.5 }, // North brick wall
+  { x: 0.0, y: 0.0, w: 1.0, h: 12.0 }, // West wall
+  { x: 15.0, y: 0.0, w: 1.0, h: 12.0 }, // East wall
+  { x: 0.0, y: 11.2, w: 7.0, h: 0.8 },
+  { x: 9.0, y: 11.2, w: 7.0, h: 0.8 },
+
+  // Brick baking oven (north-center)
+  { x: 6.2, y: 2.5, w: 3.6, h: 2.2 },
+  // Mixing & kneading table (west)
+  { x: 2.0, y: 5.5, w: 3.6, h: 2.2 },
+  // Pastry display counter (east)
+  { x: 10.4, y: 5.5, w: 3.6, h: 2.2 },
+];
+
+export const BAKERY_WORKSHOP_INTERACTABLES: readonly BakeryWorkshopInteractSpot[] = [
+  {
+    id: 'exit_street',
+    name: '工坊木门',
+    actionHint: '返回西街',
+    interactX: 8.0,
+    interactY: 10.7,
+    interactRadius: 1.35,
+  },
+  {
+    id: 'baking_oven',
+    name: '红砖烤炉',
+    actionHint: '用牛奶/鸡蛋/蜂蜜烘焙茶点',
+    interactX: 8.0,
+    interactY: 5.2,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'mixing_table',
+    name: '揉面料理台',
+    actionHint: '查看烘焙配方',
+    interactX: 3.8,
+    interactY: 8.1,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'pastry_counter',
+    name: '点心展示柜',
+    actionHint: '查看已制作茶点',
+    interactX: 12.2,
+    interactY: 8.1,
+    interactRadius: 1.4,
+  },
+];
