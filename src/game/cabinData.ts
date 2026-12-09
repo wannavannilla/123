@@ -36,7 +36,8 @@ export function getSceneCanvasDimensions(scene: SceneId): { width: number; heigh
     scene === 'town_bookstore' ||
     scene === 'bakery_workshop' ||
     scene === 'lighthouse_island' ||
-    scene === 'ancient_tea_ruins'
+    scene === 'ancient_tea_ruins' ||
+    scene === 'mountain_hotspring'
   ) {
     return { width: HIRES_WIDTH, height: HIRES_HEIGHT };
   }
@@ -1043,7 +1044,8 @@ export type MountainValleyInteractId =
   | 'firewood_pile'
   | 'mail_lantern_post'
   | 'valley_overlook'
-  | 'west_deep_forest';
+  | 'west_deep_forest'
+  | 'north_hotspring';
 
 export interface MountainValleyInteractSpot {
   id: MountainValleyInteractId;
@@ -1060,6 +1062,13 @@ export const MOUNTAIN_VALLEY_INTERACTABLES: readonly MountainValleyInteractSpot[
     y: 11.1,
     radius: 1.45,
     promptYOffset: -22,
+  },
+  {
+    id: 'north_hotspring',
+    x: 12.2,
+    y: 4.8,
+    radius: 1.4,
+    promptYOffset: -24,
   },
   {
     id: 'wang_cabin_door',

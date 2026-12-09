@@ -104,6 +104,9 @@ import {
   ANCIENT_TEA_RUINS_COLLIDERS,
   ANCIENT_TEA_RUINS_INTERACTABLES,
   AncientTeaRuinsInteractId,
+  MOUNTAIN_HOTSPRING_COLLIDERS,
+  MOUNTAIN_HOTSPRING_INTERACTABLES,
+  MountainHotspringInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
@@ -112,6 +115,7 @@ import {
   renderBakeryWorkshopScene,
   renderLighthouseIslandScene,
   renderAncientTeaRuinsScene,
+  renderMountainHotspringScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -237,6 +241,7 @@ function resolveStartTarget(): StartTarget {
     param === 'bakery_workshop' ||
     param === 'lighthouse_island' ||
     param === 'ancient_tea_ruins' ||
+    param === 'mountain_hotspring' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -332,6 +337,8 @@ function collidesAt(
       ? LIGHTHOUSE_ISLAND_COLLIDERS
       : scene === 'ancient_tea_ruins'
       ? ANCIENT_TEA_RUINS_COLLIDERS
+      : scene === 'mountain_hotspring'
+      ? MOUNTAIN_HOTSPRING_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -570,6 +577,7 @@ export default function App() {
   const pendingBakeryWorkshopSpotRef = useRef<BakeryWorkshopInteractId | null>(null);
   const pendingLighthouseIslandSpotRef = useRef<LighthouseIslandInteractId | null>(null);
   const pendingAncientTeaRuinsSpotRef = useRef<AncientTeaRuinsInteractId | null>(null);
+  const pendingMountainHotspringSpotRef = useRef<MountainHotspringInteractId | null>(null);
   const harvestedAncientTreesRef = useRef<Record<'ancient_tea_tree_1' | 'ancient_tea_tree_2', number | null>>({
     ancient_tea_tree_1: null,
     ancient_tea_tree_2: null,
@@ -1528,6 +1536,18 @@ export default function App() {
           player.y = 6.75;
           player.dir = 'left';
           showAreaBanner('古茶园遗迹');
+        } else if (nextScene === 'mountain_hotspring') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.6;
+          player.dir = 'up';
+          showAreaBanner('山涧温泉');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -1832,6 +1852,10 @@ export default function App() {
         enterScene('deep_forest');
         return;
       }
+      if (spotId === 'north_hotspring') {
+        enterScene('mountain_hotspring');
+        return;
+      }
       if (spotId === 'wang_cabin_door') {
         enterScene('wang_cabin');
         return;
@@ -2043,6 +2067,45 @@ export default function App() {
       }
     },
     [enterScene]
+  );
+
+  const interactMountainHotspring = useCallback(
+    (spotId: MountainHotspringInteractId) => {
+      if (spotId === 'exit_mountain_valley') {
+        enterScene('mountain_valley');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'towel_rack') {
+        setDialogue({
+          speaker: '温泉告示',
+          text: '“山涧引自天然地热泉眼，傍晚或雨天泡汤最能驱散寒意、恢复体力，偶尔还能遇见刚练完拳的王教练。”',
+          isNarration: true,
+        });
+        return;
+      }
+      if (spotId === 'hotspring_pool') {
+        const { timeOfDay, weather } = cabinRef.current;
+        for (let i = 0; i < 8; i++) {
+          spawnParticle(8.0 * TILE_SIZE, 5.5 * TILE_SIZE, 'steam');
+        }
+        if (timeOfDay === 'sunset' || weather === 'rainy') {
+          setDialogue({
+            speaker: '王教练',
+            text: '“哈哈，你也挑这个点来泡汤啊！傍晚山风凉，下点小雨泡进热汤里，浑身筋骨都舒展开了——体力瞬间回满，明天继续精神满满！”',
+            npcId: 'wang',
+            npcPortrait: WANG_PORTRAIT_PATH,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: '温热的山泉水漫过肩头，水汽氤氲中听着远处山涧流水声，疲惫一扫而空，体力渐渐恢复了。',
+            isNarration: true,
+          });
+        }
+      }
+    },
+    [enterScene, spawnParticle]
   );
 
   const interactAncientTeaRuins = useCallback(
@@ -3628,6 +3691,22 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestMountainHotspringSpot = (
+    pxX: number,
+    pxY: number
+  ): MountainHotspringInteractId | null => {
+    let best: MountainHotspringInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of MOUNTAIN_HOTSPRING_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestAncientTeaRuinsSpot = (
     pxX: number,
     pxY: number
@@ -4430,6 +4509,11 @@ export default function App() {
       const spotId = findNearestAncientTeaRuinsSpot(player.x, player.y);
       if (spotId) {
         interactAncientTeaRuins(spotId);
+      }
+    } else if (sceneRef.current === 'mountain_hotspring') {
+      const spotId = findNearestMountainHotspringSpot(player.x, player.y);
+      if (spotId) {
+        interactMountainHotspring(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5624,6 +5708,24 @@ export default function App() {
               pendingAncientTeaRuinsSpotRef.current = null;
               interactAncientTeaRuins(spotId);
             }
+          } else if (
+            activeScene === 'mountain_hotspring' &&
+            pendingMountainHotspringSpotRef.current
+          ) {
+            const spot = MOUNTAIN_HOTSPRING_INTERACTABLES.find(
+              (s) => s.id === pendingMountainHotspringSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingMountainHotspringSpotRef.current = null;
+              interactMountainHotspring(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6652,6 +6754,18 @@ export default function App() {
               harvestedAncientTreesRef.current,
               hlSpot
             );
+          } else if (sceneRef.current === 'mountain_hotspring') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestMountainHotspringSpot(player.x, player.y)
+                : null;
+            renderMountainHotspringScene(
+              ctx,
+              timeSec,
+              cabin.timeOfDay,
+              cabin.weather,
+              hlSpot
+            );
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -7045,6 +7159,16 @@ export default function App() {
     return null;
   };
 
+  const getMountainHotspringClickedSpot = (
+    tx: number,
+    ty: number
+  ): MountainHotspringInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 10.2 && ty <= 12.0) return 'exit_mountain_valley';
+    if (tx >= 5.0 && tx <= 11.0 && ty >= 3.2 && ty <= 7.2) return 'hotspring_pool';
+    if (tx >= 11.8 && tx <= 14.0 && ty >= 4.4 && ty <= 6.2) return 'towel_rack';
+    return null;
+  };
+
   const getAncientTeaRuinsClickedSpot = (
     tx: number,
     ty: number
@@ -7145,6 +7269,7 @@ export default function App() {
   const getMountainValleyClickedSpot = (tx: number, ty: number): MountainValleyInteractId | null => {
     if (tx >= 6.8 && tx <= 9.2 && ty >= 10.0 && ty <= 12.0) return 'south_trail';
     if (tx >= 0.0 && tx <= 1.8 && ty >= 5.2 && ty <= 9.6) return 'west_deep_forest';
+    if (tx >= 11.4 && tx <= 13.4 && ty >= 3.6 && ty <= 5.4) return 'north_hotspring';
     if (tx >= 7.0 && tx <= 9.0 && ty >= 2.5 && ty <= 5.65) return 'wang_cabin_door';
     if (tx >= 3.0 && tx <= 4.8 && ty >= 4.2 && ty <= 5.6) return 'firewood_pile';
     if (tx >= 11.1 && tx <= 12.5 && ty >= 3.9 && ty <= 5.65) return 'mail_lantern_post';
@@ -7980,6 +8105,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'mountain_hotspring') {
+      const spotId = getMountainHotspringClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = MOUNTAIN_HOTSPRING_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactMountainHotspring(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingMountainHotspringSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingMountainHotspringSpotRef.current = null;
+      player.targetX = Math.max(1.6, Math.min(14.4, coords.tx));
+      player.targetY = Math.max(2.4, Math.min(10.6, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -8179,6 +8326,8 @@ export default function App() {
       setIsHoveringInteractive(getLighthouseIslandClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'ancient_tea_ruins') {
       setIsHoveringInteractive(getAncientTeaRuinsClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'mountain_hotspring') {
+      setIsHoveringInteractive(getMountainHotspringClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -8267,6 +8416,7 @@ export default function App() {
                 { id: 'bakery_workshop', label: '烘焙工坊' },
                 { id: 'lighthouse_island', label: '迷雾灯塔岛' },
                 { id: 'ancient_tea_ruins', label: '古茶园遗迹' },
+                { id: 'mountain_hotspring', label: '山涧温泉' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },

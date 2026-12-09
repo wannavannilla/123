@@ -394,3 +394,61 @@ export const ANCIENT_TEA_RUINS_INTERACTABLES: readonly AncientTeaRuinsInteractSp
     interactRadius: 1.45,
   },
 ];
+
+// ============================================================================
+// 6. Mountain Hot Spring (山涧温泉 — 512x384 HIRES, behind Wang's Cabin)
+// ============================================================================
+
+export type MountainHotspringInteractId =
+  | 'exit_mountain_valley'
+  | 'hotspring_pool'
+  | 'towel_rack';
+
+export interface MountainHotspringInteractSpot {
+  id: MountainHotspringInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const MOUNTAIN_HOTSPRING_COLLIDERS: readonly ColliderRect[] = [
+  { x: 0.0, y: 0.0, w: 16.0, h: 2.2 }, // North mountain cliff & waterfall
+  { x: 0.0, y: 0.0, w: 1.4, h: 12.0 }, // West bamboo fence
+  { x: 14.6, y: 0.0, w: 1.4, h: 12.0 }, // East bamboo fence
+  { x: 0.0, y: 10.8, w: 6.8, h: 1.2 },
+  { x: 9.2, y: 10.8, w: 6.8, h: 1.2 },
+
+  // Steaming hot spring pool (center)
+  { x: 5.0, y: 3.4, w: 6.0, h: 3.8 },
+  // Bamboo towel & bucket rack (east)
+  { x: 12.0, y: 4.5, w: 1.8, h: 1.6 },
+];
+
+export const MOUNTAIN_HOTSPRING_INTERACTABLES: readonly MountainHotspringInteractSpot[] = [
+  {
+    id: 'exit_mountain_valley',
+    name: '山石小径',
+    actionHint: '返回王教练木屋前',
+    interactX: 8.0,
+    interactY: 10.4,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'hotspring_pool',
+    name: '山涧温泉池',
+    actionHint: '泡汤歇息',
+    interactX: 8.0,
+    interactY: 7.6,
+    interactRadius: 1.5,
+  },
+  {
+    id: 'towel_rack',
+    name: '竹制木桶与浴巾架',
+    actionHint: '查看温泉告示',
+    interactX: 11.4,
+    interactY: 5.5,
+    interactRadius: 1.35,
+  },
+];

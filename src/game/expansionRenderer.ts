@@ -487,3 +487,66 @@ export function renderAncientTeaRuinsScene(
   drawTeaTree('ancient_tea_tree_1', 118, 154);
   drawTeaTree('ancient_tea_tree_2', 144, 270);
 }
+
+// ============================================================================
+// 6. Mountain Hot Spring (山涧温泉 — 512x384 HIRES)
+// ============================================================================
+
+export function renderMountainHotspringScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  timeOfDay: TimeOfDay,
+  weather: WeatherType,
+  highlightedSpot: import('./expansionData').MountainHotspringInteractId | null
+) {
+  // 1. Mossy alpine stone courtyard
+  hpx(ctx, 0, 0, 512, 384, '#476944');
+  for (let ty = 2; ty < 11; ty++) {
+    for (let tx = 1; tx < 15; tx++) {
+      if ((tx + ty) % 2 === 0) {
+        hpx(ctx, tx * 32 + 4, ty * 32 + 6, 12, 6, '#587D52');
+      }
+    }
+  }
+
+  // 2. North cliff & steaming spring waterfall
+  hpx(ctx, 0, 0, 512, 70, '#5A6163');
+  hpx(ctx, 240, 12, 32, 62, '#69C9E0');
+  const fallY = Math.round((time * 40) % 16);
+  hpx(ctx, 248, 16 + fallY, 6, 10, '#C7F5FF');
+  hpx(ctx, 258, 24 + fallY, 6, 10, '#C7F5FF');
+
+  // Bamboo privacy fences
+  hpx(ctx, 0, 0, 44, 384, '#6B7A3E');
+  hpx(ctx, 468, 0, 44, 384, '#6B7A3E');
+
+  // 3. Rock-rimmed steaming hot spring pool (x: 160..352, y: 108..230)
+  const poolHl = highlightedSpot === 'hotspring_pool';
+  hRect(ctx, 152, 102, 208, 134, '#7D8587', poolHl ? '#F5D061' : '#3C4245');
+  hRect(ctx, 168, 116, 176, 106, '#4CB8CC', '#2E7E91');
+  // Rising steam wisps
+  for (let i = 0; i < 4; i++) {
+    const sx = 195 + i * 38;
+    const sy = 140 - ((Math.round(time * 18) + i * 11) % 32);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.fillRect(sx, sy, 14, 10);
+  }
+
+  // Warm lantern glow at sunset/rainy
+  if (timeOfDay === 'sunset' || timeOfDay === 'night' || weather === 'rainy') {
+    ctx.fillStyle = 'rgba(255, 200, 110, 0.22)';
+    ctx.fillRect(130, 86, 40, 40);
+    hRect(ctx, 142, 96, 14, 18, '#FFD966', '#5C3A16');
+  }
+
+  // 4. Bamboo towel & bucket rack (x: 384..442, y: 144..196)
+  const rackHl = highlightedSpot === 'towel_rack';
+  hRect(ctx, 384, 144, 58, 52, '#9E7442', rackHl ? '#F5D061' : '#4D3316');
+  hRect(ctx, 394, 154, 18, 22, '#F2EFE6', '#9E9A8E'); // folded towel
+  hRect(ctx, 418, 162, 16, 18, '#B87A44', '#5C3819'); // wooden bucket
+
+  // 5. South stone path exit
+  const exitHl = highlightedSpot === 'exit_mountain_valley';
+  hRect(ctx, 224, 336, 64, 48, exitHl ? '#A3ACA8' : '#7E8784', '#3D4240');
+  hpx(ctx, 250, 360, 12, 4, '#F5D061');
+}
