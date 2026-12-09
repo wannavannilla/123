@@ -452,3 +452,72 @@ export const MOUNTAIN_HOTSPRING_INTERACTABLES: readonly MountainHotspringInterac
     interactRadius: 1.35,
   },
 ];
+
+// ============================================================================
+// 7. Tea Cabin Backyard / Drying Yard (茶室后院/晒茶坪 — 512x384 HIRES)
+// ============================================================================
+
+export type TeaYardInteractId =
+  | 'exit_tea_cabin'
+  | 'bamboo_trays'
+  | 'roasting_wok'
+  | 'winnowing_mill';
+
+export interface TeaYardInteractSpot {
+  id: TeaYardInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const TEA_YARD_COLLIDERS: readonly ColliderRect[] = [
+  { x: 0.0, y: 0.0, w: 16.0, h: 2.2 }, // North bamboo fence
+  { x: 0.0, y: 0.0, w: 1.2, h: 12.0 }, // West fence
+  { x: 14.8, y: 0.0, w: 1.2, h: 12.0 }, // East fence
+  { x: 0.0, y: 11.0, w: 6.8, h: 1.0 },
+  { x: 9.2, y: 11.0, w: 6.8, h: 1.0 },
+
+  // Bamboo drying trays (west)
+  { x: 2.2, y: 4.0, w: 3.4, h: 3.0 },
+  // Iron tea-roasting wok stove (center-north)
+  { x: 6.8, y: 3.0, w: 2.4, h: 2.0 },
+  // Wooden winnowing mill (east)
+  { x: 10.6, y: 4.2, w: 3.0, h: 2.4 },
+];
+
+export const TEA_YARD_INTERACTABLES: readonly TeaYardInteractSpot[] = [
+  {
+    id: 'exit_tea_cabin',
+    name: '茶室后门',
+    actionHint: '返回茶室一楼',
+    interactX: 8.0,
+    interactY: 10.5,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'bamboo_trays',
+    name: '晒茶竹匾',
+    actionHint: '摊青萎凋茶青',
+    interactX: 6.0,
+    interactY: 5.5,
+    interactRadius: 1.45,
+  },
+  {
+    id: 'roasting_wok',
+    name: '柴火炒茶锅',
+    actionHint: '杀青揉捻成茶',
+    interactX: 8.0,
+    interactY: 5.4,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'winnowing_mill',
+    name: '木制风车',
+    actionHint: '风选成品茶',
+    interactX: 10.1,
+    interactY: 5.6,
+    interactRadius: 1.4,
+  },
+];

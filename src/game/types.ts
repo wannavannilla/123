@@ -139,7 +139,8 @@ export type SceneId =
   | 'bakery_workshop'
   | 'lighthouse_island'
   | 'ancient_tea_ruins'
-  | 'mountain_hotspring';
+  | 'mountain_hotspring'
+  | 'tea_yard';
 
 export type MissingCowQuestPhase = 'locked' | 'given' | 'wang_agreed' | 'completed';
 

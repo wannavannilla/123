@@ -37,7 +37,8 @@ export function getSceneCanvasDimensions(scene: SceneId): { width: number; heigh
     scene === 'bakery_workshop' ||
     scene === 'lighthouse_island' ||
     scene === 'ancient_tea_ruins' ||
-    scene === 'mountain_hotspring'
+    scene === 'mountain_hotspring' ||
+    scene === 'tea_yard'
   ) {
     return { width: HIRES_WIDTH, height: HIRES_HEIGHT };
   }

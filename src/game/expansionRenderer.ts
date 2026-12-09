@@ -550,3 +550,63 @@ export function renderMountainHotspringScene(
   hRect(ctx, 224, 336, 64, 48, exitHl ? '#A3ACA8' : '#7E8784', '#3D4240');
   hpx(ctx, 250, 360, 12, 4, '#F5D061');
 }
+
+// ============================================================================
+// 7. Tea Cabin Backyard / Drying Yard (茶室后院/晒茶坪 — 512x384 HIRES)
+// ============================================================================
+
+export function renderTeaYardScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  highlightedSpot: import('./expansionData').TeaYardInteractId | null
+) {
+  // 1. Sunlit stone-paved tea drying courtyard
+  hpx(ctx, 0, 0, 512, 384, '#567846');
+  for (let ty = 2; ty < 11; ty++) {
+    for (let tx = 1; tx < 15; tx++) {
+      const px = tx * 32;
+      const py = ty * 32;
+      hpx(ctx, px, py, 32, 32, '#8B8778');
+      hpx(ctx, px + 1, py + 1, 30, 30, (tx + ty) % 2 === 0 ? '#B5AF9E' : '#A8A291');
+    }
+  }
+
+  // Bamboo courtyard fence
+  hpx(ctx, 0, 0, 512, 70, '#5A7339');
+  hpx(ctx, 0, 0, 38, 384, '#4C6330');
+  hpx(ctx, 474, 0, 38, 384, '#4C6330');
+
+  // 2. Bamboo drying trays (x: 70..178, y: 128..224)
+  const trayHl = highlightedSpot === 'bamboo_trays';
+  hRect(ctx, 70, 128, 108, 96, '#C9A25B', trayHl ? '#F5D061' : '#6E5023');
+  // Two round/oval bamboo sieves with green tea leaves
+  hRect(ctx, 82, 140, 38, 34, '#D9B671', '#7A5928');
+  hpx(ctx, 88, 146, 26, 22, '#4E9448');
+  hRect(ctx, 128, 140, 38, 34, '#D9B671', '#7A5928');
+  hpx(ctx, 134, 146, 26, 22, '#62A85A');
+  hRect(ctx, 105, 180, 38, 34, '#D9B671', '#7A5928');
+  hpx(ctx, 111, 186, 26, 22, '#3D7D3B');
+
+  // 3. Iron tea-roasting wok stove (x: 218..294, y: 96..160)
+  const wokHl = highlightedSpot === 'roasting_wok';
+  hRect(ctx, 218, 96, 76, 64, '#8A4E3B', wokHl ? '#F5D061' : '#402016');
+  hRect(ctx, 232, 104, 48, 36, '#33383B', '#1C1F21'); // iron wok
+  hpx(ctx, 240, 112, 32, 20, '#588C46'); // roasting tea leaves
+  // Ember glow below
+  hpx(ctx, 244, 148, 24, 8, '#FF7A29');
+
+  // 4. Wooden winnowing mill (x: 340..436, y: 134..210)
+  const millHl = highlightedSpot === 'winnowing_mill';
+  hRect(ctx, 340, 134, 96, 76, '#9E653A', millHl ? '#F5D061' : '#472814');
+  // Spinning fan blades
+  const bladePhase = Math.round(time * 4) % 2;
+  hRect(ctx, 356, 148, 36, 36, '#7A4A28', '#3B200E');
+  hpx(ctx, bladePhase === 0 ? 372 : 360, bladePhase === 0 ? 152 : 164, bladePhase === 0 ? 4 : 28, bladePhase === 0 ? 28 : 4, '#E8C684');
+  // Hopper
+  hRect(ctx, 398, 142, 28, 20, '#B87A44', '#5C3819');
+
+  // 5. South exit door back to Tea Cabin 1F
+  const exitHl = highlightedSpot === 'exit_tea_cabin';
+  hRect(ctx, 224, 344, 64, 40, exitHl ? '#C98952' : '#965A2E', '#47250F');
+  hpx(ctx, 250, 364, 12, 4, '#F5D061');
+}

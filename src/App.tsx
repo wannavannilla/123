@@ -107,6 +107,9 @@ import {
   MOUNTAIN_HOTSPRING_COLLIDERS,
   MOUNTAIN_HOTSPRING_INTERACTABLES,
   MountainHotspringInteractId,
+  TEA_YARD_COLLIDERS,
+  TEA_YARD_INTERACTABLES,
+  TeaYardInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
@@ -116,6 +119,7 @@ import {
   renderLighthouseIslandScene,
   renderAncientTeaRuinsScene,
   renderMountainHotspringScene,
+  renderTeaYardScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -242,6 +246,7 @@ function resolveStartTarget(): StartTarget {
     param === 'lighthouse_island' ||
     param === 'ancient_tea_ruins' ||
     param === 'mountain_hotspring' ||
+    param === 'tea_yard' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -339,6 +344,8 @@ function collidesAt(
       ? ANCIENT_TEA_RUINS_COLLIDERS
       : scene === 'mountain_hotspring'
       ? MOUNTAIN_HOTSPRING_COLLIDERS
+      : scene === 'tea_yard'
+      ? TEA_YARD_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -578,6 +585,9 @@ export default function App() {
   const pendingLighthouseIslandSpotRef = useRef<LighthouseIslandInteractId | null>(null);
   const pendingAncientTeaRuinsSpotRef = useRef<AncientTeaRuinsInteractId | null>(null);
   const pendingMountainHotspringSpotRef = useRef<MountainHotspringInteractId | null>(null);
+  const pendingTeaYardSpotRef = useRef<TeaYardInteractId | null>(null);
+  const witheredTeaCountRef = useRef<number>(0);
+  const finishedTeaCountRef = useRef<number>(0);
   const harvestedAncientTreesRef = useRef<Record<'ancient_tea_tree_1' | 'ancient_tea_tree_2', number | null>>({
     ancient_tea_tree_1: null,
     ancient_tea_tree_2: null,
@@ -1548,6 +1558,18 @@ export default function App() {
           player.y = 9.6;
           player.dir = 'up';
           showAreaBanner('山涧温泉');
+        } else if (nextScene === 'tea_yard') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.6;
+          player.dir = 'up';
+          showAreaBanner('茶室后院 · 晒茶坪');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -2067,6 +2089,60 @@ export default function App() {
       }
     },
     [enterScene]
+  );
+
+  const interactTeaYard = useCallback(
+    (spotId: TeaYardInteractId) => {
+      if (spotId === 'exit_tea_cabin') {
+        enterScene('tea_cabin');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'bamboo_trays') {
+        if (freshTeaLeafCountRef.current > 0) {
+          const count = freshTeaLeafCountRef.current;
+          freshTeaLeafCountRef.current = 0;
+          witheredTeaCountRef.current += count;
+          spawnParticle(4.2 * TILE_SIZE, 5.0 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: `将 ${count} 份古树茶青均匀摊在竹匾上晒青萎凋，散发出一阵清冽的青草茶香！（待炒制茶青：${witheredTeaCountRef.current} 份）`,
+            isNarration: true,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: `竹匾上干爽洁净。去深山「古茶园遗迹」采些野生古树茶青再来摊青吧！（待炒制：${witheredTeaCountRef.current} 份，成品茶：${finishedTeaCountRef.current} 份）`,
+            isNarration: true,
+          });
+        }
+      } else if (spotId === 'roasting_wok') {
+        if (witheredTeaCountRef.current > 0) {
+          const count = witheredTeaCountRef.current;
+          witheredTeaCountRef.current = 0;
+          finishedTeaCountRef.current += count;
+          spawnParticle(8.0 * TILE_SIZE, 4.0 * TILE_SIZE, 'steam');
+          setDialogue({
+            speaker: '旁白',
+            text: `柴火旺起，双手在铁锅中反复杀青揉捻，${count} 份萎凋茶青化作了醇香的【古树成品茶】！（现有成品茶：${finishedTeaCountRef.current} 份）`,
+            isNarration: true,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: '柴火炒茶锅还温热着，先把茶青放在竹匾上摊青萎凋再来炒制吧！',
+            isNarration: true,
+          });
+        }
+      } else if (spotId === 'winnowing_mill') {
+        setDialogue({
+          speaker: '木制风车',
+          text: `摇动风车扇叶，将茶梗与碎末筛净。当前茶屋已存有【古树成品茶】${finishedTeaCountRef.current} 份，随时可在茶室冲泡！`,
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene, spawnParticle]
   );
 
   const interactMountainHotspring = useCallback(
@@ -3691,6 +3767,19 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestTeaYardSpot = (pxX: number, pxY: number): TeaYardInteractId | null => {
+    let best: TeaYardInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of TEA_YARD_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestMountainHotspringSpot = (
     pxX: number,
     pxY: number
@@ -4514,6 +4603,11 @@ export default function App() {
       const spotId = findNearestMountainHotspringSpot(player.x, player.y);
       if (spotId) {
         interactMountainHotspring(spotId);
+      }
+    } else if (sceneRef.current === 'tea_yard') {
+      const spotId = findNearestTeaYardSpot(player.x, player.y);
+      if (spotId) {
+        interactTeaYard(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5726,6 +5820,21 @@ export default function App() {
               pendingMountainHotspringSpotRef.current = null;
               interactMountainHotspring(spotId);
             }
+          } else if (activeScene === 'tea_yard' && pendingTeaYardSpotRef.current) {
+            const spot = TEA_YARD_INTERACTABLES.find(
+              (s) => s.id === pendingTeaYardSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingTeaYardSpotRef.current = null;
+              interactTeaYard(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6766,6 +6875,12 @@ export default function App() {
               cabin.weather,
               hlSpot
             );
+          } else if (sceneRef.current === 'tea_yard') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestTeaYardSpot(player.x, player.y)
+                : null;
+            renderTeaYardScene(ctx, timeSec, hlSpot);
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -7156,6 +7271,14 @@ export default function App() {
     if (tx >= 1.5 && tx <= 2.85 && ty >= 7.65 && ty <= 9.35) return 'street_sign';
     if (tx >= 10.3 && tx <= 15.2 && ty >= 1.2 && ty <= 3.6) return 'bakery_shop';
     if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_street';
+    return null;
+  };
+
+  const getTeaYardClickedSpot = (tx: number, ty: number): TeaYardInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 10.2 && ty <= 12.0) return 'exit_tea_cabin';
+    if (tx >= 2.2 && tx <= 5.6 && ty >= 4.0 && ty <= 7.0) return 'bamboo_trays';
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 3.0 && ty <= 5.0) return 'roasting_wok';
+    if (tx >= 10.6 && tx <= 13.6 && ty >= 4.2 && ty <= 6.6) return 'winnowing_mill';
     return null;
   };
 
@@ -8127,6 +8250,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'tea_yard') {
+      const spotId = getTeaYardClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = TEA_YARD_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactTeaYard(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingTeaYardSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingTeaYardSpotRef.current = null;
+      player.targetX = Math.max(1.4, Math.min(14.6, coords.tx));
+      player.targetY = Math.max(2.4, Math.min(10.6, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -8328,6 +8473,8 @@ export default function App() {
       setIsHoveringInteractive(getAncientTeaRuinsClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'mountain_hotspring') {
       setIsHoveringInteractive(getMountainHotspringClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'tea_yard') {
+      setIsHoveringInteractive(getTeaYardClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -8417,6 +8564,7 @@ export default function App() {
                 { id: 'lighthouse_island', label: '迷雾灯塔岛' },
                 { id: 'ancient_tea_ruins', label: '古茶园遗迹' },
                 { id: 'mountain_hotspring', label: '山涧温泉' },
+                { id: 'tea_yard', label: '晒茶坪' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },
