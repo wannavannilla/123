@@ -596,6 +596,8 @@ export default function App() {
   const eggCountRef = useRef<number>(2);
   const honeyCountRef = useRef<number>(1);
   const bakedPastryCountRef = useRef<number>(0);
+  const lastEggHarvestDayRef = useRef<number>(-1);
+  const lastHoneyHarvestDayRef = useRef<number>(-1);
   const greenhousePotStatesRef = useRef<Record<GreenhousePotId, GreenhousePotVisualState>>({
     camellia_spring: { wateredDay: null, harvestedDay: null },
     camellia_summer: { wateredDay: null, harvestedDay: null },
@@ -3009,6 +3011,46 @@ export default function App() {
         keysRef.current.clear();
         setFishingSource('pasture');
         setFishingQteOpen(true);
+        return;
+      }
+      if (spotId === 'chicken_coop') {
+        const day = cabinRef.current.dayCount;
+        if (lastEggHarvestDayRef.current !== day) {
+          lastEggHarvestDayRef.current = day;
+          eggCountRef.current += 2;
+          spawnParticle(13.6 * TILE_SIZE, 5.2 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: `散养母鸡咯咯叫着让开了窝，你收获了 2 枚温热的【牧场鸡蛋】！（当前持有：${eggCountRef.current} 枚，可去西街烘焙工坊制作茶点）`,
+            isNarration: true,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: '今天的鸡蛋已经收完啦，母鸡们正在草地上悠闲啄食，明天再来吧。',
+            isNarration: true,
+          });
+        }
+        return;
+      }
+      if (spotId === 'beehive_box') {
+        const day = cabinRef.current.dayCount;
+        if (lastHoneyHarvestDayRef.current !== day) {
+          lastHoneyHarvestDayRef.current = day;
+          honeyCountRef.current += 1;
+          spawnParticle(13.6 * TILE_SIZE, 8.0 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: `打开木质蜂箱，采集了 1 罐金黄清甜的【野花蜜】！（当前持有：${honeyCountRef.current} 罐，可去西街烘焙工坊制作茶点）`,
+            isNarration: true,
+          });
+        } else {
+          setDialogue({
+            speaker: '旁白',
+            text: '蜜蜂们还在辛勤采蜜，今天已经取过野花蜜了，明天再来收获吧。',
+            isNarration: true,
+          });
+        }
         return;
       }
       if (spotId === 'fishing_board') {
@@ -7371,6 +7413,8 @@ export default function App() {
     if (tx >= 10.6 && tx <= 14.5 && ty >= 2.9 && ty <= 4.5) return 'hay_bales';
     if (tx >= 1.4 && tx <= 4.8 && ty >= 8.2 && ty <= 10.3) return 'fishing_pond';
     if (tx >= 6.0 && tx <= 7.65 && ty >= 8.35 && ty <= 10.05) return 'fishing_board';
+    if (tx >= 12.6 && tx <= 15.0 && ty >= 4.4 && ty <= 6.8) return 'chicken_coop';
+    if (tx >= 12.6 && tx <= 15.0 && ty >= 7.2 && ty <= 9.6) return 'beehive_box';
     if (
       (tx >= 4.2 && tx <= 6.2 && ty >= 6.3 && ty <= 7.8) ||
       (tx >= 10.5 && tx <= 12.3 && ty >= 6.8 && ty <= 8.2)

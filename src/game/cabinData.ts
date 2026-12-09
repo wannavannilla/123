@@ -822,7 +822,9 @@ export type PastureInteractId =
   | 'dairy_cow'
   | 'hay_bales'
   | 'fishing_pond'
-  | 'fishing_board';
+  | 'fishing_board'
+  | 'chicken_coop'
+  | 'beehive_box';
 
 export interface PastureInteractSpot {
   id: PastureInteractId;
@@ -839,6 +841,20 @@ export const PASTURE_INTERACTABLES: readonly PastureInteractSpot[] = [
     y: 2.85,
     radius: 1.45,
     promptYOffset: -22,
+  },
+  {
+    id: 'chicken_coop',
+    x: 13.6,
+    y: 5.6,
+    radius: 1.4,
+    promptYOffset: -24,
+  },
+  {
+    id: 'beehive_box',
+    x: 13.6,
+    y: 8.4,
+    radius: 1.4,
+    promptYOffset: -24,
   },
   {
     id: 'barn_door',
