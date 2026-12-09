@@ -133,7 +133,8 @@ export type SceneId =
   | 'wang_cabin'
   | 'dock'
   | 'deep_forest'
-  | 'lake_island';
+  | 'lake_island'
+  | 'flower_greenhouse';
 
 export type MissingCowQuestPhase = 'locked' | 'given' | 'wang_agreed' | 'completed';
 

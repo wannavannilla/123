@@ -87,6 +87,16 @@ import { FishingQteModal } from './components/FishingQteModal';
 import { JiaozhuTradeModal } from './components/JiaozhuTradeModal';
 import { MangaIntroCutscene } from './components/MangaIntroCutscene';
 import { MilkBoxModal } from './components/MilkBoxModal';
+import {
+  FLOWER_GREENHOUSE_COLLIDERS,
+  FLOWER_GREENHOUSE_INTERACTABLES,
+  FlowerGreenhouseInteractId,
+  GreenhousePotId,
+} from './game/expansionData';
+import {
+  GreenhousePotVisualState,
+  renderFlowerGreenhouseScene,
+} from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
 import { SuanniaoInteractModal } from './components/SuanniaoInteractModal';
@@ -206,6 +216,7 @@ function resolveStartTarget(): StartTarget {
     param === 'dock' ||
     param === 'deep_forest' ||
     param === 'lake_island' ||
+    param === 'flower_greenhouse' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -291,6 +302,8 @@ function collidesAt(
       ? DEEP_FOREST_COLLIDERS
       : scene === 'lake_island'
       ? LAKE_ISLAND_COLLIDERS
+      : scene === 'flower_greenhouse'
+      ? FLOWER_GREENHOUSE_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -524,6 +537,15 @@ export default function App() {
   const pendingCourtyardSpotRef = useRef<CourtyardInteractId | null>(null);
   const pendingStreetSpotRef = useRef<StreetInteractId | null>(null);
   const pendingStreetEastSpotRef = useRef<StreetEastInteractId | null>(null);
+  const pendingFlowerGreenhouseSpotRef = useRef<FlowerGreenhouseInteractId | null>(null);
+  const greenhousePotStatesRef = useRef<Record<GreenhousePotId, GreenhousePotVisualState>>({
+    camellia_spring: { wateredDay: null, harvestedDay: null },
+    camellia_summer: { wateredDay: null, harvestedDay: null },
+    camellia_autumn: { wateredDay: null, harvestedDay: null },
+    camellia_winter: { wateredDay: null, harvestedDay: null },
+    herb_mint: { wateredDay: null, harvestedDay: null },
+    herb_rosemary: { wateredDay: null, harvestedDay: null },
+  });
   const pendingDockSpotRef = useRef<DockInteractId | null>(null);
   const pendingDeepForestSpotRef = useRef<DeepForestInteractId | null>(null);
   const pendingLakeIslandSpotRef = useRef<LakeIslandInteractId | null>(null);
@@ -1406,6 +1428,18 @@ export default function App() {
           player.dir = 'up';
           wangCabinNpcRef.current.dir = WANG_CABIN_NPC_SPAWN.dir;
           showAreaBanner('山谷木屋 · 室内');
+        } else if (nextScene === 'flower_greenhouse') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.8;
+          player.dir = 'up';
+          showAreaBanner('东街 · 花房温室');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -1422,6 +1456,10 @@ export default function App() {
             player.x = 14.35;
             player.y = 6.75;
             player.dir = 'left';
+          } else if (prevScene === 'flower_greenhouse') {
+            player.x = 6.65;
+            player.y = 4.45;
+            player.dir = 'down';
           } else {
             player.x = 1.45;
             player.y = 6.75;
@@ -1921,6 +1959,72 @@ export default function App() {
     [enterScene]
   );
 
+  const interactFlowerGreenhouse = useCallback(
+    (spotId: FlowerGreenhouseInteractId) => {
+      if (spotId === 'exit_street_east') {
+        enterScene('street_east');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'watering_station') {
+        playerRef.current.dir = 'up';
+        setDialogue({
+          speaker: '花房照料指南',
+          text: '温室里培植着四季茶花与清凉香草。先为盆栽浇水润土，待花叶舒展后再轻手采摘；每日清晨都会重新抽芽。',
+          isNarration: true,
+        });
+        return;
+      }
+      const potNames: Record<GreenhousePotId, { name: string; item: string }> = {
+        camellia_spring: { name: '春·绯色茶花', item: '绯色茶花' },
+        camellia_summer: { name: '夏·白玉茶花', item: '白玉茶花' },
+        camellia_autumn: { name: '秋·金蕊茶花', item: '金蕊茶花' },
+        camellia_winter: { name: '冬·雪瓣茶花', item: '雪瓣茶花' },
+        herb_mint: { name: '清凉薄荷盆栽', item: '鲜薄荷叶' },
+        herb_rosemary: { name: '迷迭香盆栽', item: '迷迭香枝' },
+      };
+      const info = potNames[spotId];
+      const day = cabinRef.current.dayCount;
+      const st = greenhousePotStatesRef.current[spotId];
+      if (st.wateredDay !== day) {
+        st.wateredDay = day;
+        soundEngine.playClick();
+        const spot = FLOWER_GREENHOUSE_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          for (let i = 0; i < 6; i++) {
+            spawnParticle(spot.interactX * TILE_SIZE, (spot.interactY - 0.5) * TILE_SIZE, 'water');
+          }
+        }
+        setDialogue({
+          speaker: '旁白',
+          text: `为【${info.name}】浇了清泉水，花叶舒展开来，散发着淡淡幽香！再次互动即可采摘【${info.item}】。`,
+          isNarration: true,
+        });
+      } else if (st.harvestedDay !== day) {
+        st.harvestedDay = day;
+        soundEngine.playClick();
+        const spot = FLOWER_GREENHOUSE_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          for (let i = 0; i < 6; i++) {
+            spawnParticle(spot.interactX * TILE_SIZE, (spot.interactY - 0.5) * TILE_SIZE, 'sparkle');
+          }
+        }
+        setDialogue({
+          speaker: '旁白',
+          text: `轻手采摘了一束新鲜的【${info.item}】！可以带回茶屋泡制花茶或点缀茶席。`,
+          isNarration: true,
+        });
+      } else {
+        setDialogue({
+          speaker: '旁白',
+          text: `今天已经采摘过【${info.name}】了，让它好好吸收温室的阳光，明天再来照料吧。`,
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene, spawnParticle]
+  );
+
   const interactStreetEast = useCallback(
     (spotId: StreetEastInteractId) => {
       if (spotId === 'west_street') {
@@ -1933,6 +2037,10 @@ export default function App() {
       }
       if (spotId === 'south_pasture') {
         enterScene('pasture');
+        return;
+      }
+      if (spotId === 'enter_greenhouse') {
+        enterScene('flower_greenhouse');
         return;
       }
       soundEngine.playClick();
@@ -3253,6 +3361,22 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestFlowerGreenhouseSpot = (
+    pxX: number,
+    pxY: number
+  ): FlowerGreenhouseInteractId | null => {
+    let best: FlowerGreenhouseInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of FLOWER_GREENHOUSE_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestCourtyardSpot = (pxX: number, pxY: number): CourtyardInteractId | null => {
     let best: CourtyardInteractId | null = null;
     let bestDist = Infinity;
@@ -3950,6 +4074,11 @@ export default function App() {
       const spotId = findNearestLakeIslandSpot(player.x, player.y);
       if (spotId) {
         interactLakeIsland(spotId);
+      }
+    } else if (sceneRef.current === 'flower_greenhouse') {
+      const spotId = findNearestFlowerGreenhouseSpot(player.x, player.y);
+      if (spotId) {
+        interactFlowerGreenhouse(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5069,6 +5198,21 @@ export default function App() {
               pendingLakeIslandSpotRef.current = null;
               interactLakeIsland(spotId);
             }
+          } else if (activeScene === 'flower_greenhouse' && pendingFlowerGreenhouseSpotRef.current) {
+            const spot = FLOWER_GREENHOUSE_INTERACTABLES.find(
+              (s) => s.id === pendingFlowerGreenhouseSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingFlowerGreenhouseSpotRef.current = null;
+              interactFlowerGreenhouse(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6047,6 +6191,20 @@ export default function App() {
               cabin,
               suanniaoRef.current
             );
+          } else if (sceneRef.current === 'flower_greenhouse') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestFlowerGreenhouseSpot(player.x, player.y)
+                : null;
+            renderFlowerGreenhouseScene(
+              ctx,
+              timeSec,
+              cabin.timeOfDay,
+              cabin.weather,
+              cabin.dayCount,
+              greenhousePotStatesRef.current,
+              hlSpot
+            );
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -6440,10 +6598,26 @@ export default function App() {
     return null;
   };
 
+  const getFlowerGreenhouseClickedSpot = (
+    tx: number,
+    ty: number
+  ): FlowerGreenhouseInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 10.6 && ty <= 12.0) return 'exit_street_east';
+    if (tx >= 6.7 && tx <= 9.3 && ty >= 2.6 && ty <= 4.6) return 'watering_station';
+    if (tx >= 1.8 && tx <= 5.2 && ty >= 3.6 && ty <= 5.6) return 'camellia_spring';
+    if (tx >= 1.8 && tx <= 5.2 && ty >= 5.7 && ty <= 7.6) return 'camellia_summer';
+    if (tx >= 6.3 && tx <= 8.0 && ty >= 6.1 && ty <= 8.2) return 'camellia_autumn';
+    if (tx >= 8.0 && tx <= 9.7 && ty >= 6.1 && ty <= 8.2) return 'camellia_winter';
+    if (tx >= 10.8 && tx <= 14.2 && ty >= 3.6 && ty <= 5.6) return 'herb_mint';
+    if (tx >= 10.8 && tx <= 14.2 && ty >= 5.7 && ty <= 7.6) return 'herb_rosemary';
+    return null;
+  };
+
   const getStreetEastClickedSpot = (tx: number, ty: number): StreetEastInteractId | null => {
     if (tx >= 0.0 && tx <= 2.0 && ty >= 4.4 && ty <= 9.2) return 'west_street';
     if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_dock';
     if (tx >= 2.2 && tx <= 5.6 && ty >= 1.8 && ty <= 4.1) return 'flower_stall';
+    if (tx >= 5.7 && tx <= 7.6 && ty >= 1.8 && ty <= 4.1) return 'enter_greenhouse';
     if (tx >= 7.9 && tx <= 10.6 && ty >= 2.8 && ty <= 4.6) return 'fountain';
     if (tx >= 12.2 && tx <= 14.6 && ty >= 2.1 && ty <= 4.1) return 'postbox';
     if (tx >= 6.8 && tx <= 9.2 && ty >= 9.6 && ty <= 12.0) return 'south_pasture';
@@ -7201,6 +7375,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'flower_greenhouse') {
+      const spotId = getFlowerGreenhouseClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = FLOWER_GREENHOUSE_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactFlowerGreenhouse(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingFlowerGreenhouseSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingFlowerGreenhouseSpotRef.current = null;
+      player.targetX = Math.max(1.2, Math.min(14.8, coords.tx));
+      player.targetY = Math.max(2.5, Math.min(10.8, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -7390,6 +7586,8 @@ export default function App() {
       setIsHoveringInteractive(getDeepForestClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'lake_island') {
       setIsHoveringInteractive(getLakeIslandClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'flower_greenhouse') {
+      setIsHoveringInteractive(getFlowerGreenhouseClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -7473,6 +7671,7 @@ export default function App() {
                 { id: 'street_east', label: '下段街道' },
                 { id: 'dock', label: '船坞' },
                 { id: 'lake_island', label: '湖心岛' },
+                { id: 'flower_greenhouse', label: '花房温室' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },
