@@ -110,3 +110,72 @@ export const FLOWER_GREENHOUSE_INTERACTABLES: readonly FlowerGreenhouseInteractS
     interactRadius: 1.35,
   },
 ];
+
+// ============================================================================
+// 2. Town Bookstore (小镇书屋 — 512x384 HIRES, off street_east postbox/bookstore)
+// ============================================================================
+
+export type TownBookstoreInteractId =
+  | 'exit_street_east'
+  | 'town_chronicle'
+  | 'local_almanac'
+  | 'maritime_log';
+
+export interface TownBookstoreInteractSpot {
+  id: TownBookstoreInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const TOWN_BOOKSTORE_COLLIDERS: readonly ColliderRect[] = [
+  { x: 0.0, y: 0.0, w: 16.0, h: 2.5 }, // North bookshelves
+  { x: 0.0, y: 0.0, w: 1.2, h: 12.0 }, // West bookshelf wall
+  { x: 14.8, y: 0.0, w: 1.2, h: 12.0 }, // East bookshelf wall
+  { x: 0.0, y: 11.2, w: 7.0, h: 0.8 }, // South-west wall
+  { x: 9.0, y: 11.2, w: 7.0, h: 0.8 }, // South-east wall
+
+  // Left reading table
+  { x: 2.4, y: 4.5, w: 3.0, h: 2.0 },
+  // Center display lectern (Town Chronicle)
+  { x: 6.8, y: 3.4, w: 2.4, h: 1.5 },
+  // Right reading table
+  { x: 10.6, y: 4.5, w: 3.0, h: 2.0 },
+];
+
+export const TOWN_BOOKSTORE_INTERACTABLES: readonly TownBookstoreInteractSpot[] = [
+  {
+    id: 'exit_street_east',
+    name: '书屋木门',
+    actionHint: '返回东街',
+    interactX: 8.0,
+    interactY: 10.7,
+    interactRadius: 1.35,
+  },
+  {
+    id: 'town_chronicle',
+    name: '《茶谷镇志》',
+    actionHint: '翻阅镇志',
+    interactX: 8.0,
+    interactY: 5.3,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'local_almanac',
+    name: '《地方风物图鉴》',
+    actionHint: '翻阅风物图鉴',
+    interactX: 3.9,
+    interactY: 6.9,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'maritime_log',
+    name: '《海上之市航海见闻录》',
+    actionHint: '翻阅航海见闻录',
+    interactX: 12.1,
+    interactY: 6.9,
+    interactRadius: 1.4,
+  },
+];

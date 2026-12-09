@@ -92,10 +92,14 @@ import {
   FLOWER_GREENHOUSE_INTERACTABLES,
   FlowerGreenhouseInteractId,
   GreenhousePotId,
+  TOWN_BOOKSTORE_COLLIDERS,
+  TOWN_BOOKSTORE_INTERACTABLES,
+  TownBookstoreInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
   renderFlowerGreenhouseScene,
+  renderTownBookstoreScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -217,6 +221,7 @@ function resolveStartTarget(): StartTarget {
     param === 'deep_forest' ||
     param === 'lake_island' ||
     param === 'flower_greenhouse' ||
+    param === 'town_bookstore' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -304,6 +309,8 @@ function collidesAt(
       ? LAKE_ISLAND_COLLIDERS
       : scene === 'flower_greenhouse'
       ? FLOWER_GREENHOUSE_COLLIDERS
+      : scene === 'town_bookstore'
+      ? TOWN_BOOKSTORE_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -538,6 +545,7 @@ export default function App() {
   const pendingStreetSpotRef = useRef<StreetInteractId | null>(null);
   const pendingStreetEastSpotRef = useRef<StreetEastInteractId | null>(null);
   const pendingFlowerGreenhouseSpotRef = useRef<FlowerGreenhouseInteractId | null>(null);
+  const pendingTownBookstoreSpotRef = useRef<TownBookstoreInteractId | null>(null);
   const greenhousePotStatesRef = useRef<Record<GreenhousePotId, GreenhousePotVisualState>>({
     camellia_spring: { wateredDay: null, harvestedDay: null },
     camellia_summer: { wateredDay: null, harvestedDay: null },
@@ -1440,6 +1448,18 @@ export default function App() {
           player.y = 9.8;
           player.dir = 'up';
           showAreaBanner('东街 · 花房温室');
+        } else if (nextScene === 'town_bookstore') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.8;
+          player.dir = 'up';
+          showAreaBanner('东街 · 小镇书屋');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -1458,6 +1478,10 @@ export default function App() {
             player.dir = 'left';
           } else if (prevScene === 'flower_greenhouse') {
             player.x = 6.65;
+            player.y = 4.45;
+            player.dir = 'down';
+          } else if (prevScene === 'town_bookstore') {
+            player.x = 11.35;
             player.y = 4.45;
             player.dir = 'down';
           } else {
@@ -1959,6 +1983,36 @@ export default function App() {
     [enterScene]
   );
 
+  const interactTownBookstore = useCallback(
+    (spotId: TownBookstoreInteractId) => {
+      if (spotId === 'exit_street_east') {
+        enterScene('street_east');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'town_chronicle') {
+        setDialogue({
+          speaker: '《茶谷镇志》',
+          text: '“茶谷三面环山，南临翠湖。百年前先民在山腰古茶园筑屋采青，后沿溪建起东、西两街与船坞，遂成今日烟火小镇。”',
+          isNarration: true,
+        });
+      } else if (spotId === 'local_almanac') {
+        setDialogue({
+          speaker: '《地方风物图鉴》',
+          text: '“花房四季茶花各具神韵，牧场鲜奶与野花蜜最宜佐茶；深山古茶园遗迹尚存野生茶树，湖心翠岛则栖息着灵巧的算鸟。”',
+          isNarration: true,
+        });
+      } else if (spotId === 'maritime_log') {
+        setDialogue({
+          speaker: '《海上之市航海见闻录》',
+          text: '“每逢船坞教主启程离开后的第 3 天，远海雾散之际，商船便会引路前往『海上之市』——那里聚集着来自四海的珍奇香料与茶器。”',
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene]
+  );
+
   const interactFlowerGreenhouse = useCallback(
     (spotId: FlowerGreenhouseInteractId) => {
       if (spotId === 'exit_street_east') {
@@ -2041,6 +2095,10 @@ export default function App() {
       }
       if (spotId === 'enter_greenhouse') {
         enterScene('flower_greenhouse');
+        return;
+      }
+      if (spotId === 'enter_bookstore') {
+        enterScene('town_bookstore');
         return;
       }
       soundEngine.playClick();
@@ -3361,6 +3419,22 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestTownBookstoreSpot = (
+    pxX: number,
+    pxY: number
+  ): TownBookstoreInteractId | null => {
+    let best: TownBookstoreInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of TOWN_BOOKSTORE_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestFlowerGreenhouseSpot = (
     pxX: number,
     pxY: number
@@ -4079,6 +4153,11 @@ export default function App() {
       const spotId = findNearestFlowerGreenhouseSpot(player.x, player.y);
       if (spotId) {
         interactFlowerGreenhouse(spotId);
+      }
+    } else if (sceneRef.current === 'town_bookstore') {
+      const spotId = findNearestTownBookstoreSpot(player.x, player.y);
+      if (spotId) {
+        interactTownBookstore(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5213,6 +5292,21 @@ export default function App() {
               pendingFlowerGreenhouseSpotRef.current = null;
               interactFlowerGreenhouse(spotId);
             }
+          } else if (activeScene === 'town_bookstore' && pendingTownBookstoreSpotRef.current) {
+            const spot = TOWN_BOOKSTORE_INTERACTABLES.find(
+              (s) => s.id === pendingTownBookstoreSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingTownBookstoreSpotRef.current = null;
+              interactTownBookstore(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6205,6 +6299,12 @@ export default function App() {
               greenhousePotStatesRef.current,
               hlSpot
             );
+          } else if (sceneRef.current === 'town_bookstore') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestTownBookstoreSpot(player.x, player.y)
+                : null;
+            renderTownBookstoreScene(ctx, timeSec, hlSpot);
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -6598,6 +6698,17 @@ export default function App() {
     return null;
   };
 
+  const getTownBookstoreClickedSpot = (
+    tx: number,
+    ty: number
+  ): TownBookstoreInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 10.6 && ty <= 12.0) return 'exit_street_east';
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 3.2 && ty <= 5.0) return 'town_chronicle';
+    if (tx >= 2.4 && tx <= 5.4 && ty >= 4.4 && ty <= 6.6) return 'local_almanac';
+    if (tx >= 10.6 && tx <= 13.6 && ty >= 4.4 && ty <= 6.6) return 'maritime_log';
+    return null;
+  };
+
   const getFlowerGreenhouseClickedSpot = (
     tx: number,
     ty: number
@@ -6618,6 +6729,7 @@ export default function App() {
     if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_dock';
     if (tx >= 2.2 && tx <= 5.6 && ty >= 1.8 && ty <= 4.1) return 'flower_stall';
     if (tx >= 5.7 && tx <= 7.6 && ty >= 1.8 && ty <= 4.1) return 'enter_greenhouse';
+    if (tx >= 10.6 && tx <= 12.1 && ty >= 1.8 && ty <= 4.1) return 'enter_bookstore';
     if (tx >= 7.9 && tx <= 10.6 && ty >= 2.8 && ty <= 4.6) return 'fountain';
     if (tx >= 12.2 && tx <= 14.6 && ty >= 2.1 && ty <= 4.1) return 'postbox';
     if (tx >= 6.8 && tx <= 9.2 && ty >= 9.6 && ty <= 12.0) return 'south_pasture';
@@ -7397,6 +7509,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'town_bookstore') {
+      const spotId = getTownBookstoreClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = TOWN_BOOKSTORE_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactTownBookstore(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingTownBookstoreSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingTownBookstoreSpotRef.current = null;
+      player.targetX = Math.max(1.4, Math.min(14.6, coords.tx));
+      player.targetY = Math.max(2.6, Math.min(10.8, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -7588,6 +7722,8 @@ export default function App() {
       setIsHoveringInteractive(getLakeIslandClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'flower_greenhouse') {
       setIsHoveringInteractive(getFlowerGreenhouseClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'town_bookstore') {
+      setIsHoveringInteractive(getTownBookstoreClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -7672,6 +7808,7 @@ export default function App() {
                 { id: 'dock', label: '船坞' },
                 { id: 'lake_island', label: '湖心岛' },
                 { id: 'flower_greenhouse', label: '花房温室' },
+                { id: 'town_bookstore', label: '小镇书屋' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },

@@ -32,7 +32,8 @@ export function getSceneCanvasDimensions(scene: SceneId): { width: number; heigh
     scene === 'deep_forest' ||
     scene === 'dock' ||
     scene === 'lake_island' ||
-    scene === 'flower_greenhouse'
+    scene === 'flower_greenhouse' ||
+    scene === 'town_bookstore'
   ) {
     return { width: HIRES_WIDTH, height: HIRES_HEIGHT };
   }
@@ -715,7 +716,8 @@ export type StreetEastInteractId =
   | 'postbox'
   | 'south_pasture'
   | 'east_dock'
-  | 'enter_greenhouse';
+  | 'enter_greenhouse'
+  | 'enter_bookstore';
 
 export interface StreetEastInteractSpot {
   id: StreetEastInteractId;
@@ -743,6 +745,13 @@ export const STREET_EAST_INTERACTABLES: readonly StreetEastInteractSpot[] = [
   {
     id: 'enter_greenhouse',
     x: 6.65,
+    y: 4.25,
+    radius: 1.35,
+    promptYOffset: -28,
+  },
+  {
+    id: 'enter_bookstore',
+    x: 11.35,
     y: 4.25,
     radius: 1.35,
     promptYOffset: -28,

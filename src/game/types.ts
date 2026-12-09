@@ -134,7 +134,8 @@ export type SceneId =
   | 'dock'
   | 'deep_forest'
   | 'lake_island'
-  | 'flower_greenhouse';
+  | 'flower_greenhouse'
+  | 'town_bookstore';
 
 export type MissingCowQuestPhase = 'locked' | 'given' | 'wang_agreed' | 'completed';
 

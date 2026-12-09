@@ -182,3 +182,90 @@ export function renderFlowerGreenhouseScene(
   hRect(ctx, 228, 360, 56, 24, exitHl ? '#C98952' : '#965A2E', '#47250F');
   hpx(ctx, 250, 368, 12, 4, '#F5D061'); // downward exit indicator
 }
+
+// ============================================================================
+// 2. Town Bookstore (小镇书屋 — 512x384 HIRES)
+// ============================================================================
+
+export function renderTownBookstoreScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  highlightedSpot: import('./expansionData').TownBookstoreInteractId | null
+) {
+  // 1. Warm oak plank floor
+  hpx(ctx, 0, 0, 512, 384, '#2E1E14');
+  for (let ty = 2; ty < 11; ty++) {
+    for (let tx = 1; tx < 15; tx++) {
+      const px = tx * 32;
+      const py = ty * 32;
+      const base = (tx + ty) % 2 === 0 ? '#9E683D' : '#8F5C34';
+      hpx(ctx, px, py, 32, 32, '#5C381E');
+      hpx(ctx, px + 1, py + 1, 30, 30, base);
+      hpx(ctx, px + 1, py + 16, 30, 1, '#754827');
+    }
+  }
+
+  // Central woven reading rug (x: 150..362, y: 170..300)
+  hRect(ctx, 150, 170, 212, 130, '#8A2E2B', '#4F1816');
+  hRect(ctx, 162, 182, 188, 106, '#A3433B', '#D9A75A');
+
+  // 2. North tall wooden bookshelves (y: 8..76)
+  hpx(ctx, 32, 8, 448, 68, '#4F2F1B');
+  for (let bx = 40; bx < 464; bx += 64) {
+    hRect(ctx, bx, 12, 58, 60, '#6B4226', '#361E0F');
+    // Book spines
+    const colors = ['#C94A4A', '#4A7BC9', '#5A9E5E', '#D9A74A', '#8D5CA8', '#C97B4A'];
+    for (let row = 0; row < 2; row++) {
+      const ry = 18 + row * 26;
+      hpx(ctx, bx + 4, ry + 18, 50, 4, '#361E0F');
+      for (let i = 0; i < 8; i++) {
+        const c = colors[(bx + i + row * 3) % colors.length];
+        const bh = 14 + ((i * 3) % 4);
+        hpx(ctx, bx + 6 + i * 6, ry + (18 - bh), 5, bh, c);
+      }
+    }
+  }
+
+  // Side walls
+  hpx(ctx, 0, 0, 36, 384, '#3B2314');
+  hpx(ctx, 476, 0, 36, 384, '#3B2314');
+
+  // 3. Center lectern — 《茶谷镇志》 (x: 218..294, y: 108..156)
+  const chronHl = highlightedSpot === 'town_chronicle';
+  hRect(ctx, 218, 108, 76, 48, '#7A4A28', chronHl ? '#F5D061' : '#3B200E');
+  // Open parchment book
+  hRect(ctx, 232, 114, 48, 30, '#F5E9C9', '#6B4A2B');
+  hpx(ctx, 255, 116, 2, 26, '#8C6B4A');
+  hpx(ctx, 237, 121, 14, 2, '#5C432B');
+  hpx(ctx, 237, 126, 12, 2, '#5C432B');
+  hpx(ctx, 261, 121, 14, 2, '#5C432B');
+  hpx(ctx, 261, 126, 12, 2, '#5C432B');
+
+  // 4. Left reading table — 《地方风物图鉴》 (x: 76..172, y: 144..208)
+  const almanacHl = highlightedSpot === 'local_almanac';
+  hRect(ctx, 76, 144, 96, 64, '#8A5632', almanacHl ? '#F5D061' : '#402412');
+  hRect(ctx, 96, 156, 38, 28, '#D9E5C5', '#4E6B3A');
+  hpx(ctx, 102, 162, 10, 10, '#E85A71'); // illustrated flower
+  // Brass reading lamp
+  const glow = 0.22 + Math.sin(time * 3) * 0.04;
+  ctx.fillStyle = `rgba(255, 220, 130, ${glow})`;
+  ctx.fillRect(136, 144, 28, 28);
+  hRect(ctx, 144, 150, 12, 10, '#E8B84B', '#6B4E12');
+
+  // 5. Right reading table — 《海上之市航海见闻录》 (x: 340..436, y: 144..208)
+  const maritimeHl = highlightedSpot === 'maritime_log';
+  hRect(ctx, 340, 144, 96, 64, '#8A5632', maritimeHl ? '#F5D061' : '#402412');
+  hRect(ctx, 366, 156, 42, 28, '#CFE3F2', '#2E5475');
+  hpx(ctx, 374, 164, 12, 6, '#3C7AA8'); // sea chart wave
+  hpx(ctx, 390, 162, 10, 8, '#D9A74A'); // compass rose
+  // Brass lamp
+  ctx.fillStyle = `rgba(255, 220, 130, ${glow})`;
+  ctx.fillRect(344, 144, 28, 28);
+  hRect(ctx, 352, 150, 12, 10, '#E8B84B', '#6B4E12');
+
+  // 6. South exit door
+  const exitHl = highlightedSpot === 'exit_street_east';
+  hRect(ctx, 224, 344, 64, 16, '#8A2E2B', '#4F1816');
+  hRect(ctx, 228, 360, 56, 24, exitHl ? '#C98952' : '#965A2E', '#47250F');
+  hpx(ctx, 250, 368, 12, 4, '#F5D061');
+}
