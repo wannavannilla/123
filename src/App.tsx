@@ -101,6 +101,9 @@ import {
   LIGHTHOUSE_ISLAND_COLLIDERS,
   LIGHTHOUSE_ISLAND_INTERACTABLES,
   LighthouseIslandInteractId,
+  ANCIENT_TEA_RUINS_COLLIDERS,
+  ANCIENT_TEA_RUINS_INTERACTABLES,
+  AncientTeaRuinsInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
@@ -108,6 +111,7 @@ import {
   renderTownBookstoreScene,
   renderBakeryWorkshopScene,
   renderLighthouseIslandScene,
+  renderAncientTeaRuinsScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -232,6 +236,7 @@ function resolveStartTarget(): StartTarget {
     param === 'town_bookstore' ||
     param === 'bakery_workshop' ||
     param === 'lighthouse_island' ||
+    param === 'ancient_tea_ruins' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -325,6 +330,8 @@ function collidesAt(
       ? BAKERY_WORKSHOP_COLLIDERS
       : scene === 'lighthouse_island'
       ? LIGHTHOUSE_ISLAND_COLLIDERS
+      : scene === 'ancient_tea_ruins'
+      ? ANCIENT_TEA_RUINS_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -562,6 +569,12 @@ export default function App() {
   const pendingTownBookstoreSpotRef = useRef<TownBookstoreInteractId | null>(null);
   const pendingBakeryWorkshopSpotRef = useRef<BakeryWorkshopInteractId | null>(null);
   const pendingLighthouseIslandSpotRef = useRef<LighthouseIslandInteractId | null>(null);
+  const pendingAncientTeaRuinsSpotRef = useRef<AncientTeaRuinsInteractId | null>(null);
+  const harvestedAncientTreesRef = useRef<Record<'ancient_tea_tree_1' | 'ancient_tea_tree_2', number | null>>({
+    ancient_tea_tree_1: null,
+    ancient_tea_tree_2: null,
+  });
+  const freshTeaLeafCountRef = useRef<number>(0);
   const eggCountRef = useRef<number>(2);
   const honeyCountRef = useRef<number>(1);
   const bakedPastryCountRef = useRef<number>(0);
@@ -1503,6 +1516,18 @@ export default function App() {
           player.y = 9.4;
           player.dir = 'up';
           showAreaBanner('迷雾灯塔岛');
+        } else if (nextScene === 'ancient_tea_ruins') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 14.2;
+          player.y = 6.75;
+          player.dir = 'left';
+          showAreaBanner('古茶园遗迹');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -2020,6 +2045,47 @@ export default function App() {
     [enterScene]
   );
 
+  const interactAncientTeaRuins = useCallback(
+    (spotId: AncientTeaRuinsInteractId) => {
+      if (spotId === 'east_deep_forest') {
+        enterScene('deep_forest');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'tea_master_stele') {
+        setDialogue({
+          speaker: '前代茶主石碑',
+          text: '“昔年余于山腰筑茶屋，引山泉、栽古茶，望后世居者惜此林间清风，每逢春露秋霜，采青制茶，莫负山川。”',
+          isNarration: true,
+        });
+        return;
+      }
+      const day = cabinRef.current.dayCount;
+      if (harvestedAncientTreesRef.current[spotId] !== day) {
+        harvestedAncientTreesRef.current[spotId] = day;
+        freshTeaLeafCountRef.current += 2;
+        const spot = ANCIENT_TEA_RUINS_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          for (let i = 0; i < 6; i++) {
+            spawnParticle(spot.interactX * TILE_SIZE, (spot.interactY - 0.5) * TILE_SIZE, 'sparkle');
+          }
+        }
+        setDialogue({
+          speaker: '旁白',
+          text: `采摘了 2 份鲜嫩的【野生古树茶青】！（当前持有茶青：${freshTeaLeafCountRef.current} 份，可带回茶屋后院晒制炒茶）`,
+          isNarration: true,
+        });
+      } else {
+        setDialogue({
+          speaker: '旁白',
+          text: '这株古茶树的嫩芽今天已经采摘过了，明天清晨会再抽出新芽。',
+          isNarration: true,
+        });
+      }
+    },
+    [enterScene, spawnParticle]
+  );
+
   const interactLighthouseIsland = useCallback(
     (spotId: LighthouseIslandInteractId) => {
       if (spotId === 'return_lake_island') {
@@ -2493,6 +2559,10 @@ export default function App() {
     (spotId: DeepForestInteractId) => {
       if (spotId === 'east_valley') {
         enterScene('mountain_valley');
+        return;
+      }
+      if (spotId === 'west_tea_ruins') {
+        enterScene('ancient_tea_ruins');
         return;
       }
       if (choppedTreeIdsRef.current.includes(spotId)) return;
@@ -3558,6 +3628,22 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestAncientTeaRuinsSpot = (
+    pxX: number,
+    pxY: number
+  ): AncientTeaRuinsInteractId | null => {
+    let best: AncientTeaRuinsInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of ANCIENT_TEA_RUINS_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestLighthouseIslandSpot = (
     pxX: number,
     pxY: number
@@ -4339,6 +4425,11 @@ export default function App() {
       const spotId = findNearestLighthouseIslandSpot(player.x, player.y);
       if (spotId) {
         interactLighthouseIsland(spotId);
+      }
+    } else if (sceneRef.current === 'ancient_tea_ruins') {
+      const spotId = findNearestAncientTeaRuinsSpot(player.x, player.y);
+      if (spotId) {
+        interactAncientTeaRuins(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5518,6 +5609,21 @@ export default function App() {
               pendingLighthouseIslandSpotRef.current = null;
               interactLighthouseIsland(spotId);
             }
+          } else if (activeScene === 'ancient_tea_ruins' && pendingAncientTeaRuinsSpotRef.current) {
+            const spot = ANCIENT_TEA_RUINS_INTERACTABLES.find(
+              (s) => s.id === pendingAncientTeaRuinsSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingAncientTeaRuinsSpotRef.current = null;
+              interactAncientTeaRuins(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6534,6 +6640,18 @@ export default function App() {
               cabin.weather,
               hlSpot
             );
+          } else if (sceneRef.current === 'ancient_tea_ruins') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestAncientTeaRuinsSpot(player.x, player.y)
+                : null;
+            renderAncientTeaRuinsScene(
+              ctx,
+              timeSec,
+              cabin.dayCount,
+              harvestedAncientTreesRef.current,
+              hlSpot
+            );
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -6927,6 +7045,17 @@ export default function App() {
     return null;
   };
 
+  const getAncientTeaRuinsClickedSpot = (
+    tx: number,
+    ty: number
+  ): AncientTeaRuinsInteractId | null => {
+    if (tx >= 14.0 && tx <= 16.0 && ty >= 4.8 && ty <= 8.8) return 'east_deep_forest';
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 2.6 && ty <= 4.8) return 'tea_master_stele';
+    if (tx >= 2.6 && tx <= 4.8 && ty >= 3.4 && ty <= 5.8) return 'ancient_tea_tree_1';
+    if (tx >= 3.4 && tx <= 5.6 && ty >= 7.0 && ty <= 9.4) return 'ancient_tea_tree_2';
+    return null;
+  };
+
   const getLighthouseIslandClickedSpot = (
     tx: number,
     ty: number
@@ -7066,6 +7195,7 @@ export default function App() {
 
   const getDeepForestClickedSpot = (tx: number, ty: number): DeepForestInteractId | null => {
     if (tx >= 14.2 && tx <= 16.0 && ty >= 4.8 && ty <= 8.8) return 'east_valley';
+    if (tx >= 0.0 && tx <= 1.8 && ty >= 4.8 && ty <= 8.8) return 'west_tea_ruins';
     if (!choppedTreeIdsRef.current.includes('pine_tree_1') && tx >= 3.0 && tx <= 5.2 && ty >= 2.2 && ty <= 5.8) {
       return 'pine_tree_1';
     }
@@ -7828,6 +7958,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'ancient_tea_ruins') {
+      const spotId = getAncientTeaRuinsClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = ANCIENT_TEA_RUINS_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactAncientTeaRuins(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingAncientTeaRuinsSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingAncientTeaRuinsSpotRef.current = null;
+      player.targetX = Math.max(1.6, Math.min(15.2, coords.tx));
+      player.targetY = Math.max(2.4, Math.min(10.4, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -8025,6 +8177,8 @@ export default function App() {
       setIsHoveringInteractive(getBakeryWorkshopClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'lighthouse_island') {
       setIsHoveringInteractive(getLighthouseIslandClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'ancient_tea_ruins') {
+      setIsHoveringInteractive(getAncientTeaRuinsClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -8112,6 +8266,7 @@ export default function App() {
                 { id: 'town_bookstore', label: '小镇书屋' },
                 { id: 'bakery_workshop', label: '烘焙工坊' },
                 { id: 'lighthouse_island', label: '迷雾灯塔岛' },
+                { id: 'ancient_tea_ruins', label: '古茶园遗迹' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },

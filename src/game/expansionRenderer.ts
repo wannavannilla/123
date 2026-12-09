@@ -417,3 +417,73 @@ export function renderLighthouseIslandScene(
   ctx.fillRect(mistX - 512, 40, 260, 26);
   ctx.fillRect(mistX, 40, 260, 26);
 }
+
+// ============================================================================
+// 5. Ancient Tea Garden Ruins (古茶园遗迹 — 512x384 HIRES)
+// ============================================================================
+
+export function renderAncientTeaRuinsScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  dayCount: number,
+  harvestedTrees: Record<'ancient_tea_tree_1' | 'ancient_tea_tree_2', number | null>,
+  highlightedSpot: import('./expansionData').AncientTeaRuinsInteractId | null
+) {
+  // 1. Lush mossy mountain meadow
+  hpx(ctx, 0, 0, 512, 384, '#3D6B3C');
+  for (let ty = 2; ty < 11; ty++) {
+    for (let tx = 1; tx < 16; tx++) {
+      if ((tx + ty) % 3 === 0) {
+        hpx(ctx, tx * 32 + 6, ty * 32 + 8, 8, 4, '#4F8248');
+      }
+    }
+  }
+
+  // 2. North mossy cliff & ancient stone terrace wall
+  hpx(ctx, 0, 0, 512, 70, '#4E5752');
+  hpx(ctx, 0, 62, 512, 8, '#38403B');
+  // West ruined stone wall
+  hpx(ctx, 0, 0, 44, 384, '#4A524D');
+  // South bamboo thicket
+  hpx(ctx, 0, 340, 512, 44, '#2A4F2B');
+
+  // 3. Winding flagstone ruins path from east
+  hpx(ctx, 224, 188, 288, 56, '#8A877B');
+  for (let sx = 232; sx < 504; sx += 28) {
+    hRect(ctx, sx, 194, 24, 20, '#9E9B8E', '#5E5B52');
+    hRect(ctx, sx + 8, 218, 24, 20, '#9E9B8E', '#5E5B52');
+  }
+
+  // 4. Mossy Stone Stele (x: 224..288, y: 88..146)
+  const steleHl = highlightedSpot === 'tea_master_stele';
+  hRect(ctx, 232, 132, 48, 16, '#6E7370', '#383D3A'); // plinth
+  hRect(ctx, 240, 88, 32, 48, '#878E8A', steleHl ? '#F5D061' : '#3E4541');
+  hpx(ctx, 250, 98, 12, 2, '#4A524E');
+  hpx(ctx, 250, 105, 12, 2, '#4A524E');
+  hpx(ctx, 250, 112, 12, 2, '#4A524E');
+
+  // 5. Ancient Tea Trees
+  const drawTeaTree = (
+    id: 'ancient_tea_tree_1' | 'ancient_tea_tree_2',
+    cx: number,
+    cy: number
+  ) => {
+    const hl = highlightedSpot === id;
+    const harvested = harvestedTrees[id] === dayCount;
+    const sway = Math.round(Math.sin(time * 1.8 + cx) * 1.5);
+    // Gnarled trunk
+    hRect(ctx, cx - 8, cy, 16, 26, '#6E472B', hl ? '#F5D061' : '#362010');
+    // Lush tea canopy
+    hRect(ctx, cx - 28 + sway, cy - 34, 56, 38, '#2E6E3B', hl ? '#F5D061' : '#1B4223');
+    hpx(ctx, cx - 20 + sway, cy - 42, 40, 14, '#3D8A4B');
+    if (!harvested) {
+      // Fresh tender tea buds
+      hpx(ctx, cx - 16 + sway, cy - 30, 6, 4, '#9CF27E');
+      hpx(ctx, cx + 6 + sway, cy - 34, 6, 4, '#9CF27E');
+      hpx(ctx, cx - 4 + sway, cy - 18, 6, 4, '#9CF27E');
+    }
+  };
+
+  drawTeaTree('ancient_tea_tree_1', 118, 154);
+  drawTeaTree('ancient_tea_tree_2', 144, 270);
+}

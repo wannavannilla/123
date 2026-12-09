@@ -327,3 +327,70 @@ export const LIGHTHOUSE_ISLAND_INTERACTABLES: readonly LighthouseIslandInteractS
     interactRadius: 1.45,
   },
 ];
+
+// ============================================================================
+// 5. Ancient Tea Garden Ruins (古茶园遗迹 — 512x384 HIRES, west of deep_forest)
+// ============================================================================
+
+export type AncientTeaRuinsInteractId =
+  | 'east_deep_forest'
+  | 'ancient_tea_tree_1'
+  | 'ancient_tea_tree_2'
+  | 'tea_master_stele';
+
+export interface AncientTeaRuinsInteractSpot {
+  id: AncientTeaRuinsInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const ANCIENT_TEA_RUINS_COLLIDERS: readonly ColliderRect[] = [
+  { x: 0.0, y: 0.0, w: 16.0, h: 2.2 }, // North mossy cliff
+  { x: 0.0, y: 0.0, w: 1.4, h: 12.0 }, // West ancient wall
+  { x: 0.0, y: 10.6, w: 16.0, h: 1.4 }, // South bamboo thicket
+
+  // Stone stele (center-north)
+  { x: 7.0, y: 2.8, w: 2.0, h: 1.8 },
+  // Ancient tea tree 1 (west)
+  { x: 2.6, y: 3.8, w: 2.2, h: 2.0 },
+  // Ancient tea tree 2 (south-west)
+  { x: 3.4, y: 7.4, w: 2.2, h: 2.0 },
+];
+
+export const ANCIENT_TEA_RUINS_INTERACTABLES: readonly AncientTeaRuinsInteractSpot[] = [
+  {
+    id: 'east_deep_forest',
+    name: '林间小径',
+    actionHint: '返回深山林区',
+    interactX: 14.9,
+    interactY: 6.75,
+    interactRadius: 1.5,
+  },
+  {
+    id: 'tea_master_stele',
+    name: '前代茶主石碑',
+    actionHint: '调查石碑铭文',
+    interactX: 8.0,
+    interactY: 5.0,
+    interactRadius: 1.45,
+  },
+  {
+    id: 'ancient_tea_tree_1',
+    name: '野生古茶树（北）',
+    actionHint: '采摘古树茶青',
+    interactX: 5.2,
+    interactY: 4.8,
+    interactRadius: 1.45,
+  },
+  {
+    id: 'ancient_tea_tree_2',
+    name: '野生古茶树（南）',
+    actionHint: '采摘古树茶青',
+    interactX: 6.0,
+    interactY: 8.4,
+    interactRadius: 1.45,
+  },
+];

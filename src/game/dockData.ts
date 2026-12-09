@@ -203,7 +203,8 @@ export type DeepForestInteractId =
   | 'east_valley'
   | 'pine_tree_1'
   | 'pine_tree_2'
-  | 'pine_tree_3';
+  | 'pine_tree_3'
+  | 'west_tea_ruins';
 
 export interface DeepForestInteractSpot {
   id: DeepForestInteractId;
@@ -217,6 +218,13 @@ export const DEEP_FOREST_INTERACTABLES: readonly DeepForestInteractSpot[] = [
   {
     id: 'east_valley',
     x: 15.15,
+    y: 6.75,
+    radius: 1.55,
+    promptYOffset: -26,
+  },
+  {
+    id: 'west_tea_ruins',
+    x: 0.85,
     y: 6.75,
     radius: 1.55,
     promptYOffset: -26,
