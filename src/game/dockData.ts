@@ -263,7 +263,8 @@ export const LAKE_ISLAND_COLLIDERS: ColliderRect[] = [
 export type LakeIslandInteractId =
   | 'return_dock'
   | 'island_pavilion'
-  | 'island_lantern';
+  | 'island_lantern'
+  | 'north_boat';
 
 export interface LakeIslandInteractSpot {
   id: LakeIslandInteractId;
@@ -278,6 +279,13 @@ export const LAKE_ISLAND_INTERACTABLES: readonly LakeIslandInteractSpot[] = [
     id: 'return_dock',
     x: 8.0,
     y: 9.5,
+    radius: 1.5,
+    promptYOffset: -26,
+  },
+  {
+    id: 'north_boat',
+    x: 8.0,
+    y: 3.1,
     radius: 1.5,
     promptYOffset: -26,
   },

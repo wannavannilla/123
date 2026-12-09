@@ -336,3 +336,84 @@ export function renderBakeryWorkshopScene(
   hRect(ctx, 228, 360, 56, 24, exitHl ? '#C98952' : '#965A2E', '#47250F');
   hpx(ctx, 250, 368, 12, 4, '#F5D061');
 }
+
+// ============================================================================
+// 4. Misty Lighthouse Island (迷雾灯塔岛 — 512x384 HIRES)
+// ============================================================================
+
+export function renderLighthouseIslandScene(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  timeOfDay: TimeOfDay,
+  _weather: WeatherType,
+  highlightedSpot: import('./expansionData').LighthouseIslandInteractId | null
+) {
+  // 1. Deep misty sea backdrop
+  const seaBase = timeOfDay === 'night' ? '#1A344D' : '#2E6A8E';
+  hpx(ctx, 0, 0, 512, 384, seaBase);
+  for (let wy = 12; wy < 370; wy += 24) {
+    const wx = ((wy * 17 + Math.round(time * 18)) % 460) + 12;
+    hpx(ctx, wx, wy, 24, 3, '#6DB7D9');
+  }
+
+  // 2. Rocky coastal island & grassy plateau (x: 72..440, y: 60..340)
+  hRect(ctx, 72, 60, 368, 280, '#5A8C4F', '#394D3E');
+  // Sandy southern cove beach
+  hRect(ctx, 160, 290, 192, 50, '#E3CFA6', '#B39869');
+  // Winding stone path from boat to lighthouse
+  hpx(ctx, 236, 152, 40, 156, '#9AA3A6');
+  for (let py = 160; py < 300; py += 18) {
+    hpx(ctx, 240, py, 32, 2, '#6E787A');
+  }
+
+  // 3. West Sea-Breeze Cliff (x: 72..136, y: 80..160)
+  const cliffHl = highlightedSpot === 'sea_cliff';
+  hRect(ctx, 72, 80, 64, 80, '#7B848A', cliffHl ? '#F5D061' : '#40484D');
+  hpx(ctx, 76, 84, 56, 12, '#69A35B');
+
+  // 4. Spiral Stone Steps (x: 176..216, y: 120..168)
+  const stepsHl = highlightedSpot === 'spiral_steps';
+  hRect(ctx, 176, 120, 40, 48, '#8E999E', stepsHl ? '#F5D061' : '#485054');
+  for (let sy = 126; sy < 164; sy += 8) {
+    hpx(ctx, 180, sy, 32, 3, '#BAC4C9');
+  }
+
+  // 5. Misty Lighthouse Tower (x: 214..298, y: 18..140)
+  const towerHl = highlightedSpot === 'lighthouse_tower';
+  hRect(ctx, 214, 72, 84, 68, '#ECEAE1', towerHl ? '#F5D061' : '#52595E');
+  // Red & white stripes
+  hpx(ctx, 218, 92, 76, 14, '#C9423B');
+  hpx(ctx, 218, 120, 76, 14, '#C9423B');
+  // Lantern room & rotating beacon
+  hRect(ctx, 226, 36, 60, 36, '#34414A', '#1E272E');
+  hpx(ctx, 236, 44, 40, 20, '#FFE47A');
+  const beamAlpha = 0.16 + Math.sin(time * 2.5) * 0.06;
+  ctx.fillStyle = `rgba(255, 235, 140, ${beamAlpha})`;
+  ctx.beginPath();
+  ctx.moveTo(256, 54);
+  ctx.lineTo(256 + Math.cos(time * 0.9) * 220, 54 + Math.sin(time * 0.9) * 90);
+  ctx.lineTo(256 + Math.cos(time * 0.9 + 0.35) * 220, 54 + Math.sin(time * 0.9 + 0.35) * 90);
+  ctx.closePath();
+  ctx.fill();
+  // Roof cap
+  hRect(ctx, 220, 24, 72, 14, '#B83932', '#4F1613');
+
+  // 6. East Bay Fishing Pier (x: 364..440, y: 198..260)
+  const fishHl = highlightedSpot === 'bay_fishing_spot';
+  hRect(ctx, 364, 204, 76, 44, '#8E5A34', fishHl ? '#F5D061' : '#422612');
+  // Fishing rod & lantern
+  hpx(ctx, 418, 186, 4, 24, '#5E381E');
+  hpx(ctx, 422, 186, 16, 2, '#D9C8A9');
+
+  // 7. South Moored Boat (x: 224..288, y: 326..364)
+  const boatHl = highlightedSpot === 'return_lake_island';
+  const bob = Math.round(Math.sin(time * 2.2) * 2);
+  hRect(ctx, 224, 326 + bob, 64, 32, '#8F562E', boatHl ? '#F5D061' : '#3D210E');
+  hpx(ctx, 234, 334 + bob, 44, 14, '#B37444');
+
+  // 8. Drifting sea mist overlay
+  ctx.fillStyle = 'rgba(220, 238, 245, 0.14)';
+  const mistX = Math.round((time * 16) % 512);
+  ctx.fillRect(mistX - 512, 40, 260, 26);
+  ctx.fillRect(mistX, 40, 260, 26);
+}

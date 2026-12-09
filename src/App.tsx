@@ -98,12 +98,16 @@ import {
   BAKERY_WORKSHOP_COLLIDERS,
   BAKERY_WORKSHOP_INTERACTABLES,
   BakeryWorkshopInteractId,
+  LIGHTHOUSE_ISLAND_COLLIDERS,
+  LIGHTHOUSE_ISLAND_INTERACTABLES,
+  LighthouseIslandInteractId,
 } from './game/expansionData';
 import {
   GreenhousePotVisualState,
   renderFlowerGreenhouseScene,
   renderTownBookstoreScene,
   renderBakeryWorkshopScene,
+  renderLighthouseIslandScene,
 } from './game/expansionRenderer';
 import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
@@ -227,6 +231,7 @@ function resolveStartTarget(): StartTarget {
     param === 'flower_greenhouse' ||
     param === 'town_bookstore' ||
     param === 'bakery_workshop' ||
+    param === 'lighthouse_island' ||
     param === 'pasture' ||
     param === 'mountain_trail' ||
     param === 'mountain_valley' ||
@@ -318,6 +323,8 @@ function collidesAt(
       ? TOWN_BOOKSTORE_COLLIDERS
       : scene === 'bakery_workshop'
       ? BAKERY_WORKSHOP_COLLIDERS
+      : scene === 'lighthouse_island'
+      ? LIGHTHOUSE_ISLAND_COLLIDERS
       : scene === 'pasture'
       ? PASTURE_COLLIDERS
       : scene === 'mountain_trail'
@@ -554,6 +561,7 @@ export default function App() {
   const pendingFlowerGreenhouseSpotRef = useRef<FlowerGreenhouseInteractId | null>(null);
   const pendingTownBookstoreSpotRef = useRef<TownBookstoreInteractId | null>(null);
   const pendingBakeryWorkshopSpotRef = useRef<BakeryWorkshopInteractId | null>(null);
+  const pendingLighthouseIslandSpotRef = useRef<LighthouseIslandInteractId | null>(null);
   const eggCountRef = useRef<number>(2);
   const honeyCountRef = useRef<number>(1);
   const bakedPastryCountRef = useRef<number>(0);
@@ -1483,6 +1491,18 @@ export default function App() {
           player.y = 9.8;
           player.dir = 'up';
           showAreaBanner('西街 · 烘焙工坊');
+        } else if (nextScene === 'lighthouse_island') {
+          valleyAutoTransitionedRef.current = false;
+          setShowValleyTitle(false);
+          fogIntensityRef.current = 0;
+          fogClearingRef.current = false;
+          teaCabinDoorUnlockedRef.current = true;
+          soundEngine.stopTeaCabinMusic(0.5);
+          soundEngine.startMusic();
+          player.x = 8.0;
+          player.y = 9.4;
+          player.dir = 'up';
+          showAreaBanner('迷雾灯塔岛');
         } else if (nextScene === 'street_east') {
           valleyAutoTransitionedRef.current = false;
           setShowValleyTitle(false);
@@ -2000,6 +2020,40 @@ export default function App() {
     [enterScene]
   );
 
+  const interactLighthouseIsland = useCallback(
+    (spotId: LighthouseIslandInteractId) => {
+      if (spotId === 'return_lake_island') {
+        enterScene('lake_island');
+        return;
+      }
+      soundEngine.playClick();
+      if (spotId === 'lighthouse_tower') {
+        setDialogue({
+          speaker: '旁白',
+          text: '高耸的红白灯塔在海雾中缓缓旋转着光束，为远航的商船与归来的小舟指引方向。',
+          isNarration: true,
+        });
+      } else if (spotId === 'spiral_steps') {
+        setDialogue({
+          speaker: '旁白',
+          text: '沿着苔痕斑驳的螺旋石阶登高，海风迎面吹来，能望见整片翠湖与远处的船坞灯火。',
+          isNarration: true,
+        });
+      } else if (spotId === 'sea_cliff') {
+        setDialogue({
+          speaker: '旁白',
+          text: '海风悬崖下浪花拍岸，咸湿的海风带着自由的气息，让人精神一振。',
+          isNarration: true,
+        });
+      } else if (spotId === 'bay_fishing_spot') {
+        keysRef.current.clear();
+        setFishingSource('dock');
+        setFishingQteOpen(true);
+      }
+    },
+    [enterScene]
+  );
+
   const interactBakeryWorkshop = useCallback(
     (spotId: BakeryWorkshopInteractId) => {
       if (spotId === 'exit_street') {
@@ -2478,6 +2532,9 @@ export default function App() {
           playerPortrait,
           isNarration: true,
         });
+      } else if (spotId === 'north_boat') {
+        enterScene('lighthouse_island');
+        return;
       } else if (spotId === 'island_lantern') {
         playerRef.current.dir = 'up';
         setDialogue({
@@ -3501,6 +3558,22 @@ export default function App() {
     }
   }, [closeDialogue, triggerPlayerShock]);
 
+  const findNearestLighthouseIslandSpot = (
+    pxX: number,
+    pxY: number
+  ): LighthouseIslandInteractId | null => {
+    let best: LighthouseIslandInteractId | null = null;
+    let bestDist = Infinity;
+    for (const spot of LIGHTHOUSE_ISLAND_INTERACTABLES) {
+      const d = Math.hypot(pxX - spot.interactX, pxY - spot.interactY);
+      if (d <= spot.interactRadius && d < bestDist) {
+        best = spot.id;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+
   const findNearestBakeryWorkshopSpot = (
     pxX: number,
     pxY: number
@@ -4261,6 +4334,11 @@ export default function App() {
       const spotId = findNearestBakeryWorkshopSpot(player.x, player.y);
       if (spotId) {
         interactBakeryWorkshop(spotId);
+      }
+    } else if (sceneRef.current === 'lighthouse_island') {
+      const spotId = findNearestLighthouseIslandSpot(player.x, player.y);
+      if (spotId) {
+        interactLighthouseIsland(spotId);
       }
     } else if (sceneRef.current === 'pasture') {
       const naiba = pastureNaibaRef.current;
@@ -5425,6 +5503,21 @@ export default function App() {
               pendingBakeryWorkshopSpotRef.current = null;
               interactBakeryWorkshop(spotId);
             }
+          } else if (activeScene === 'lighthouse_island' && pendingLighthouseIslandSpotRef.current) {
+            const spot = LIGHTHOUSE_ISLAND_INTERACTABLES.find(
+              (s) => s.id === pendingLighthouseIslandSpotRef.current
+            );
+            if (
+              spot &&
+              Math.hypot(player.x - spot.interactX, player.y - spot.interactY) <=
+                spot.interactRadius
+            ) {
+              const spotId = spot.id;
+              player.targetX = null;
+              player.targetY = null;
+              pendingLighthouseIslandSpotRef.current = null;
+              interactLighthouseIsland(spotId);
+            }
           } else if (activeScene === 'pasture' && pendingPastureSpotRef.current) {
             const spot = PASTURE_INTERACTABLES.find((s) => s.id === pendingPastureSpotRef.current);
             if (spot && Math.hypot(player.x - spot.x, player.y - spot.y) <= spot.radius) {
@@ -6429,6 +6522,18 @@ export default function App() {
                 ? findNearestBakeryWorkshopSpot(player.x, player.y)
                 : null;
             renderBakeryWorkshopScene(ctx, timeSec, hlSpot);
+          } else if (sceneRef.current === 'lighthouse_island') {
+            const hlSpot =
+              !dialogueRef.current
+                ? findNearestLighthouseIslandSpot(player.x, player.y)
+                : null;
+            renderLighthouseIslandScene(
+              ctx,
+              timeSec,
+              cabin.timeOfDay,
+              cabin.weather,
+              hlSpot
+            );
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -6822,6 +6927,18 @@ export default function App() {
     return null;
   };
 
+  const getLighthouseIslandClickedSpot = (
+    tx: number,
+    ty: number
+  ): LighthouseIslandInteractId | null => {
+    if (tx >= 7.0 && tx <= 9.0 && ty >= 9.6 && ty <= 11.5) return 'return_lake_island';
+    if (tx >= 6.6 && tx <= 9.4 && ty >= 1.5 && ty <= 4.4) return 'lighthouse_tower';
+    if (tx >= 5.2 && tx <= 6.8 && ty >= 3.6 && ty <= 5.4) return 'spiral_steps';
+    if (tx >= 2.2 && tx <= 4.5 && ty >= 2.4 && ty <= 5.0) return 'sea_cliff';
+    if (tx >= 11.0 && tx <= 13.8 && ty >= 6.0 && ty <= 8.4) return 'bay_fishing_spot';
+    return null;
+  };
+
   const getBakeryWorkshopClickedSpot = (
     tx: number,
     ty: number
@@ -6965,6 +7082,7 @@ export default function App() {
     if (tx >= 6.8 && tx <= 9.2 && ty >= 8.6 && ty <= 11.2) return 'return_dock';
     if (tx >= 6.2 && tx <= 9.8 && ty >= 2.2 && ty <= 5.6) return 'island_pavilion';
     if (tx >= 10.8 && tx <= 12.3 && ty >= 4.5 && ty <= 6.8) return 'island_lantern';
+    if (tx >= 6.8 && tx <= 9.2 && ty >= 1.5 && ty <= 3.6) return 'north_boat';
     return null;
   };
 
@@ -7688,6 +7806,28 @@ export default function App() {
       return;
     }
 
+    if (sceneRef.current === 'lighthouse_island') {
+      const spotId = getLighthouseIslandClickedSpot(coords.tx, coords.ty);
+      if (spotId) {
+        const spot = LIGHTHOUSE_ISLAND_INTERACTABLES.find((s) => s.id === spotId);
+        if (spot) {
+          const dist = Math.hypot(player.x - spot.interactX, player.y - spot.interactY);
+          if (dist <= spot.interactRadius) {
+            interactLighthouseIsland(spotId);
+          } else {
+            player.targetX = spot.interactX;
+            player.targetY = spot.interactY;
+            pendingLighthouseIslandSpotRef.current = spotId;
+          }
+          return;
+        }
+      }
+      pendingLighthouseIslandSpotRef.current = null;
+      player.targetX = Math.max(2.4, Math.min(13.6, coords.tx));
+      player.targetY = Math.max(2.0, Math.min(10.4, coords.ty));
+      return;
+    }
+
     if (sceneRef.current === 'pasture') {
       if (pasturePhaseRef.current === 'entering' || pasturePhaseRef.current === 'talking') return;
       if (isPointOnPastureNaiba(coords.tx, coords.ty)) {
@@ -7883,6 +8023,8 @@ export default function App() {
       setIsHoveringInteractive(getTownBookstoreClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'bakery_workshop') {
       setIsHoveringInteractive(getBakeryWorkshopClickedSpot(coords.tx, coords.ty) !== null);
+    } else if (sceneRef.current === 'lighthouse_island') {
+      setIsHoveringInteractive(getLighthouseIslandClickedSpot(coords.tx, coords.ty) !== null);
     } else if (sceneRef.current === 'pasture') {
       setIsHoveringInteractive(
         isPointOnPastureNaiba(coords.tx, coords.ty) ||
@@ -7969,6 +8111,7 @@ export default function App() {
                 { id: 'flower_greenhouse', label: '花房温室' },
                 { id: 'town_bookstore', label: '小镇书屋' },
                 { id: 'bakery_workshop', label: '烘焙工坊' },
+                { id: 'lighthouse_island', label: '迷雾灯塔岛' },
                 { id: 'pasture', label: '奶爸牧场' },
                 { id: 'mountain_trail', label: '青石山道' },
                 { id: 'mountain_valley', label: '山谷木屋前' },

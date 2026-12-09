@@ -248,3 +248,82 @@ export const BAKERY_WORKSHOP_INTERACTABLES: readonly BakeryWorkshopInteractSpot[
     interactRadius: 1.4,
   },
 ];
+
+// ============================================================================
+// 4. Misty Lighthouse Island (迷雾灯塔岛 — 512x384 HIRES, north of lake_island)
+// ============================================================================
+
+export type LighthouseIslandInteractId =
+  | 'return_lake_island'
+  | 'lighthouse_tower'
+  | 'spiral_steps'
+  | 'sea_cliff'
+  | 'bay_fishing_spot';
+
+export interface LighthouseIslandInteractSpot {
+  id: LighthouseIslandInteractId;
+  name: string;
+  actionHint: string;
+  interactX: number;
+  interactY: number;
+  interactRadius: number;
+}
+
+export const LIGHTHOUSE_ISLAND_COLLIDERS: readonly ColliderRect[] = [
+  // Deep sea water borders
+  { x: 0.0, y: 0.0, w: 16.0, h: 1.8 },
+  { x: 0.0, y: 0.0, w: 2.2, h: 12.0 },
+  { x: 13.8, y: 0.0, w: 2.2, h: 12.0 },
+  { x: 0.0, y: 10.6, w: 6.8, h: 1.4 },
+  { x: 9.2, y: 10.6, w: 6.8, h: 1.4 },
+
+  // Lighthouse tower base
+  { x: 6.6, y: 2.0, w: 2.8, h: 2.4 },
+  // West sea cliff rocks
+  { x: 2.2, y: 2.5, w: 2.0, h: 2.5 },
+  // East bay pier / rocks
+  { x: 11.4, y: 6.2, w: 2.4, h: 2.0 },
+];
+
+export const LIGHTHOUSE_ISLAND_INTERACTABLES: readonly LighthouseIslandInteractSpot[] = [
+  {
+    id: 'return_lake_island',
+    name: '小木船',
+    actionHint: '乘船返回湖心岛',
+    interactX: 8.0,
+    interactY: 10.0,
+    interactRadius: 1.45,
+  },
+  {
+    id: 'lighthouse_tower',
+    name: '迷雾灯塔',
+    actionHint: '仰望灯塔光束',
+    interactX: 8.0,
+    interactY: 4.8,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'spiral_steps',
+    name: '螺旋石阶',
+    actionHint: '踏上石阶眺望海面',
+    interactX: 6.2,
+    interactY: 4.9,
+    interactRadius: 1.35,
+  },
+  {
+    id: 'sea_cliff',
+    name: '海风悬崖',
+    actionHint: '吹吹海风',
+    interactX: 4.6,
+    interactY: 4.2,
+    interactRadius: 1.4,
+  },
+  {
+    id: 'bay_fishing_spot',
+    name: '海湾专属钓鱼点',
+    actionHint: '甩竿垂钓',
+    interactX: 11.0,
+    interactY: 7.2,
+    interactRadius: 1.45,
+  },
+];
