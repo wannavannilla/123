@@ -1,6 +1,9 @@
 import {
   COURTYARD_INTERACTABLES,
   CourtyardInteractId,
+  HIRES_HEIGHT,
+  HIRES_PIXEL_SCALE,
+  HIRES_WIDTH,
   MAP_COLS,
   MAP_ROWS,
   PASTURE_INTERACTABLES,
@@ -27,6 +30,11 @@ import {
   rgbaStr,
   rgbStr,
 } from './pixelRenderer';
+import {
+  drawCachedLayer,
+  drawRadialGlowSprite,
+  getCachedLinearGradient,
+} from './renderCache';
 import { CabinState, NpcState, Particle, PlayerState } from './types';
 
 export function fillPixelBlob(
@@ -83,135 +91,148 @@ export function drawWildflower(
 }
 
 function drawGrassAndPath(ctx: CanvasRenderingContext2D, timeSec: number) {
-  // Seamless rich Stardew meadow grass base
-  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#598740');
+  drawCachedLayer(
+    ctx,
+    'courtyard_ground',
+    VIRTUAL_WIDTH,
+    VIRTUAL_HEIGHT,
+    'v1',
+    (offCtx) => {
+      // Seamless rich Stardew meadow grass base
+      px(offCtx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#598740');
 
-  // Organic rolling moss & sunlit meadow patches (zero grid seams)
-  const darkPatches = [
-    { x: 34, y: 74, rx: 24, ry: 12 },
-    { x: 188, y: 82, rx: 28, ry: 14 },
-    { x: 64, y: 142, rx: 32, ry: 14 },
-    { x: 204, y: 146, rx: 26, ry: 12 },
-    { x: 90, y: 66, rx: 16, ry: 8 },
-  ];
-  for (const p of darkPatches) {
-    fillPixelBlob(ctx, p.x, p.y, p.rx, p.ry, '#4B7635');
-    fillPixelBlob(ctx, p.x + 3, p.y + 2, p.rx * 0.58, p.ry * 0.55, '#41682E');
-  }
+      const darkPatches = [
+        { x: 34, y: 74, rx: 24, ry: 12 },
+        { x: 188, y: 82, rx: 28, ry: 14 },
+        { x: 64, y: 142, rx: 32, ry: 14 },
+        { x: 204, y: 146, rx: 26, ry: 12 },
+        { x: 90, y: 66, rx: 16, ry: 8 },
+      ];
+      for (const p of darkPatches) {
+        fillPixelBlob(offCtx, p.x, p.y, p.rx, p.ry, '#4B7635');
+        fillPixelBlob(offCtx, p.x + 3, p.y + 2, p.rx * 0.58, p.ry * 0.55, '#41682E');
+      }
 
-  const sunlitPatches = [
-    { x: 86, y: 86, rx: 20, ry: 10 },
-    { x: 158, y: 112, rx: 22, ry: 11 },
-    { x: 52, y: 116, rx: 18, ry: 9 },
-    { x: 170, y: 64, rx: 18, ry: 8 },
-    { x: 100, y: 156, rx: 16, ry: 8 },
-  ];
-  for (const p of sunlitPatches) {
-    fillPixelBlob(ctx, p.x, p.y, p.rx, p.ry, '#6A9B4B');
-    fillPixelBlob(ctx, p.x - 2, p.y - 1, p.rx * 0.55, p.ry * 0.5, '#79AB54');
-  }
+      const sunlitPatches = [
+        { x: 86, y: 86, rx: 20, ry: 10 },
+        { x: 158, y: 112, rx: 22, ry: 11 },
+        { x: 52, y: 116, rx: 18, ry: 9 },
+        { x: 170, y: 64, rx: 18, ry: 8 },
+        { x: 100, y: 156, rx: 16, ry: 8 },
+      ];
+      for (const p of sunlitPatches) {
+        fillPixelBlob(offCtx, p.x, p.y, p.rx, p.ry, '#6A9B4B');
+        fillPixelBlob(offCtx, p.x - 2, p.y - 1, p.rx * 0.55, p.ry * 0.5, '#79AB54');
+      }
 
-  // Subtle dappled pixel blade texture across meadow
+      // Static grass blade flecks (row 3..MAP_ROWS-2)
+      for (let row = 3; row < MAP_ROWS - 1; row++) {
+        for (let col = 1; col < MAP_COLS - 1; col++) {
+          const seed = row * 19 + col * 11;
+          const gx = col * TILE_SIZE + (seed % 11) + 2;
+          const gy = row * TILE_SIZE + ((seed * 3) % 11) + 2;
+          if (gx > 106 && gx < 150) continue;
+          if (gx > 74 && gx < 114 && gy > 92 && gy < 110) continue;
+          if (seed % 3 !== 0 && seed % 5 === 1) {
+            px(offCtx, gx, gy, 2, 1, '#436B30');
+            px(offCtx, gx + 1, gy - 1, 1, 1, '#71A350');
+          }
+        }
+      }
+
+      const flowers = [
+        { x: 42, y: 74, c: '#FFF5DC' },
+        { x: 58, y: 132, c: '#F49CA8' },
+        { x: 98, y: 72, c: '#FFF5DC' },
+        { x: 154, y: 80, c: '#F49CA8' },
+        { x: 162, y: 128, c: '#D6C2F5' },
+        { x: 184, y: 152, c: '#FFF5DC' },
+        { x: 88, y: 154, c: '#F49CA8' },
+        { x: 40, y: 162, c: '#D6C2F5' },
+      ];
+      for (const f of flowers) {
+        drawWildflower(offCtx, f.x, f.y, f.c);
+      }
+
+      px(offCtx, 111, 51, 34, 132, '#54402E');
+      px(offCtx, 113, 51, 30, 132, '#7D6045');
+      px(offCtx, 116, 51, 24, 132, '#917152');
+      for (let py = 54; py < 180; py += 6) {
+        const wobble = ((py * 7) % 5) - 2;
+        px(offCtx, 121 + wobble, py, 14, 3, '#9E7D5C');
+        if (py % 12 === 0) {
+          px(offCtx, 115 + (py % 7), py + 2, 2, 1, '#664E38');
+          px(offCtx, 136 - (py % 5), py + 1, 2, 1, '#B39370');
+        }
+      }
+
+      for (let gy = 56; gy < 172; gy += 11) {
+        const offsetL = (gy * 3) % 4;
+        const offsetR = (gy * 5) % 4;
+        fillPixelBlob(offCtx, 111 + (offsetL % 2), gy, 3, 2, '#517D39');
+        fillPixelBlob(offCtx, 145 - (offsetR % 2), gy + 4, 3, 2, '#517D39');
+        px(offCtx, 112 + (offsetL % 2), gy - 1, 1, 1, '#79AC54');
+        px(offCtx, 144 - (offsetR % 2), gy + 3, 1, 1, '#79AC54');
+      }
+
+      fillPixelBlob(offCtx, 94, 102, 20, 6, '#5A4532');
+      fillPixelBlob(offCtx, 94, 102, 18, 5, '#836549');
+      const spurStones = [
+        { x: 105, y: 101, rx: 5, ry: 3 },
+        { x: 92, y: 103, rx: 6, ry: 3 },
+        { x: 79, y: 100, rx: 5, ry: 3 },
+      ];
+      for (const s of spurStones) {
+        fillPixelBlob(offCtx, s.x, s.y + 1, s.rx + 1, s.ry + 1, '#4A423A');
+        fillPixelBlob(offCtx, s.x, s.y, s.rx, s.ry, '#9A9287');
+        fillPixelBlob(offCtx, s.x - 1, s.y - 1, s.rx - 2, s.ry - 1, '#BBB3A6');
+      }
+
+      const mainStones = [
+        { x: 128, y: 58, rx: 9, ry: 4 },
+        { x: 121, y: 69, rx: 6, ry: 4 },
+        { x: 134, y: 71, rx: 6, ry: 3 },
+        { x: 125, y: 82, rx: 7, ry: 4 },
+        { x: 136, y: 85, rx: 5, ry: 3 },
+        { x: 120, y: 95, rx: 6, ry: 4 },
+        { x: 133, y: 97, rx: 7, ry: 4 },
+        { x: 124, y: 108, rx: 6, ry: 4 },
+        { x: 136, y: 111, rx: 5, ry: 3 },
+        { x: 121, y: 121, rx: 7, ry: 4 },
+        { x: 134, y: 123, rx: 6, ry: 4 },
+        { x: 126, y: 135, rx: 7, ry: 4 },
+        { x: 136, y: 138, rx: 5, ry: 3 },
+        { x: 121, y: 148, rx: 7, ry: 4 },
+        { x: 135, y: 150, rx: 6, ry: 4 },
+        { x: 124, y: 162, rx: 6, ry: 4 },
+        { x: 135, y: 164, rx: 6, ry: 3 },
+        { x: 128, y: 175, rx: 10, ry: 4 },
+      ];
+      for (const s of mainStones) {
+        fillPixelBlob(offCtx, s.x, s.y + 1, s.rx + 1, s.ry + 1, '#443B33');
+        fillPixelBlob(offCtx, s.x, s.y, s.rx, s.ry, '#7C746B');
+        fillPixelBlob(offCtx, s.x, s.y - 1, s.rx - 1, s.ry - 1, '#9E968A');
+        px(offCtx, s.x - Math.floor(s.rx * 0.55), s.y - s.ry + 1, Math.max(3, s.rx), 1, '#C4BCB0');
+      }
+    },
+    { alpha: false }
+  );
+
+  // Animated swaying meadow grass tufts
   for (let row = 3; row < MAP_ROWS - 1; row++) {
     for (let col = 1; col < MAP_COLS - 1; col++) {
       const seed = row * 19 + col * 11;
+      if (seed % 3 !== 0) continue;
       const gx = col * TILE_SIZE + (seed % 11) + 2;
       const gy = row * TILE_SIZE + ((seed * 3) % 11) + 2;
-      if (gx > 106 && gx < 150) continue; // keep path clear
+      if (gx > 106 && gx < 150) continue;
       if (gx > 74 && gx < 114 && gy > 92 && gy < 110) continue;
-
-      if (seed % 3 === 0) {
-        const sway = Math.sin(timeSec * 1.9 + col * 0.8 + row * 0.5) > 0.55 ? 1 : 0;
-        drawGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
-      } else if (seed % 5 === 1) {
-        px(ctx, gx, gy, 2, 1, '#436B30');
-        px(ctx, gx + 1, gy - 1, 1, 1, '#71A350');
-      }
+      const sway = Math.sin(timeSec * 1.9 + col * 0.8 + row * 0.5) > 0.55 ? 1 : 0;
+      drawGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
     }
   }
 
-  // Stardew wildflowers tucked around clearings & path edges
-  const flowers = [
-    { x: 42, y: 74, c: '#FFF5DC' },
-    { x: 58, y: 132, c: '#F49CA8' },
-    { x: 98, y: 72, c: '#FFF5DC' },
-    { x: 154, y: 80, c: '#F49CA8' },
-    { x: 162, y: 128, c: '#D6C2F5' },
-    { x: 184, y: 152, c: '#FFF5DC' },
-    { x: 88, y: 154, c: '#F49CA8' },
-    { x: 40, y: 162, c: '#D6C2F5' },
-  ];
-  for (const f of flowers) {
-    drawWildflower(ctx, f.x, f.y, f.c);
-  }
-
-  // Packed dirt path shoulder with organic rounded grass overlap
-  px(ctx, 111, 51, 34, 132, '#54402E');
-  px(ctx, 113, 51, 30, 132, '#7D6045');
-  px(ctx, 116, 51, 24, 132, '#917152');
-  // Worn lighter center tread & tiny pebbles
-  for (let py = 54; py < 180; py += 6) {
-    const wobble = ((py * 7) % 5) - 2;
-    px(ctx, 121 + wobble, py, 14, 3, '#9E7D5C');
-    if (py % 12 === 0) {
-      px(ctx, 115 + (py % 7), py + 2, 2, 1, '#664E38');
-      px(ctx, 136 - (py % 5), py + 1, 2, 1, '#B39370');
-    }
-  }
-
-  // Grassy tufts nibbling softly over the dirt path border
-  for (let gy = 56; gy < 172; gy += 11) {
-    const offsetL = (gy * 3) % 4;
-    const offsetR = (gy * 5) % 4;
-    fillPixelBlob(ctx, 111 + (offsetL % 2), gy, 3, 2, '#517D39');
-    fillPixelBlob(ctx, 145 - (offsetR % 2), gy + 4, 3, 2, '#517D39');
-    px(ctx, 112 + (offsetL % 2), gy - 1, 1, 1, '#79AC54');
-    px(ctx, 144 - (offsetR % 2), gy + 3, 1, 1, '#79AC54');
-  }
-
-  // Branch spur path toward the ancient stone lantern (left)
-  fillPixelBlob(ctx, 94, 102, 20, 6, '#5A4532');
-  fillPixelBlob(ctx, 94, 102, 18, 5, '#836549');
-  const spurStones = [
-    { x: 105, y: 101, rx: 5, ry: 3 },
-    { x: 92, y: 103, rx: 6, ry: 3 },
-    { x: 79, y: 100, rx: 5, ry: 3 },
-  ];
-  for (const s of spurStones) {
-    fillPixelBlob(ctx, s.x, s.y + 1, s.rx + 1, s.ry + 1, '#4A423A');
-    fillPixelBlob(ctx, s.x, s.y, s.rx, s.ry, '#9A9287');
-    fillPixelBlob(ctx, s.x - 1, s.y - 1, s.rx - 2, s.ry - 1, '#BBB3A6');
-  }
-
-  // Rounded Stardew stepping flagstones down the main path
-  const mainStones = [
-    { x: 128, y: 58, rx: 9, ry: 4 },
-    { x: 121, y: 69, rx: 6, ry: 4 },
-    { x: 134, y: 71, rx: 6, ry: 3 },
-    { x: 125, y: 82, rx: 7, ry: 4 },
-    { x: 136, y: 85, rx: 5, ry: 3 },
-    { x: 120, y: 95, rx: 6, ry: 4 },
-    { x: 133, y: 97, rx: 7, ry: 4 },
-    { x: 124, y: 108, rx: 6, ry: 4 },
-    { x: 136, y: 111, rx: 5, ry: 3 },
-    { x: 121, y: 121, rx: 7, ry: 4 },
-    { x: 134, y: 123, rx: 6, ry: 4 },
-    { x: 126, y: 135, rx: 7, ry: 4 },
-    { x: 136, y: 138, rx: 5, ry: 3 },
-    { x: 121, y: 148, rx: 7, ry: 4 },
-    { x: 135, y: 150, rx: 6, ry: 4 },
-    { x: 124, y: 162, rx: 6, ry: 4 },
-    { x: 135, y: 164, rx: 6, ry: 3 },
-    { x: 128, y: 175, rx: 10, ry: 4 },
-  ];
-  for (const s of mainStones) {
-    fillPixelBlob(ctx, s.x, s.y + 1, s.rx + 1, s.ry + 1, '#443B33');
-    fillPixelBlob(ctx, s.x, s.y, s.rx, s.ry, '#7C746B');
-    fillPixelBlob(ctx, s.x, s.y - 1, s.rx - 1, s.ry - 1, '#9E968A');
-    px(ctx, s.x - Math.floor(s.rx * 0.55), s.y - s.ry + 1, Math.max(3, s.rx), 1, '#C4BCB0');
-  }
-
-  // Scattered fallen crimson maple leaves (especially near right maple tree)
+  // Scattered fallen crimson maple leaves
   const leaves = [
     { x: 174, y: 96, c: '#C7352B' },
     { x: 186, y: 106, c: '#E65B3A' },
@@ -911,12 +932,19 @@ export function drawCourtyardWeatherAndTime(
     ctx.save();
     if (env.timeOfDay === 'night') {
       // Clear starry night: cool silver moonlight halo + gentle fireflies
-      const moonHalo = ctx.createRadialGradient(224, 20, 4, 224, 20, 96);
-      moonHalo.addColorStop(0, 'rgba(195, 224, 255, 0.24)');
-      moonHalo.addColorStop(0.45, 'rgba(135, 178, 240, 0.10)');
-      moonHalo.addColorStop(1, 'rgba(100, 145, 220, 0)');
-      ctx.fillStyle = moonHalo;
-      ctx.fillRect(110, 0, 146, 120);
+      drawRadialGlowSprite(
+        ctx,
+        224,
+        20,
+        96,
+        [
+          { offset: 0, r: 195, g: 224, b: 255, a: 0.24 },
+          { offset: 0.45, r: 135, g: 178, b: 240, a: 0.10 },
+          { offset: 1, r: 100, g: 145, b: 220, a: 0 },
+        ],
+        1,
+        4
+      );
 
       if (sceneKind === 'courtyard' || sceneKind === 'pasture' || sceneKind === 'mountain_trail' || sceneKind === 'mountain_valley') {
         for (let i = 0; i < 6; i++) {
@@ -935,32 +963,50 @@ export function drawCourtyardWeatherAndTime(
       const pulse = 0.92 + 0.08 * Math.sin(timeSec * 0.9);
 
       // Radiant solar light halo (光晕特效)
-      const sunHalo = ctx.createRadialGradient(haloX, haloY, 4, haloX, haloY, 150);
-      if (isSunset) {
-        sunHalo.addColorStop(0, `rgba(255, 212, 138, ${(0.34 * pulse).toFixed(2)})`);
-        sunHalo.addColorStop(0.4, `rgba(255, 148, 86, ${(0.18 * pulse).toFixed(2)})`);
-        sunHalo.addColorStop(1, 'rgba(255, 110, 64, 0)');
-      } else if (isMorning) {
-        sunHalo.addColorStop(0, `rgba(255, 248, 206, ${(0.32 * pulse).toFixed(2)})`);
-        sunHalo.addColorStop(0.42, `rgba(255, 230, 156, ${(0.14 * pulse).toFixed(2)})`);
-        sunHalo.addColorStop(1, 'rgba(255, 224, 150, 0)');
-      } else {
-        sunHalo.addColorStop(0, `rgba(255, 250, 214, ${(0.30 * pulse).toFixed(2)})`);
-        sunHalo.addColorStop(0.42, `rgba(255, 234, 168, ${(0.13 * pulse).toFixed(2)})`);
-        sunHalo.addColorStop(1, 'rgba(255, 232, 168, 0)');
-      }
-      ctx.fillStyle = sunHalo;
-      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+      drawRadialGlowSprite(
+        ctx,
+        haloX,
+        haloY,
+        150,
+        isSunset
+          ? [
+              { offset: 0, r: 255, g: 212, b: 138, a: 0.34 },
+              { offset: 0.4, r: 255, g: 148, b: 86, a: 0.18 },
+              { offset: 1, r: 255, g: 110, b: 64, a: 0 },
+            ]
+          : isMorning
+            ? [
+                { offset: 0, r: 255, g: 248, b: 206, a: 0.32 },
+                { offset: 0.42, r: 255, g: 230, b: 156, a: 0.14 },
+                { offset: 1, r: 255, g: 224, b: 150, a: 0 },
+              ]
+            : [
+                { offset: 0, r: 255, g: 250, b: 214, a: 0.30 },
+                { offset: 0.42, r: 255, g: 234, b: 168, a: 0.13 },
+                { offset: 1, r: 255, g: 232, b: 168, a: 0 },
+              ],
+        pulse,
+        4
+      );
 
       // Secondary subtle lens-flare bloom ring
-      const flareGlow = ctx.createRadialGradient(92, 46, 2, 92, 46, 38);
-      flareGlow.addColorStop(
-        0,
-        isSunset ? 'rgba(255, 194, 128, 0.14)' : 'rgba(255, 246, 198, 0.12)'
+      drawRadialGlowSprite(
+        ctx,
+        92,
+        46,
+        38,
+        isSunset
+          ? [
+              { offset: 0, r: 255, g: 194, b: 128, a: 0.14 },
+              { offset: 1, r: 255, g: 240, b: 180, a: 0 },
+            ]
+          : [
+              { offset: 0, r: 255, g: 246, b: 198, a: 0.12 },
+              { offset: 1, r: 255, g: 240, b: 180, a: 0 },
+            ],
+        1,
+        2
       );
-      flareGlow.addColorStop(1, 'rgba(255, 240, 180, 0)');
-      ctx.fillStyle = flareGlow;
-      ctx.fillRect(54, 8, 76, 76);
 
       // Soft diagonal sunbeam shafts sweeping across the scene
       const shaftColor = isSunset ? 'rgba(255, 192, 118, 0.08)' : 'rgba(255, 246, 192, 0.08)';
@@ -1113,47 +1159,47 @@ export function drawCourtyardWeatherAndTime(
   }
 
   // Unified global time-of-day outdoor lighting
-  ctx.save();
-  const grad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_HEIGHT);
   if (env.timeOfDay === 'morning') {
-    grad.addColorStop(0, 'rgba(255, 245, 208, 0.10)');
-    grad.addColorStop(1, 'rgba(195, 224, 252, 0.08)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'outdoor_tod_morning', 0, 0, 0, VIRTUAL_HEIGHT, [
+      [0, 'rgba(255, 245, 208, 0.10)'],
+      [1, 'rgba(195, 224, 252, 0.08)'],
+    ]);
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   } else if (env.timeOfDay === 'afternoon') {
-    grad.addColorStop(0, 'rgba(255, 246, 210, 0.05)');
-    grad.addColorStop(1, 'rgba(255, 230, 175, 0.02)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'outdoor_tod_afternoon', 0, 0, 0, VIRTUAL_HEIGHT, [
+      [0, 'rgba(255, 246, 210, 0.05)'],
+      [1, 'rgba(255, 230, 175, 0.02)'],
+    ]);
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   } else if (env.timeOfDay === 'sunset') {
-    grad.addColorStop(0, 'rgba(255, 134, 64, 0.25)');
-    grad.addColorStop(0.55, 'rgba(225, 96, 56, 0.20)');
-    grad.addColorStop(1, 'rgba(150, 52, 48, 0.22)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'outdoor_tod_sunset', 0, 0, 0, VIRTUAL_HEIGHT, [
+      [0, 'rgba(255, 134, 64, 0.25)'],
+      [0.55, 'rgba(225, 96, 56, 0.20)'],
+      [1, 'rgba(150, 52, 48, 0.22)'],
+    ]);
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
   } else {
-    grad.addColorStop(0, 'rgba(14, 22, 58, 0.48)');
-    grad.addColorStop(1, 'rgba(8, 12, 34, 0.58)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'outdoor_tod_night', 0, 0, 0, VIRTUAL_HEIGHT, [
+      [0, 'rgba(14, 22, 58, 0.48)'],
+      [1, 'rgba(8, 12, 34, 0.58)'],
+    ]);
     ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
     if (sceneKind === 'courtyard') {
-      // Warm lantern glow pool at night
-      const lanGlow = ctx.createRadialGradient(
+      drawRadialGlowSprite(
+        ctx,
         4.2 * TILE_SIZE,
         5.0 * TILE_SIZE,
-        2,
-        4.2 * TILE_SIZE,
-        5.0 * TILE_SIZE,
-        36
+        36,
+        [
+          { offset: 0, r: 255, g: 212, b: 110, a: 0.28 },
+          { offset: 1, r: 255, g: 190, b: 80, a: 0 },
+        ],
+        1,
+        2
       );
-      lanGlow.addColorStop(0, 'rgba(255, 212, 110, 0.28)');
-      lanGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
-      ctx.fillStyle = lanGlow;
-      ctx.fillRect(4.2 * TILE_SIZE - 36, 5.0 * TILE_SIZE - 36, 72, 72);
     }
   }
-  ctx.restore();
 }
 
 interface OutdoorSkyBird {
@@ -1330,7 +1376,10 @@ export function renderCourtyardScene(
   env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
 ) {
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  ctx.clearRect(0, 0, HIRES_WIDTH, HIRES_HEIGHT);
+
+  ctx.save();
+  ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
 
   drawGrassAndPath(ctx, timeSec);
   drawOutdoorRainPuddles(ctx, 'courtyard', player, env, timeSec);
@@ -1398,6 +1447,8 @@ export function renderCourtyardScene(
       );
     }
   }
+
+  ctx.restore();
 }
 
 export function renderBlankScene(
@@ -1416,271 +1467,304 @@ function drawStreetCobblestoneGround(
   variant: 'street' | 'street_east' = 'street',
   timeSec = 0
 ) {
-  // Deep warm mortar bed beneath the street
-  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#51463B');
+  drawCachedLayer(
+    ctx,
+    `street_cobble_${variant}`,
+    VIRTUAL_WIDTH,
+    VIRTUAL_HEIGHT,
+    'v1',
+    (offCtx) => {
+      // Deep warm mortar bed beneath the street
+      px(offCtx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#51463B');
 
-  // --- 1. North Sidewalk Promenade (y: 50..69) ---
-  px(ctx, 0, 50, VIRTUAL_WIDTH, 17, '#8E806E');
-  const northWidths = [14, 18, 12, 16, 14, 15, 17, 13, 16, 14, 18, 13, 16, 15, 14, 16, 15, 16];
-  for (let row = 0; row < 2; row++) {
-    const sy = 51 + row * 7;
-    let sx = row === 0 ? 0 : -7;
-    let idx = row * 7;
-    while (sx < VIRTUAL_WIDTH) {
-      const w = northWidths[idx % northWidths.length];
-      const tone = (idx * 5 + row * 3) % 4;
-      const body =
-        tone === 0 ? '#B5A690' : tone === 1 ? '#A79883' : tone === 2 ? '#9C8E79' : '#BEB09B';
-      const hi = tone === 3 ? '#D6C9B4' : '#C9BBA5';
-      px(ctx, sx, sy, w - 1, 6, '#5D5144');
-      px(ctx, sx, sy, w - 2, 5, body);
-      px(ctx, sx + 1, sy, Math.max(2, w - 4), 1, hi);
-      px(ctx, sx, sy + 1, 1, 3, hi);
-      if ((idx + row) % 5 === 0 && w >= 14) {
-        px(ctx, sx + 5, sy + 2, 2, 1, '#7A6C5B');
-        px(ctx, sx + 7, sy + 3, 2, 1, '#7A6C5B');
+      // --- 1. North Sidewalk Promenade (y: 50..69) ---
+      px(offCtx, 0, 50, VIRTUAL_WIDTH, 17, '#8E806E');
+      const northWidths = [14, 18, 12, 16, 14, 15, 17, 13, 16, 14, 18, 13, 16, 15, 14, 16, 15, 16];
+      for (let row = 0; row < 2; row++) {
+        const sy = 51 + row * 7;
+        let sx = row === 0 ? 0 : -7;
+        let idx = row * 7;
+        while (sx < VIRTUAL_WIDTH) {
+          const w = northWidths[idx % northWidths.length];
+          const tone = (idx * 5 + row * 3) % 4;
+          const body =
+            tone === 0 ? '#B5A690' : tone === 1 ? '#A79883' : tone === 2 ? '#9C8E79' : '#BEB09B';
+          const hi = tone === 3 ? '#D6C9B4' : '#C9BBA5';
+          px(offCtx, sx, sy, w - 1, 6, '#5D5144');
+          px(offCtx, sx, sy, w - 2, 5, body);
+          px(offCtx, sx + 1, sy, Math.max(2, w - 4), 1, hi);
+          px(offCtx, sx, sy + 1, 1, 3, hi);
+          if ((idx + row) % 5 === 0 && w >= 14) {
+            px(offCtx, sx + 5, sy + 2, 2, 1, '#7A6C5B');
+            px(offCtx, sx + 7, sy + 3, 2, 1, '#7A6C5B');
+          }
+          sx += w;
+          idx++;
+        }
       }
-      sx += w;
-      idx++;
-    }
-  }
-  // Soft building-base contact shading along north sidewalk edge
-  px(ctx, 0, 51, VIRTUAL_WIDTH, 2, 'rgba(38, 28, 20, 0.14)');
+      px(offCtx, 0, 51, VIRTUAL_WIDTH, 2, 'rgba(38, 28, 20, 0.14)');
 
-  // Terracotta brick ribbon trim along north sidewalk edge (y: 65..67)
-  for (let bx = 0; bx < VIRTUAL_WIDTH; bx += 6) {
-    const isAlt = (bx / 6) % 2 === 0;
-    px(ctx, bx, 65, 5, 2, isAlt ? '#A65D44' : '#944F38');
-    px(ctx, bx + 1, 65, 3, 1, isAlt ? '#C4775B' : '#B3664C');
-  }
-  // Beveled sandstone curbstone & gutter shadow (y: 67..71)
-  px(ctx, 0, 67, VIRTUAL_WIDTH, 1, '#CFC2AD');
-  px(ctx, 0, 68, VIRTUAL_WIDTH, 2, '#918371');
-  px(ctx, 0, 70, VIRTUAL_WIDTH, 1, '#3D342C');
-  for (let cx = 14; cx < VIRTUAL_WIDTH; cx += 18) {
-    px(ctx, cx, 67, 1, 3, '#5C5043');
-  }
+      for (let bx = 0; bx < VIRTUAL_WIDTH; bx += 6) {
+        const isAlt = (bx / 6) % 2 === 0;
+        px(offCtx, bx, 65, 5, 2, isAlt ? '#A65D44' : '#944F38');
+        px(offCtx, bx + 1, 65, 3, 1, isAlt ? '#C4775B' : '#B3664C');
+      }
+      px(offCtx, 0, 67, VIRTUAL_WIDTH, 1, '#CFC2AD');
+      px(offCtx, 0, 68, VIRTUAL_WIDTH, 2, '#918371');
+      px(offCtx, 0, 70, VIRTUAL_WIDTH, 1, '#3D342C');
+      for (let cx = 14; cx < VIRTUAL_WIDTH; cx += 18) {
+        px(offCtx, cx, 67, 1, 3, '#5C5043');
+      }
 
-  // Cast-iron street gutter grates along north curb with subtle damp border
-  for (const gx of [48, 126, 206]) {
-    px(ctx, gx - 1, 68, 12, 5, 'rgba(34, 30, 26, 0.22)');
-    px(ctx, gx, 68, 10, 4, '#24262D');
-    px(ctx, gx + 1, 69, 8, 2, '#4A505E');
-    px(ctx, gx + 2, 69, 1, 2, '#1A1C22');
-    px(ctx, gx + 5, 69, 1, 2, '#1A1C22');
-    px(ctx, gx + 8, 69, 1, 2, '#1A1C22');
-  }
+      for (const gx of [48, 126, 206]) {
+        px(offCtx, gx - 1, 68, 12, 5, 'rgba(34, 30, 26, 0.22)');
+        px(offCtx, gx, 68, 10, 4, '#24262D');
+        px(offCtx, gx + 1, 69, 8, 2, '#4A505E');
+        px(offCtx, gx + 2, 69, 1, 2, '#1A1C22');
+        px(offCtx, gx + 5, 69, 1, 2, '#1A1C22');
+        px(offCtx, gx + 8, 69, 1, 2, '#1A1C22');
+      }
 
-  // --- 2. Variable-Pattern Cobblestone Avenue (y: 71..149) ---
-  px(ctx, 0, 71, VIRTUAL_WIDTH, 79, '#53483E');
-  const cobbleWidths = [11, 8, 13, 9, 12, 7, 10, 14, 9, 11, 8, 12];
-  for (let row = 0; row < 10; row++) {
-    const sy = 71 + row * 8;
-    const isCenterCrown = row >= 3 && row <= 6;
-    let sx = -((row * 5) % 9);
-    let colIdx = 0;
-    while (sx < VIRTUAL_WIDTH) {
-      const seed = row * 31 + colIdx * 17;
-      const cw = cobbleWidths[(row * 5 + colIdx) % cobbleWidths.length];
-      const sw = cw - 1;
-      const tone = seed % 5;
-      const accentSeed = (row * 19 + colIdx * 23) % 17;
+      // --- 2. Variable-Pattern Cobblestone Avenue (y: 71..149) ---
+      px(offCtx, 0, 71, VIRTUAL_WIDTH, 79, '#53483E');
+      const cobbleWidths = [11, 8, 13, 9, 12, 7, 10, 14, 9, 11, 8, 12];
+      for (let row = 0; row < 10; row++) {
+        const sy = 71 + row * 8;
+        const isCenterCrown = row >= 3 && row <= 6;
+        let sx = -((row * 5) % 9);
+        let colIdx = 0;
+        while (sx < VIRTUAL_WIDTH) {
+          const seed = row * 31 + colIdx * 17;
+          const cw = cobbleWidths[(row * 5 + colIdx) % cobbleWidths.length];
+          const sw = cw - 1;
+          const tone = seed % 5;
+          const accentSeed = (row * 19 + colIdx * 23) % 17;
 
-      let fill: string;
-      let hi: string;
-      let shade: string;
-      if (accentSeed === 3) {
-        // Warm amber-ochre accent cobble
-        fill = isCenterCrown ? '#AA9273' : '#8F7A61';
-        hi = isCenterCrown ? '#C9B190' : '#AE967A';
-        shade = '#675644';
-      } else if (accentSeed === 11) {
-        // Cool slate-blue granite accent cobble
-        fill = isCenterCrown ? '#8B929B' : '#737A85';
-        hi = isCenterCrown ? '#AEB6C0' : '#969EA9';
-        shade = '#51565F';
-      } else if (isCenterCrown) {
-        fill =
-          tone === 0
-            ? '#A69986'
-            : tone === 1
-            ? '#9A8E7B'
-            : tone === 2
-            ? '#B2A591'
-            : tone === 3
-            ? '#8E8271'
-            : '#A09381';
-        hi = tone === 2 ? '#CFC3AF' : '#BFB39E';
-        shade = '#6F6457';
+          let fill: string;
+          let hi: string;
+          let shade: string;
+          if (accentSeed === 3) {
+            fill = isCenterCrown ? '#AA9273' : '#8F7A61';
+            hi = isCenterCrown ? '#C9B190' : '#AE967A';
+            shade = '#675644';
+          } else if (accentSeed === 11) {
+            fill = isCenterCrown ? '#8B929B' : '#737A85';
+            hi = isCenterCrown ? '#AEB6C0' : '#969EA9';
+            shade = '#51565F';
+          } else if (isCenterCrown) {
+            fill =
+              tone === 0
+                ? '#A69986'
+                : tone === 1
+                ? '#9A8E7B'
+                : tone === 2
+                ? '#B2A591'
+                : tone === 3
+                ? '#8E8271'
+                : '#A09381';
+            hi = tone === 2 ? '#CFC3AF' : '#BFB39E';
+            shade = '#6F6457';
+          } else {
+            fill =
+              tone === 0
+                ? '#887D70'
+                : tone === 1
+                ? '#7D7366'
+                : tone === 2
+                ? '#93887A'
+                : tone === 3
+                ? '#72685D'
+                : '#857A6D';
+            hi = tone === 2 ? '#B0A493' : '#A19585';
+            shade = '#5B5147';
+          }
+
+          px(offCtx, sx + 1, sy, Math.max(2, sw - 2), 6, fill);
+          px(offCtx, sx, sy + 1, sw, 4, fill);
+          px(offCtx, sx + 1, sy, Math.max(2, sw - 3), 1, hi);
+          px(offCtx, sx, sy + 1, 1, 2, hi);
+          px(offCtx, sx + 1, sy + 5, Math.max(2, sw - 2), 1, shade);
+          px(offCtx, sx + sw - 1, sy + 2, 1, 3, shade);
+          if (seed % 7 === 0 && sw >= 9) {
+            px(offCtx, sx + 3, sy + 2, 2, 1, shade);
+            px(offCtx, sx + 5, sy + 3, 1, 1, shade);
+          } else if (seed % 11 === 0) {
+            px(offCtx, sx + 2, sy + 3, 1, 1, hi);
+          }
+
+          sx += cw;
+          colIdx++;
+        }
+      }
+
+      px(offCtx, 0, 71, VIRTUAL_WIDTH, 2, 'rgba(32, 25, 19, 0.16)');
+      px(offCtx, 0, 147, VIRTUAL_WIDTH, 2, 'rgba(32, 25, 19, 0.14)');
+      px(offCtx, 0, 95, VIRTUAL_WIDTH, 2, 'rgba(66, 54, 42, 0.14)');
+      px(offCtx, 0, 126, VIRTUAL_WIDTH, 2, 'rgba(66, 54, 42, 0.14)');
+
+      // --- 3. Scene-Specific Inlaid Plaza, Threshold Aprons & Crosswalk Paving ---
+      if (variant === 'street') {
+        fillPixelBlob(offCtx, 72, 74, 19, 8, '#544A40');
+        fillPixelBlob(offCtx, 72, 73, 17, 6, '#B5A690');
+        for (let dx = -13; dx <= 13; dx += 5) {
+          px(offCtx, 72 + dx, 71, 4, 5, Math.abs(dx) % 10 === 0 ? '#C9BBA5' : '#9E907C');
+          px(offCtx, 72 + dx + 1, 71, 2, 1, '#DED2BE');
+        }
+        px(offCtx, 56, 75, 32, 1, '#7D7265');
+
+        fillPixelBlob(offCtx, 222, 74, 15, 7, '#544A40');
+        fillPixelBlob(offCtx, 222, 73, 13, 5, '#C0AF96');
+        for (let dx = -9; dx <= 9; dx += 5) {
+          px(offCtx, 222 + dx, 71, 4, 4, dx === 0 ? '#AD664B' : '#CFC2AC');
+          px(offCtx, 222 + dx + 1, 71, 2, 1, dx === 0 ? '#D18264' : '#E3D7C3');
+        }
+        px(offCtx, 210, 75, 24, 1, '#7D7265');
+
+        for (let cy = 72; cy < 148; cy += 8) {
+          px(offCtx, 125, cy, 16, 6, '#50453B');
+          px(offCtx, 126, cy, 7, 5, '#C4B69F');
+          px(offCtx, 127, cy, 5, 1, '#DED2BE');
+          px(offCtx, 134, cy, 6, 5, '#A86148');
+          px(offCtx, 135, cy, 4, 1, '#C97C5E');
+          px(offCtx, 126, cy + 4, 14, 1, '#6E6256');
+        }
+
+        fillPixelBlob(offCtx, 96, 112, 7, 4, '#272930');
+        fillPixelBlob(offCtx, 96, 112, 6, 3, '#4B505E');
+        px(offCtx, 92, 111, 8, 1, '#687082');
+        px(offCtx, 95, 110, 2, 4, '#2F333C');
+        px(offCtx, 91, 112, 10, 1, '#2F333C');
+        px(offCtx, 95, 112, 2, 1, '#B89448');
       } else {
-        fill =
-          tone === 0
-            ? '#887D70'
-            : tone === 1
-            ? '#7D7366'
-            : tone === 2
-            ? '#93887A'
-            : tone === 3
-            ? '#72685D'
-            : '#857A6D';
-        hi = tone === 2 ? '#B0A493' : '#A19585';
-        shade = '#5B5147';
+        for (const [ax, ac] of [
+          [93, '#B7A994'],
+          [240, '#B7A994'],
+        ] as const) {
+          fillPixelBlob(offCtx, ax, 73, 12, 5, '#544A40');
+          fillPixelBlob(offCtx, ax, 72, 10, 4, ac);
+          px(offCtx, ax - 7, 71, 14, 1, '#D5C8B3');
+        }
+
+        fillPixelBlob(offCtx, 148, 82, 44, 21, '#544A40');
+        fillPixelBlob(offCtx, 148, 82, 42, 19, '#C3B6A0');
+        fillPixelBlob(offCtx, 148, 82, 34, 15, '#A55E47');
+        fillPixelBlob(offCtx, 148, 82, 31, 13, '#7C8594');
+        fillPixelBlob(offCtx, 148, 82, 24, 10, '#CFC2AC');
+        for (const [jx, jy] of [
+          [118, 82],
+          [178, 82],
+          [126, 71],
+          [170, 71],
+          [126, 93],
+          [170, 93],
+          [148, 66],
+          [148, 98],
+        ]) {
+          px(offCtx, jx, jy, 2, 2, '#544A40');
+        }
+
+        for (let sy = 122; sy < 149; sy += 7) {
+          const wobble = ((sy / 7) % 2) * 2 - 1;
+          px(offCtx, 117 + wobble, sy, 22, 5, '#544A40');
+          px(offCtx, 118 + wobble, sy, 20, 4, '#BEB19B');
+          px(offCtx, 119 + wobble, sy, 17, 1, '#D8CCB8');
+          px(offCtx, 128 + wobble, sy, 1, 4, '#6A5E52');
+        }
+
+        fillPixelBlob(offCtx, 198, 108, 7, 4, '#272930');
+        fillPixelBlob(offCtx, 198, 108, 6, 3, '#4B505E');
+        px(offCtx, 194, 107, 8, 1, '#687082');
+        px(offCtx, 197, 106, 2, 4, '#2F333C');
+        px(offCtx, 193, 108, 10, 1, '#2F333C');
+        px(offCtx, 197, 108, 2, 1, '#B89448');
       }
 
-      // Rounded chamfered cobblestone silhouette
-      px(ctx, sx + 1, sy, Math.max(2, sw - 2), 6, fill);
-      px(ctx, sx, sy + 1, sw, 4, fill);
-      // Top-left sunlit bevel & bottom-right shadow bevel
-      px(ctx, sx + 1, sy, Math.max(2, sw - 3), 1, hi);
-      px(ctx, sx, sy + 1, 1, 2, hi);
-      px(ctx, sx + 1, sy + 5, Math.max(2, sw - 2), 1, shade);
-      px(ctx, sx + sw - 1, sy + 2, 1, 3, shade);
-      // Occasional hairline crack or mica glint
-      if (seed % 7 === 0 && sw >= 9) {
-        px(ctx, sx + 3, sy + 2, 2, 1, shade);
-        px(ctx, sx + 5, sy + 3, 1, 1, shade);
-      } else if (seed % 11 === 0) {
-        px(ctx, sx + 2, sy + 3, 1, 1, hi);
+      const mossSpots =
+        variant === 'street'
+          ? [
+              { x: 16, y: 74, w: 6 },
+              { x: 54, y: 138, w: 5 },
+              { x: 86, y: 72, w: 5 },
+              { x: 152, y: 141, w: 6 },
+              { x: 186, y: 73, w: 5 },
+              { x: 228, y: 121, w: 6 },
+              { x: 38, y: 109, w: 4 },
+              { x: 108, y: 147, w: 5 },
+            ]
+          : [
+              { x: 22, y: 74, w: 6 },
+              { x: 74, y: 132, w: 5 },
+              { x: 96, y: 75, w: 5 },
+              { x: 186, y: 138, w: 6 },
+              { x: 222, y: 76, w: 5 },
+              { x: 236, y: 125, w: 5 },
+              { x: 46, y: 147, w: 5 },
+            ];
+      for (const m of mossSpots) {
+        px(offCtx, m.x, m.y, m.w, 2, '#3D682D');
+        px(offCtx, m.x + 1, m.y - 1, Math.max(2, m.w - 2), 2, '#5B8F41');
+        px(offCtx, m.x + 1, m.y - 1, Math.max(1, m.w - 4), 1, '#82B95B');
       }
 
-      sx += cw;
-      colIdx++;
-    }
-  }
+      for (const [pxX, pxY] of [
+        [28, 76],
+        [64, 144],
+        [114, 73],
+        [164, 145],
+        [214, 75],
+        [244, 142],
+      ]) {
+        px(offCtx, pxX, pxY, 2, 1, '#B8AC99');
+        px(offCtx, pxX + 3, pxY + 1, 1, 1, '#6B6156');
+      }
 
-  // Subtle gutter shadow under north curb & along south curb + worn carriage ruts
-  px(ctx, 0, 71, VIRTUAL_WIDTH, 2, 'rgba(32, 25, 19, 0.16)');
-  px(ctx, 0, 147, VIRTUAL_WIDTH, 2, 'rgba(32, 25, 19, 0.14)');
-  px(ctx, 0, 95, VIRTUAL_WIDTH, 2, 'rgba(66, 54, 42, 0.14)');
-  px(ctx, 0, 126, VIRTUAL_WIDTH, 2, 'rgba(66, 54, 42, 0.14)');
+      // --- 5. South Sidewalk Promenade & Grass Verge (y: 149..192) ---
+      px(offCtx, 0, 149, VIRTUAL_WIDTH, 1, '#CFC2AD');
+      px(offCtx, 0, 150, VIRTUAL_WIDTH, 2, '#918371');
+      px(offCtx, 0, 152, VIRTUAL_WIDTH, 12, '#6E6254');
+      const southSlabWidths = [15, 11, 17, 13, 16, 12, 14, 18, 12, 15];
+      let ssx = 0;
+      let ssIdx = 0;
+      while (ssx < VIRTUAL_WIDTH) {
+        const sw = southSlabWidths[ssIdx % southSlabWidths.length];
+        const isAlt = ssIdx % 2 === 0;
+        px(offCtx, ssx, 152, sw - 1, 9, isAlt ? '#AA9C86' : '#9B8E79');
+        px(offCtx, ssx + 1, 152, Math.max(2, sw - 3), 1, '#C9BCA6');
+        px(offCtx, ssx, 153, 1, 5, '#BFB29C');
+        if (ssIdx % 4 === 0 && sw >= 13) {
+          px(offCtx, ssx + 4, 155, 2, 1, '#786B5B');
+          px(offCtx, ssx + 6, 156, 2, 1, '#786B5B');
+        }
+        px(offCtx, ssx + 1, 159, Math.max(2, sw - 2), 2, isAlt ? '#9C5941' : '#8A4D38');
+        px(offCtx, ssx + 1, 159, Math.max(1, sw - 4), 1, '#BD7156');
+        ssx += sw;
+        ssIdx++;
+      }
+      for (const [mx, wy, fc] of [
+        [24, 151, '#FFF4D6'],
+        [76, 151, '#F6A4B8'],
+        [158, 151, '#FFE678'],
+        [218, 151, '#FFF4D6'],
+      ] as const) {
+        px(offCtx, mx, wy, 4, 2, '#4A7D38');
+        px(offCtx, mx + 1, wy, 1, 1, fc);
+      }
 
-  // --- 3. Scene-Specific Inlaid Plaza, Threshold Aprons & Crosswalk Paving ---
-  if (variant === 'street') {
-    // Fanned threshold cobble apron outside Tea House entrance (cx = 72)
-    fillPixelBlob(ctx, 72, 74, 19, 8, '#544A40');
-    fillPixelBlob(ctx, 72, 73, 17, 6, '#B5A690');
-    for (let dx = -13; dx <= 13; dx += 5) {
-      px(ctx, 72 + dx, 71, 4, 5, Math.abs(dx) % 10 === 0 ? '#C9BBA5' : '#9E907C');
-      px(ctx, 72 + dx + 1, 71, 2, 1, '#DED2BE');
-    }
-    px(ctx, 56, 75, 32, 1, '#7D7265');
+      offCtx.fillStyle = '#4E7A38';
+      offCtx.fillRect(0, 164, VIRTUAL_WIDTH, 28);
+      px(offCtx, 0, 164, VIRTUAL_WIDTH, 2, '#355627');
+      for (let gx = 6; gx < VIRTUAL_WIDTH; gx += 18) {
+        fillPixelBlob(offCtx, gx, 174, 9, 4, '#436C30');
+        fillPixelBlob(offCtx, gx + 8, 182, 8, 4, '#5E9141');
+        if (gx % 36 === 6) {
+          drawWildflower(offCtx, gx + 4, 171, gx % 72 === 6 ? '#FFF3D1' : '#F49CA8');
+        }
+      }
+    },
+    { alpha: false }
+  );
 
-    // Fanned threshold cobble apron outside Bakery entrance (cx = 222)
-    fillPixelBlob(ctx, 222, 74, 15, 7, '#544A40');
-    fillPixelBlob(ctx, 222, 73, 13, 5, '#C0AF96');
-    for (let dx = -9; dx <= 9; dx += 5) {
-      px(ctx, 222 + dx, 71, 4, 4, dx === 0 ? '#AD664B' : '#CFC2AC');
-      px(ctx, 222 + dx + 1, 71, 2, 1, dx === 0 ? '#D18264' : '#E3D7C3');
-    }
-    px(ctx, 210, 75, 24, 1, '#7D7265');
-
-    // Woven terracotta & cream sandstone pedestrian crosswalk (x: 125..141, y: 71..149)
-    for (let cy = 72; cy < 148; cy += 8) {
-      px(ctx, 125, cy, 16, 6, '#50453B');
-      px(ctx, 126, cy, 7, 5, '#C4B69F');
-      px(ctx, 127, cy, 5, 1, '#DED2BE');
-      px(ctx, 134, cy, 6, 5, '#A86148');
-      px(ctx, 135, cy, 4, 1, '#C97C5E');
-      px(ctx, 126, cy + 4, 14, 1, '#6E6256');
-    }
-
-    // Cast-iron utility manhole medallion (cx = 96, cy = 112)
-    fillPixelBlob(ctx, 96, 112, 7, 4, '#272930');
-    fillPixelBlob(ctx, 96, 112, 6, 3, '#4B505E');
-    px(ctx, 92, 111, 8, 1, '#687082');
-    px(ctx, 95, 110, 2, 4, '#2F333C');
-    px(ctx, 91, 112, 10, 1, '#2F333C');
-    px(ctx, 95, 112, 2, 1, '#B89448');
-  } else {
-    // Threshold stone aprons outside Florist door (cx = 93) and Post Office door (cx = 240)
-    for (const [ax, ac] of [
-      [93, '#B7A994'],
-      [240, '#B7A994'],
-    ] as const) {
-      fillPixelBlob(ctx, ax, 73, 12, 5, '#544A40');
-      fillPixelBlob(ctx, ax, 72, 10, 4, ac);
-      px(ctx, ax - 7, 71, 14, 1, '#D5C8B3');
-    }
-
-    // Circular Town Plaza Mosaic radiating around the fountain (cx = 148, cy = 82)
-    fillPixelBlob(ctx, 148, 82, 44, 21, '#544A40');
-    fillPixelBlob(ctx, 148, 82, 42, 19, '#C3B6A0');
-    fillPixelBlob(ctx, 148, 82, 34, 15, '#A55E47');
-    fillPixelBlob(ctx, 148, 82, 31, 13, '#7C8594');
-    fillPixelBlob(ctx, 148, 82, 24, 10, '#CFC2AC');
-    for (const [jx, jy] of [
-      [118, 82],
-      [178, 82],
-      [126, 71],
-      [170, 71],
-      [126, 93],
-      [170, 93],
-      [148, 66],
-      [148, 98],
-    ]) {
-      px(ctx, jx, jy, 2, 2, '#544A40');
-    }
-
-    // Stepped flagstone avenue guiding south to the pasture lane (x: 116..140, y: 120..150)
-    for (let sy = 122; sy < 149; sy += 7) {
-      const wobble = ((sy / 7) % 2) * 2 - 1;
-      px(ctx, 117 + wobble, sy, 22, 5, '#544A40');
-      px(ctx, 118 + wobble, sy, 20, 4, '#BEB19B');
-      px(ctx, 119 + wobble, sy, 17, 1, '#D8CCB8');
-      px(ctx, 128 + wobble, sy, 1, 4, '#6A5E52');
-    }
-
-    // Cast-iron utility manhole medallion (cx = 198, cy = 108)
-    fillPixelBlob(ctx, 198, 108, 7, 4, '#272930');
-    fillPixelBlob(ctx, 198, 108, 6, 3, '#4B505E');
-    px(ctx, 194, 107, 8, 1, '#687082');
-    px(ctx, 197, 106, 2, 4, '#2F333C');
-    px(ctx, 193, 108, 10, 1, '#2F333C');
-    px(ctx, 197, 108, 2, 1, '#B89448');
-  }
-
-  // --- 4. Moss Cushions, Pebbles & Scattered Blossom Petals ---
-  const mossSpots =
-    variant === 'street'
-      ? [
-          { x: 16, y: 74, w: 6 },
-          { x: 54, y: 138, w: 5 },
-          { x: 86, y: 72, w: 5 },
-          { x: 152, y: 141, w: 6 },
-          { x: 186, y: 73, w: 5 },
-          { x: 228, y: 121, w: 6 },
-          { x: 38, y: 109, w: 4 },
-          { x: 108, y: 147, w: 5 },
-        ]
-      : [
-          { x: 22, y: 74, w: 6 },
-          { x: 74, y: 132, w: 5 },
-          { x: 96, y: 75, w: 5 },
-          { x: 186, y: 138, w: 6 },
-          { x: 222, y: 76, w: 5 },
-          { x: 236, y: 125, w: 5 },
-          { x: 46, y: 147, w: 5 },
-        ];
-  for (const m of mossSpots) {
-    px(ctx, m.x, m.y, m.w, 2, '#3D682D');
-    px(ctx, m.x + 1, m.y - 1, Math.max(2, m.w - 2), 2, '#5B8F41');
-    px(ctx, m.x + 1, m.y - 1, Math.max(1, m.w - 4), 1, '#82B95B');
-  }
-
-  // Tiny scattered pebbles along gutters
-  for (const [pxX, pxY] of [
-    [28, 76],
-    [64, 144],
-    [114, 73],
-    [164, 145],
-    [214, 75],
-    [244, 142],
-  ]) {
-    px(ctx, pxX, pxY, 2, 1, '#B8AC99');
-    px(ctx, pxX + 3, pxY + 1, 1, 1, '#6B6156');
-  }
-
-  // Fallen pink sakura petals & golden leaf flecks on cobbles & sidewalks
+  // Fallen pink sakura petals & golden leaf flecks on cobbles & sidewalks (animated)
   const drift = Math.round(Math.sin(timeSec * 1.4) * 0.6);
   const petals = [
     { x: 42, y: 86, c: '#F7B4C4' },
@@ -1698,50 +1782,6 @@ function drawStreetCobblestoneGround(
     const ox = i % 2 === 0 ? drift : 0;
     px(ctx, p.x + ox, p.y + 1, 2, 1, 'rgba(34, 24, 18, 0.22)');
     px(ctx, p.x + ox, p.y, 2, 1, p.c);
-  }
-
-  // --- 5. South Sidewalk Promenade & Grass Verge (y: 149..192) ---
-  px(ctx, 0, 149, VIRTUAL_WIDTH, 1, '#CFC2AD');
-  px(ctx, 0, 150, VIRTUAL_WIDTH, 2, '#918371');
-  px(ctx, 0, 152, VIRTUAL_WIDTH, 12, '#6E6254');
-  const southSlabWidths = [15, 11, 17, 13, 16, 12, 14, 18, 12, 15];
-  let ssx = 0;
-  let ssIdx = 0;
-  while (ssx < VIRTUAL_WIDTH) {
-    const sw = southSlabWidths[ssIdx % southSlabWidths.length];
-    const isAlt = ssIdx % 2 === 0;
-    px(ctx, ssx, 152, sw - 1, 9, isAlt ? '#AA9C86' : '#9B8E79');
-    px(ctx, ssx + 1, 152, Math.max(2, sw - 3), 1, '#C9BCA6');
-    px(ctx, ssx, 153, 1, 5, '#BFB29C');
-    if (ssIdx % 4 === 0 && sw >= 13) {
-      px(ctx, ssx + 4, 155, 2, 1, '#786B5B');
-      px(ctx, ssx + 6, 156, 2, 1, '#786B5B');
-    }
-    px(ctx, ssx + 1, 159, Math.max(2, sw - 2), 2, isAlt ? '#9C5941' : '#8A4D38');
-    px(ctx, ssx + 1, 159, Math.max(1, sw - 4), 1, '#BD7156');
-    ssx += sw;
-    ssIdx++;
-  }
-  // Tiny moss tufts & curb wildflowers tucked along south sidewalk joints
-  for (const [mx, wy, fc] of [
-    [24, 151, '#FFF4D6'],
-    [76, 151, '#F6A4B8'],
-    [158, 151, '#FFE678'],
-    [218, 151, '#FFF4D6'],
-  ] as const) {
-    px(ctx, mx, wy, 4, 2, '#4A7D38');
-    px(ctx, mx + 1, wy, 1, 1, fc);
-  }
-
-  // South garden verge grass strip (y: 164..192)
-  px(ctx, 0, 164, VIRTUAL_WIDTH, 28, '#4E7A38');
-  px(ctx, 0, 164, VIRTUAL_WIDTH, 2, '#355627');
-  for (let gx = 6; gx < VIRTUAL_WIDTH; gx += 18) {
-    fillPixelBlob(ctx, gx, 174, 9, 4, '#436C30');
-    fillPixelBlob(ctx, gx + 8, 182, 8, 4, '#5E9141');
-    if (gx % 36 === 6) {
-      drawWildflower(ctx, gx + 4, 171, gx % 72 === 6 ? '#FFF3D1' : '#F49CA8');
-    }
   }
 }
 
@@ -2599,6 +2639,111 @@ export function drawStreetLaneExitMarker(
   }
 }
 
+function drawStreetHiresBackdropDetails(
+  ctx: CanvasRenderingContext2D,
+  variant: 'street' | 'street_east',
+  timeSec: number
+) {
+  drawCachedLayer(
+    ctx,
+    `street_hires_details_${variant}`,
+    HIRES_WIDTH,
+    HIRES_HEIGHT,
+    'v1',
+    (offCtx) => {
+      // Native 512x384 crisp sub-pixel detailing over cobblestones, eaves & shop windows
+      const p = (x: number, y: number, w: number, h: number, c: string) => {
+        offCtx.fillStyle = c;
+        offCtx.fillRect(x, y, w, h);
+      };
+
+  // Fine cobblestone micro-bevels & mortar sparkle across the avenue (y: 142..298 in 512x384)
+  const cobbleWidths = [11, 8, 13, 9, 12, 7, 10, 14, 9, 11, 8, 12];
+  for (let row = 0; row < 10; row++) {
+    const sy = (71 + row * 8) * 2;
+    const isCrown = row >= 3 && row <= 6;
+    let sx = -((row * 5) % 9);
+    let colIdx = 0;
+    while (sx < VIRTUAL_WIDTH) {
+      const seed = row * 31 + colIdx * 17;
+      const cw = cobbleWidths[(row * 5 + colIdx) % cobbleWidths.length];
+      const sw = cw - 1;
+      const hx = sx * 2;
+      const hw = sw * 2;
+      if (hw >= 10) {
+        p(hx + 3, sy + 1, hw - 7, 1, isCrown ? 'rgba(244, 232, 208, 0.36)' : 'rgba(220, 206, 184, 0.28)');
+        if (seed % 4 === 0) {
+          p(hx + 4, sy + 9, hw - 8, 1, 'rgba(34, 26, 20, 0.28)');
+        }
+        if (seed % 9 === 0) {
+          p(hx + 7, sy + 5, 2, 1, 'rgba(255, 248, 224, 0.42)');
+        }
+      }
+      sx += cw;
+      colIdx++;
+    }
+  }
+
+  // Fine mortar joints along north sidewalk slabs (y: 102..130 in 512x384)
+  for (let gx = 12; gx < HIRES_WIDTH - 8; gx += 28) {
+    p(gx, 102, 1, 10, 'rgba(64, 52, 42, 0.28)');
+    p(gx + 14, 116, 1, 10, 'rgba(64, 52, 42, 0.28)');
+  }
+
+  if (variant === 'street') {
+    // Tea House shingled roof crisp sub-pixel highlights & "茶" plaque border
+    for (let ry = 14; ry < 44; ry += 6) {
+      p(26, ry, 192, 1, 'rgba(220, 170, 134, 0.22)');
+    }
+    // Diagonal glass pane reflections in Tea House bow & casement windows
+    p(54, 62, 1, 12, 'rgba(255, 255, 255, 0.48)');
+    p(80, 62, 1, 12, 'rgba(255, 255, 255, 0.42)');
+    p(186, 64, 1, 10, 'rgba(255, 255, 255, 0.45)');
+    // Bakery scalloped awning highlights & pastry showcase glass sheen
+    p(348, 63, 1, 14, 'rgba(255, 255, 255, 0.46)');
+    p(378, 63, 1, 14, 'rgba(255, 255, 255, 0.40)');
+    // Bakery door brass kickplate & arched frame accent
+    p(432, 99, 24, 2, '#D9AF52');
+    p(436, 63, 1, 12, 'rgba(255, 255, 255, 0.45)');
+  } else {
+    // Florist conservatory glasshouse transom & hanging botanical leaf plaque above Florist doorway (x: 174..198 in 512x384)
+    p(172, 48, 28, 8, '#2B4232');
+    p(174, 50, 24, 5, '#8ED3E6');
+    p(176, 51, 8, 2, '#DDF6FF');
+    p(185, 50, 2, 5, '#2B4232');
+    p(192, 51, 4, 2, '#DDF6FF');
+    // Tiny hanging greenhouse leaf emblem beside florist doorway
+    p(168, 49, 4, 2, '#252830');
+    p(162, 51, 11, 11, '#365E42');
+    p(164, 53, 7, 7, '#64B370');
+    p(166, 55, 3, 3, '#D8F5A8');
+
+    // Bookshop & Post Office doorway open-book crest & awning specular trim (x: 466..494 in 512x384)
+    p(466, 46, 28, 7, '#222833');
+    p(468, 48, 24, 4, '#3B5673');
+    p(474, 49, 12, 2, '#F4E8D2');
+    // Mini golden open-book medallion on bookshop doorway lintel
+    p(474, 54, 12, 6, '#3B1D0D');
+    p(475, 55, 5, 4, '#FFF6DA');
+    p(480, 55, 5, 4, '#EFE0B8');
+    p(479, 55, 2, 4, '#8A5226');
+
+    // Crisp specular glass glints on Bookshop showcase & Florist window
+    p(54, 62, 1, 12, 'rgba(255, 255, 255, 0.46)');
+        p(402, 54, 1, 12, 'rgba(255, 255, 255, 0.46)');
+        p(424, 54, 1, 12, 'rgba(255, 255, 255, 0.42)');
+      }
+    }
+  );
+
+  if (variant === 'street_east') {
+    // Town Plaza mosaic inner stone ring bevel at native 512x384
+    const pulse = Math.sin(timeSec * 3.5) > 0 ? 1 : 0;
+    ctx.fillStyle = 'rgba(255, 246, 210, 0.35)';
+    ctx.fillRect(292 + pulse, 152, 4, 1);
+  }
+}
+
 export function renderStreetScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -2613,7 +2758,8 @@ export function renderStreetScene(
   milkBoxStatus: StreetMilkBoxRenderStatus = { freshCount: 0, spoiledCount: 0 }
 ) {
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  ctx.clearRect(0, 0, HIRES_WIDTH, HIRES_HEIGHT);
+
   const streetLight = getSmoothLightingSnapshot(
     {
       timeOfDay: env.timeOfDay,
@@ -2622,6 +2768,9 @@ export function renderStreetScene(
     },
     timeSec
   );
+
+  ctx.save();
+  ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
 
   drawStreetCobblestoneGround(ctx, 'street', timeSec);
   // Subtle earthen verge & mountain moss edge along western pass toward mountain_trail
@@ -2636,6 +2785,13 @@ export function renderStreetScene(
   drawStreetShopfront(ctx, env, timeSec);
   drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_mountain');
   drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_street');
+  ctx.restore();
+
+  // Native 512x384 high-pixel ground & facade refinements
+  drawStreetHiresBackdropDetails(ctx, 'street', timeSec);
+
+  ctx.save();
+  ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
 
   const isLampLit = streetLight.warmEveningFactor > 0.25 || env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
   const props: Array<{ y: number; draw: () => void }> = [
@@ -2675,48 +2831,82 @@ export function renderStreetScene(
 
   if (streetLight.warmEveningFactor > 0.03) {
     const glowStrength = streetLight.warmEveningFactor;
-    ctx.save();
-    const lampGlow = ctx.createRadialGradient(140, 26, 2, 140, 26, 48);
-    lampGlow.addColorStop(0, `rgba(255, 224, 128, ${(0.36 * glowStrength).toFixed(3)})`);
-    lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
-    ctx.fillStyle = lampGlow;
-    ctx.fillRect(92, 0, 96, 74);
-
-    // Warm cobblestone light pool at lamp foot
-    const lampFloorGlow = ctx.createRadialGradient(140, 64, 2, 140, 64, 24);
-    lampFloorGlow.addColorStop(0, `rgba(255, 212, 114, ${(0.24 * glowStrength).toFixed(3)})`);
-    lampFloorGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = lampFloorGlow;
-    ctx.fillRect(116, 44, 48, 36);
-
-    const porchGlow = ctx.createRadialGradient(86, 36, 2, 86, 36, 34);
-    porchGlow.addColorStop(0, `rgba(255, 214, 118, ${(0.32 * glowStrength).toFixed(3)})`);
-    porchGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = porchGlow;
-    ctx.fillRect(52, 2, 68, 68);
-
-    const bakeryGlow = ctx.createRadialGradient(188, 36, 2, 188, 36, 32);
-    bakeryGlow.addColorStop(0, `rgba(255, 206, 110, ${(0.28 * glowStrength).toFixed(3)})`);
-    bakeryGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = bakeryGlow;
-    ctx.fillRect(156, 4, 64, 64);
-
-    // Subtle warm glow leaking from Tea House bow & casement windows onto the street facade
-    const winSpill = ctx.createRadialGradient(36, 36, 2, 36, 38, 22);
-    winSpill.addColorStop(0, `rgba(255, 206, 108, ${(0.22 * glowStrength).toFixed(3)})`);
-    winSpill.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = winSpill;
-    ctx.fillRect(14, 16, 44, 44);
-
-    // Warm halos from the south balustrade pier lanterns
+    drawRadialGlowSprite(
+      ctx,
+      140,
+      26,
+      48,
+      [
+        { offset: 0, r: 255, g: 224, b: 128, a: 0.36 },
+        { offset: 1, r: 255, g: 190, b: 80, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      140,
+      64,
+      24,
+      [
+        { offset: 0, r: 255, g: 212, b: 114, a: 0.24 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      86,
+      36,
+      34,
+      [
+        { offset: 0, r: 255, g: 214, b: 118, a: 0.32 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      188,
+      36,
+      32,
+      [
+        { offset: 0, r: 255, g: 206, b: 110, a: 0.28 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      36,
+      38,
+      22,
+      [
+        { offset: 0, r: 255, g: 206, b: 108, a: 0.22 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      2,
+      0,
+      -2
+    );
     for (const pierX of [45, 109, 173, 237]) {
-      const pierGlow = ctx.createRadialGradient(pierX, 145, 1, pierX, 145, 18);
-      pierGlow.addColorStop(0, `rgba(255, 218, 122, ${(0.26 * glowStrength).toFixed(3)})`);
-      pierGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-      ctx.fillStyle = pierGlow;
-      ctx.fillRect(pierX - 18, 127, 36, 36);
+      drawRadialGlowSprite(
+        ctx,
+        pierX,
+        145,
+        18,
+        [
+          { offset: 0, r: 255, g: 218, b: 122, a: 0.26 },
+          { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+        ],
+        glowStrength,
+        1
+      );
     }
-    ctx.restore();
   }
 
   if (nearTargetId) {
@@ -2730,6 +2920,8 @@ export function renderStreetScene(
       );
     }
   }
+
+  ctx.restore();
 }
 
 function drawStreetEastBuildings(
@@ -3167,7 +3359,8 @@ export function renderStreetEastScene(
   }
 ) {
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  ctx.clearRect(0, 0, HIRES_WIDTH, HIRES_HEIGHT);
+
   const streetLight = getSmoothLightingSnapshot(
     {
       timeOfDay: env.timeOfDay,
@@ -3177,6 +3370,9 @@ export function renderStreetEastScene(
     timeSec
   );
 
+  ctx.save();
+  ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
+
   drawStreetCobblestoneGround(ctx, 'street_east', timeSec);
   drawStreetEastSouthDirtPath(ctx, timeSec, nearTargetId === 'south_pasture');
   drawOutdoorRainPuddles(ctx, 'street_east', player, env, timeSec);
@@ -3184,6 +3380,13 @@ export function renderStreetEastScene(
   drawStreetEastBuildings(ctx, env, timeSec);
   drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_street');
   drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_dock');
+  ctx.restore();
+
+  // Native 512x384 high-pixel ground & facade refinements (including greenhouse & bookshop door signage)
+  drawStreetHiresBackdropDetails(ctx, 'street_east', timeSec);
+
+  ctx.save();
+  ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
 
   const isLampLit = streetLight.warmEveningFactor > 0.25 || env.timeOfDay === 'sunset' || env.timeOfDay === 'night';
   const props: Array<{ y: number; draw: () => void }> = [
@@ -3223,48 +3426,80 @@ export function renderStreetEastScene(
 
   if (streetLight.warmEveningFactor > 0.03) {
     const glowStrength = streetLight.warmEveningFactor;
-    ctx.save();
-    const lampGlow = ctx.createRadialGradient(108, 26, 2, 108, 26, 48);
-    lampGlow.addColorStop(0, `rgba(255, 224, 128, ${(0.36 * glowStrength).toFixed(3)})`);
-    lampGlow.addColorStop(1, 'rgba(255, 190, 80, 0)');
-    ctx.fillStyle = lampGlow;
-    ctx.fillRect(60, 0, 96, 74);
-
-    // Warm cobblestone reflection pool at lamp base & beside fountain
-    const lampFloorGlow = ctx.createRadialGradient(108, 64, 2, 108, 64, 24);
-    lampFloorGlow.addColorStop(0, `rgba(255, 212, 114, ${(0.24 * glowStrength).toFixed(3)})`);
-    lampFloorGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = lampFloorGlow;
-    ctx.fillRect(84, 44, 48, 36);
-
-    const bookGlow = ctx.createRadialGradient(212, 30, 2, 212, 30, 30);
-    bookGlow.addColorStop(0, `rgba(255, 208, 114, ${(0.26 * glowStrength).toFixed(3)})`);
-    bookGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = bookGlow;
-    ctx.fillRect(182, 0, 60, 60);
-
-    // Subtle warm glow beside Florist cottage door & water shimmer in Fountain basin
-    const florDoorGlow = ctx.createRadialGradient(85, 34, 1, 85, 34, 20);
-    florDoorGlow.addColorStop(0, `rgba(255, 208, 114, ${(0.22 * glowStrength).toFixed(3)})`);
-    florDoorGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = florDoorGlow;
-    ctx.fillRect(65, 14, 40, 40);
-
-    const fountainGlow = ctx.createRadialGradient(148, 62, 2, 148, 62, 22);
-    fountainGlow.addColorStop(0, `rgba(170, 226, 255, ${(0.18 * glowStrength).toFixed(3)})`);
-    fountainGlow.addColorStop(1, 'rgba(130, 200, 240, 0)');
-    ctx.fillStyle = fountainGlow;
-    ctx.fillRect(126, 40, 44, 44);
-
-    // Warm halos from the south balustrade pier lanterns
+    drawRadialGlowSprite(
+      ctx,
+      108,
+      26,
+      48,
+      [
+        { offset: 0, r: 255, g: 224, b: 128, a: 0.36 },
+        { offset: 1, r: 255, g: 190, b: 80, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      108,
+      64,
+      24,
+      [
+        { offset: 0, r: 255, g: 212, b: 114, a: 0.24 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      212,
+      30,
+      30,
+      [
+        { offset: 0, r: 255, g: 208, b: 114, a: 0.26 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
+    drawRadialGlowSprite(
+      ctx,
+      93,
+      38,
+      20,
+      [
+        { offset: 0, r: 255, g: 208, b: 114, a: 0.24 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      glowStrength,
+      1
+    );
+    drawRadialGlowSprite(
+      ctx,
+      148,
+      62,
+      22,
+      [
+        { offset: 0, r: 170, g: 226, b: 255, a: 0.18 },
+        { offset: 1, r: 130, g: 200, b: 240, a: 0 },
+      ],
+      glowStrength,
+      2
+    );
     for (const pierX of [43, 103, 183, 243]) {
-      const pierGlow = ctx.createRadialGradient(pierX, 145, 1, pierX, 145, 18);
-      pierGlow.addColorStop(0, `rgba(255, 218, 122, ${(0.26 * glowStrength).toFixed(3)})`);
-      pierGlow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-      ctx.fillStyle = pierGlow;
-      ctx.fillRect(pierX - 18, 127, 36, 36);
+      drawRadialGlowSprite(
+        ctx,
+        pierX,
+        145,
+        18,
+        [
+          { offset: 0, r: 255, g: 218, b: 122, a: 0.26 },
+          { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+        ],
+        glowStrength,
+        1
+      );
     }
-    ctx.restore();
   }
 
   if (nearTargetId) {
@@ -3278,79 +3513,90 @@ export function renderStreetEastScene(
       );
     }
   }
+
+  ctx.restore();
 }
 
 function drawPastureGround(ctx: CanvasRenderingContext2D, timeSec: number) {
-  // Lush sunlit pasture meadow
-  px(ctx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#5E9141');
+  drawCachedLayer(
+    ctx,
+    'pasture_ground',
+    VIRTUAL_WIDTH,
+    VIRTUAL_HEIGHT,
+    'v1',
+    (offCtx) => {
+      // Lush sunlit pasture meadow
+      px(offCtx, 0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, '#5E9141');
 
-  const darkerClover = [
-    { x: 38, y: 95, rx: 28, ry: 14 },
-    { x: 185, y: 98, rx: 32, ry: 15 },
-    { x: 86, y: 152, rx: 30, ry: 13 },
-    { x: 210, y: 156, rx: 24, ry: 12 },
-  ];
-  for (const p of darkerClover) {
-    fillPixelBlob(ctx, p.x, p.y, p.rx, p.ry, '#4E7C36');
-    fillPixelBlob(ctx, p.x + 2, p.y + 2, p.rx * 0.55, p.ry * 0.52, '#436E2E');
-  }
+      const darkerClover = [
+        { x: 38, y: 95, rx: 28, ry: 14 },
+        { x: 185, y: 98, rx: 32, ry: 15 },
+        { x: 86, y: 152, rx: 30, ry: 13 },
+        { x: 210, y: 156, rx: 24, ry: 12 },
+      ];
+      for (const p of darkerClover) {
+        fillPixelBlob(offCtx, p.x, p.y, p.rx, p.ry, '#4E7C36');
+        fillPixelBlob(offCtx, p.x + 2, p.y + 2, p.rx * 0.55, p.ry * 0.52, '#436E2E');
+      }
 
-  const sunlitMeadow = [
-    { x: 128, y: 112, rx: 32, ry: 16 },
-    { x: 66, y: 120, rx: 22, ry: 11 },
-    { x: 162, y: 142, rx: 24, ry: 12 },
-    { x: 204, y: 78, rx: 20, ry: 10 },
-  ];
-  for (const p of sunlitMeadow) {
-    fillPixelBlob(ctx, p.x, p.y, p.rx, p.ry, '#6FA54E');
-    fillPixelBlob(ctx, p.x - 2, p.y - 1, p.rx * 0.52, p.ry * 0.48, '#80B759');
-  }
+      const sunlitMeadow = [
+        { x: 128, y: 112, rx: 32, ry: 16 },
+        { x: 66, y: 120, rx: 22, ry: 11 },
+        { x: 162, y: 142, rx: 24, ry: 12 },
+        { x: 204, y: 78, rx: 20, ry: 10 },
+      ];
+      for (const p of sunlitMeadow) {
+        fillPixelBlob(offCtx, p.x, p.y, p.rx, p.ry, '#6FA54E');
+        fillPixelBlob(offCtx, p.x - 2, p.y - 1, p.rx * 0.52, p.ry * 0.48, '#80B759');
+      }
 
-  // Packed-earth dirt path entering from north gate (x: 114..142, y: 0..84)
-  px(ctx, 113, 0, 30, 80, '#54402E');
-  px(ctx, 115, 0, 26, 80, '#7D6045');
-  px(ctx, 118, 0, 20, 80, '#917152');
-  fillPixelBlob(ctx, 128, 79, 24, 11, '#54402E');
-  fillPixelBlob(ctx, 128, 79, 22, 9, '#86674B');
-  fillPixelBlob(ctx, 102, 74, 24, 9, '#54402E');
-  fillPixelBlob(ctx, 102, 74, 22, 7, '#86674B');
+      // Packed-earth dirt path entering from north gate (x: 114..142, y: 0..84)
+      px(offCtx, 113, 0, 30, 80, '#54402E');
+      px(offCtx, 115, 0, 26, 80, '#7D6045');
+      px(offCtx, 118, 0, 20, 80, '#917152');
+      fillPixelBlob(offCtx, 128, 79, 24, 11, '#54402E');
+      fillPixelBlob(offCtx, 128, 79, 22, 9, '#86674B');
+      fillPixelBlob(offCtx, 102, 74, 24, 9, '#54402E');
+      fillPixelBlob(offCtx, 102, 74, 22, 7, '#86674B');
 
-  for (let py = 4; py < 78; py += 6) {
-    const wobble = ((py * 7) % 5) - 2;
-    px(ctx, 122 + wobble, py, 12, 3, '#9E7D5C');
-    px(ctx, 116 + (py % 4), py + 2, 2, 1, '#664E38');
-    px(ctx, 136 - (py % 3), py + 1, 2, 1, '#B39370');
-  }
-  for (let gy = 6; gy < 72; gy += 10) {
-    fillPixelBlob(ctx, 113, gy, 3, 2, '#55873B');
-    fillPixelBlob(ctx, 143, gy + 4, 3, 2, '#55873B');
-  }
+      for (let py = 4; py < 78; py += 6) {
+        const wobble = ((py * 7) % 5) - 2;
+        px(offCtx, 122 + wobble, py, 12, 3, '#9E7D5C');
+        px(offCtx, 116 + (py % 4), py + 2, 2, 1, '#664E38');
+        px(offCtx, 136 - (py % 3), py + 1, 2, 1, '#B39370');
+      }
+      for (let gy = 6; gy < 72; gy += 10) {
+        fillPixelBlob(offCtx, 113, gy, 3, 2, '#55873B');
+        fillPixelBlob(offCtx, 143, gy + 4, 3, 2, '#55873B');
+      }
 
-  // Meadow grass tufts & white/buttercup pasture daisies
+      const daisies = [
+        { x: 32, y: 98, c: '#FFF8DF' },
+        { x: 136, y: 154, c: '#FFF8DF' },
+        { x: 144, y: 104, c: '#F8C4CF' },
+        { x: 214, y: 102, c: '#FFF8DF' },
+        { x: 228, y: 148, c: '#FFE47D' },
+      ];
+      for (const d of daisies) {
+        drawWildflower(offCtx, d.x, d.y, d.c);
+      }
+    },
+    { alpha: false }
+  );
+
+  // Meadow grass tufts (animated sway)
   for (let row = 4; row < MAP_ROWS - 1; row++) {
     for (let col = 1; col < MAP_COLS - 1; col++) {
       const seed = row * 23 + col * 13;
+      if (seed % 3 !== 0) continue;
       const gx = col * TILE_SIZE + (seed % 11) + 2;
       const gy = row * TILE_SIZE + ((seed * 3) % 11) + 2;
       if (gx > 106 && gx < 150 && gy < 86) continue;
-      if (gx > 20 && gx < 74 && gy > 130 && gy < 166) continue; // keep pasture pond clear
-      if (gx > 94 && gx < 124 && gy > 132 && gy < 162) continue; // keep fishing dex board clear
-      if (seed % 3 === 0) {
-        const sway = Math.sin(timeSec * 2.0 + col * 0.7 + row * 0.5) > 0.55 ? 1 : 0;
-        drawGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
-      }
+      if (gx > 20 && gx < 74 && gy > 130 && gy < 166) continue;
+      if (gx > 94 && gx < 124 && gy > 132 && gy < 162) continue;
+      const sway = Math.sin(timeSec * 2.0 + col * 0.7 + row * 0.5) > 0.55 ? 1 : 0;
+      drawGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
     }
-  }
-
-  const daisies = [
-    { x: 32, y: 98, c: '#FFF8DF' },
-    { x: 136, y: 154, c: '#FFF8DF' },
-    { x: 144, y: 104, c: '#F8C4CF' },
-    { x: 214, y: 102, c: '#FFF8DF' },
-    { x: 228, y: 148, c: '#FFE47D' },
-  ];
-  for (const d of daisies) {
-    drawWildflower(ctx, d.x, d.y, d.c);
   }
 }
 
@@ -3840,7 +4086,10 @@ export function renderPastureScene(
   cowMissing = false
 ) {
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  ctx.clearRect(0, 0, HIRES_WIDTH, HIRES_HEIGHT);
+
+  ctx.save();
+  ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
 
   drawPastureGround(ctx, timeSec);
   drawPasturePond(ctx, env, timeSec, nearTargetId === 'fishing_pond', isFishing);
@@ -3941,4 +4190,6 @@ export function renderPastureScene(
       );
     }
   }
+
+  ctx.restore();
 }

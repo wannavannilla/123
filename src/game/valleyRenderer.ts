@@ -1,5 +1,10 @@
 import { VALLEY_HEIGHT, VALLEY_WIDTH } from './cabinData';
 import { drawOutlinedRect, drawPlayer, px } from './pixelRenderer';
+import {
+  drawRadialGlowSprite,
+  getCachedLayerCanvas,
+  getCachedLinearGradient,
+} from './renderCache';
 import { CabinState, PlayerState } from './types';
 
 function clamp01(v: number): number {
@@ -146,13 +151,23 @@ function drawSkyBackdrop(
 
   if (isRainy) {
     // Soft diffused overcast glow behind storm clouds
-    ctx.save();
-    const mist = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 96);
-    mist.addColorStop(0, isNight ? 'rgba(130, 155, 195, 0.14)' : 'rgba(206, 220, 236, 0.24)');
-    mist.addColorStop(1, 'rgba(160, 180, 205, 0)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(sunX - 96, Math.max(0, sunY - 96), 192, 192);
-    ctx.restore();
+    drawRadialGlowSprite(
+      ctx,
+      sunX,
+      sunY,
+      96,
+      isNight
+        ? [
+            { offset: 0, r: 130, g: 155, b: 195, a: 0.14 },
+            { offset: 1, r: 160, g: 180, b: 205, a: 0 },
+          ]
+        : [
+            { offset: 0, r: 206, g: 220, b: 236, a: 0.24 },
+            { offset: 1, r: 160, g: 180, b: 205, a: 0 },
+          ],
+      1,
+      8
+    );
     return;
   }
 
@@ -160,14 +175,19 @@ function drawSkyBackdrop(
     // Silver crescent/full moon with serene radial moonlight halo
     const moonX = 356;
     const moonY = Math.max(28, Math.round(horizonScreenY - 64));
-    ctx.save();
-    const moonHalo = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, 84);
-    moonHalo.addColorStop(0, 'rgba(220, 238, 255, 0.34)');
-    moonHalo.addColorStop(0.45, 'rgba(155, 194, 248, 0.14)');
-    moonHalo.addColorStop(1, 'rgba(110, 150, 220, 0)');
-    ctx.fillStyle = moonHalo;
-    ctx.fillRect(moonX - 84, Math.max(0, moonY - 84), 168, 168);
-    ctx.restore();
+    drawRadialGlowSprite(
+      ctx,
+      moonX,
+      moonY,
+      84,
+      [
+        { offset: 0, r: 220, g: 238, b: 255, a: 0.34 },
+        { offset: 0.45, r: 155, g: 194, b: 248, a: 0.14 },
+        { offset: 1, r: 110, g: 150, b: 220, a: 0 },
+      ],
+      1,
+      6
+    );
     fillBlob(ctx, moonX, moonY, 13, 12, '#DDEEFF');
     fillBlob(ctx, moonX - 2, moonY - 2, 8, 7, '#F6FAFF');
     return;
@@ -192,18 +212,25 @@ function drawSkyBackdrop(
   }
 
   if (isSunny) {
-    const halo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 135);
-    halo.addColorStop(
-      0,
-      isSunset ? 'rgba(255, 198, 122, 0.34)' : 'rgba(255, 245, 192, 0.32)'
+    drawRadialGlowSprite(
+      ctx,
+      sunX,
+      sunY,
+      135,
+      isSunset
+        ? [
+            { offset: 0, r: 255, g: 198, b: 122, a: 0.34 },
+            { offset: 0.45, r: 255, g: 148, b: 86, a: 0.16 },
+            { offset: 1, r: 255, g: 210, b: 130, a: 0 },
+          ]
+        : [
+            { offset: 0, r: 255, g: 245, b: 192, a: 0.32 },
+            { offset: 0.45, r: 255, g: 224, b: 146, a: 0.14 },
+            { offset: 1, r: 255, g: 210, b: 130, a: 0 },
+          ],
+      1,
+      10
     );
-    halo.addColorStop(
-      0.45,
-      isSunset ? 'rgba(255, 148, 86, 0.16)' : 'rgba(255, 224, 146, 0.14)'
-    );
-    halo.addColorStop(1, 'rgba(255, 210, 130, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(sunX - 135, Math.max(0, sunY - 135), 270, 270);
   }
   ctx.restore();
 
@@ -1203,42 +1230,108 @@ function drawUnifiedWorldContent(
 ) {
   const plainTop = Math.round(horizonY + 16);
 
-  // 1) Lush Stardew-style stratified spring meadow (pixel-dithered hills, clover, pebbles & grass tufts)
-  ctx.fillStyle = '#538E43';
-  ctx.fillRect(-60, plainTop, VALLEY_WIDTH + 120, 300);
+  // 1) Cached static Stardew meadow hills & clover/moss patches (saves thousands of per-frame dithered rects)
+  const meadowBaseCanvas = getCachedLayerCanvas(
+    'valley_meadow_base',
+    VALLEY_WIDTH + 120,
+    300,
+    `pt_${plainTop}`,
+    (offCtx) => {
+      offCtx.save();
+      offCtx.translate(60, -plainTop);
+      offCtx.fillStyle = '#538E43';
+      offCtx.fillRect(-60, plainTop, VALLEY_WIDTH + 120, 300);
 
-  // Organic dithered rolling hill contours (no smooth vector ovals)
-  fillPixelDitheredPatch(ctx, 64, plainTop + 34, 138, 42, '#457C3A', '#538E43');
-  fillPixelDitheredPatch(ctx, 444, plainTop + 26, 136, 38, '#467D3B', '#538E43');
-  fillPixelDitheredPatch(ctx, 256, plainTop + 68, 250, 56, '#629F4B', '#538E43');
-  fillPixelDitheredPatch(ctx, 180, plainTop + 125, 220, 62, '#5C9846', '#538E43');
-  fillPixelDitheredPatch(ctx, 360, plainTop + 135, 210, 58, '#66A44F', '#5C9846');
-  fillPixelDitheredPatch(ctx, 256, plainTop + 185, 320, 72, '#5B9644', '#538E43');
+      fillPixelDitheredPatch(offCtx, 64, plainTop + 34, 138, 42, '#457C3A', '#538E43');
+      fillPixelDitheredPatch(offCtx, 444, plainTop + 26, 136, 38, '#467D3B', '#538E43');
+      fillPixelDitheredPatch(offCtx, 256, plainTop + 68, 250, 56, '#629F4B', '#538E43');
+      fillPixelDitheredPatch(offCtx, 180, plainTop + 125, 220, 62, '#5C9846', '#538E43');
+      fillPixelDitheredPatch(offCtx, 360, plainTop + 135, 210, 58, '#66A44F', '#5C9846');
+      fillPixelDitheredPatch(offCtx, 256, plainTop + 185, 320, 72, '#5B9644', '#538E43');
 
-  // Pixel-dithered mossy & sunlit meadow clearings
-  const mossPatches = [
-    { x: 132, y: 294, rx: 32, ry: 13 },
-    { x: 268, y: 286, rx: 28, ry: 11 },
-    { x: 164, y: 368, rx: 38, ry: 15 },
-    { x: 312, y: 356, rx: 36, ry: 14 },
-    { x: 96, y: 382, rx: 30, ry: 12 },
-    { x: 388, y: 312, rx: 34, ry: 13 },
-  ];
-  for (const p of mossPatches) {
-    fillPixelDitheredPatch(ctx, p.x, p.y, p.rx, p.ry, '#457D37', '#528C41');
-    fillPixelDitheredPatch(ctx, p.x + 3, p.y + 1, p.rx * 0.56, p.ry * 0.52, '#3B6D2E', '#457D37');
-  }
+      const mossPatches = [
+        { x: 132, y: 294, rx: 32, ry: 13 },
+        { x: 268, y: 286, rx: 28, ry: 11 },
+        { x: 164, y: 368, rx: 38, ry: 15 },
+        { x: 312, y: 356, rx: 36, ry: 14 },
+        { x: 96, y: 382, rx: 30, ry: 12 },
+        { x: 388, y: 312, rx: 34, ry: 13 },
+      ];
+      for (const p of mossPatches) {
+        fillPixelDitheredPatch(offCtx, p.x, p.y, p.rx, p.ry, '#457D37', '#528C41');
+        fillPixelDitheredPatch(offCtx, p.x + 3, p.y + 1, p.rx * 0.56, p.ry * 0.52, '#3B6D2E', '#457D37');
+      }
 
-  const sunPatches = [
-    { x: 204, y: 352, rx: 30, ry: 13 },
-    { x: 256, y: 324, rx: 26, ry: 12 },
-    { x: 148, y: 326, rx: 24, ry: 11 },
-    { x: 302, y: 332, rx: 27, ry: 11 },
-    { x: 230, y: 390, rx: 38, ry: 15 },
-  ];
-  for (const p of sunPatches) {
-    fillPixelDitheredPatch(ctx, p.x, p.y, p.rx, p.ry, '#6CAE53', '#5E9E47');
-    fillPixelDitheredPatch(ctx, p.x - 2, p.y - 1, p.rx * 0.55, p.ry * 0.5, '#80C461', '#6CAE53');
+      const sunPatches = [
+        { x: 204, y: 352, rx: 30, ry: 13 },
+        { x: 256, y: 324, rx: 26, ry: 12 },
+        { x: 148, y: 326, rx: 24, ry: 11 },
+        { x: 302, y: 332, rx: 27, ry: 11 },
+        { x: 230, y: 390, rx: 38, ry: 15 },
+      ];
+      for (const p of sunPatches) {
+        fillPixelDitheredPatch(offCtx, p.x, p.y, p.rx, p.ry, '#6CAE53', '#5E9E47');
+        fillPixelDitheredPatch(offCtx, p.x - 2, p.y - 1, p.rx * 0.55, p.ry * 0.5, '#80C461', '#6CAE53');
+      }
+
+      // Bake static winding road base, cobblestone patches & road-edge turf into meadow layer
+      const roadTopX = getMainRoadX(236);
+      offCtx.save();
+      offCtx.lineCap = 'round';
+      offCtx.lineJoin = 'round';
+      offCtx.strokeStyle = '#6A543E';
+      offCtx.lineWidth = 11;
+      offCtx.beginPath();
+      offCtx.moveTo(roadTopX, 236);
+      offCtx.quadraticCurveTo(224, 230, 164, 234);
+      offCtx.moveTo(roadTopX, 236);
+      offCtx.quadraticCurveTo(294, plainTop + 56, 318, plainTop + 56);
+      offCtx.stroke();
+      offCtx.strokeStyle = '#9C9284';
+      offCtx.lineWidth = 7;
+      offCtx.stroke();
+      offCtx.restore();
+
+      for (let sy = 428; sy >= 234; sy -= 1) {
+        const t = clamp01((428 - sy) / (428 - 234));
+        const cx = getMainRoadX(sy);
+        const halfW = Math.round(24 * Math.pow(1 - t * 0.78, 1.15));
+        px(offCtx, cx - halfW - 3, sy, (halfW + 3) * 2, 2, '#6A533C');
+        px(offCtx, cx - halfW, sy, halfW * 2, 2, '#968C7F');
+      }
+
+      for (let i = 0; i < 54; i++) {
+        const t = i / 54;
+        const sy = Math.round(420 - t * (420 - 238));
+        const cx = getMainRoadX(sy);
+        const halfW = 21 * Math.pow(1 - t * 0.76, 1.15);
+        const side = i % 3 === 0 ? -0.45 : i % 3 === 1 ? 0.42 : 0.05;
+        const sx = Math.round(cx + side * halfW);
+        const rx = Math.max(2, Math.round(5.8 * (1 - t * 0.68)));
+        const ry = Math.max(1, Math.round(3 * (1 - t * 0.65)));
+        fillBlob(offCtx, sx, sy + 1, rx + 1, ry + 1, '#554B41');
+        fillBlob(offCtx, sx, sy, rx, ry, '#ABA294');
+        px(offCtx, sx - Math.floor(rx * 0.5), sy - Math.max(0, ry - 1), Math.max(2, rx), 1, '#CFC7B8');
+      }
+
+      for (let sy = 252; sy <= 416; sy += 13) {
+        const t = clamp01((428 - sy) / (428 - 234));
+        const cx = getMainRoadX(sy);
+        const halfW = Math.round(24 * Math.pow(1 - t * 0.78, 1.15)) + 3;
+        const wobL = ((sy * 5) % 3) - 1;
+        const wobR = ((sy * 7) % 3) - 1;
+        fillBlob(offCtx, cx - halfW + wobL, sy, 3, 2, '#4A8239');
+        fillBlob(offCtx, cx + halfW + wobR, sy + 5, 3, 2, '#4A8239');
+        px(offCtx, cx - halfW + wobL, sy - 1, 1, 1, '#84C65E');
+        px(offCtx, cx + halfW + wobR, sy + 4, 1, 1, '#84C65E');
+      }
+
+      offCtx.restore();
+    },
+    { alpha: false }
+  );
+  if (meadowBaseCanvas) {
+    ctx.drawImage(meadowBaseCanvas, -60, plainTop);
   }
 
   // Deterministic Stardew grass tufts, clover clumps, pebbles & meadow ferns
@@ -1352,59 +1445,7 @@ function drawUnifiedWorldContent(
     }
   }
 
-  // 5) SINGLE CONTINUOUS COBBLESTONE ROAD + VILLAGE BRANCHES (Never disconnects!)
-  const roadTopX = getMainRoadX(236);
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#6A543E';
-  ctx.lineWidth = 11;
-  ctx.beginPath();
-  ctx.moveTo(roadTopX, 236);
-  ctx.quadraticCurveTo(224, 230, 164, 234);
-  ctx.moveTo(roadTopX, 236);
-  ctx.quadraticCurveTo(294, plainTop + 56, 318, plainTop + 56);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#9C9284';
-  ctx.lineWidth = 7;
-  ctx.stroke();
-  ctx.restore();
-
-  for (let sy = 428; sy >= 234; sy -= 1) {
-    const t = clamp01((428 - sy) / (428 - 234));
-    const cx = getMainRoadX(sy);
-    const halfW = Math.round(24 * Math.pow(1 - t * 0.78, 1.15));
-    px(ctx, cx - halfW - 3, sy, (halfW + 3) * 2, 2, '#6A533C');
-    px(ctx, cx - halfW, sy, halfW * 2, 2, '#968C7F');
-  }
-
-  for (let i = 0; i < 54; i++) {
-    const t = i / 54;
-    const sy = Math.round(420 - t * (420 - 238));
-    const cx = getMainRoadX(sy);
-    const halfW = 21 * Math.pow(1 - t * 0.76, 1.15);
-    const side = i % 3 === 0 ? -0.45 : i % 3 === 1 ? 0.42 : 0.05;
-    const sx = Math.round(cx + side * halfW);
-    const rx = Math.max(2, Math.round(5.8 * (1 - t * 0.68)));
-    const ry = Math.max(1, Math.round(3 * (1 - t * 0.65)));
-    fillBlob(ctx, sx, sy + 1, rx + 1, ry + 1, '#554B41');
-    fillBlob(ctx, sx, sy, rx, ry, '#ABA294');
-    px(ctx, sx - Math.floor(rx * 0.5), sy - Math.max(0, ry - 1), Math.max(2, rx), 1, '#CFC7B8');
-  }
-
-  // Organic grass tufts nibbling along the cobblestone road shoulders
-  for (let sy = 252; sy <= 416; sy += 13) {
-    const t = clamp01((428 - sy) / (428 - 234));
-    const cx = getMainRoadX(sy);
-    const halfW = Math.round(24 * Math.pow(1 - t * 0.78, 1.15)) + 3;
-    const wobL = ((sy * 5) % 3) - 1;
-    const wobR = ((sy * 7) % 3) - 1;
-    fillBlob(ctx, cx - halfW + wobL, sy, 3, 2, '#4A8239');
-    fillBlob(ctx, cx + halfW + wobR, sy + 5, 3, 2, '#4A8239');
-    px(ctx, cx - halfW + wobL, sy - 1, 1, 1, '#84C65E');
-    px(ctx, cx + halfW + wobR, sy + 4, 1, 1, '#84C65E');
-  }
+  // 5) Cobblestone road already baked in valley_meadow_base layer above.
 
   // Rainy cobblestone road & village plaza puddles with sky/lantern/player reflections
   if (env.weather === 'rainy') {
@@ -1785,12 +1826,19 @@ function drawValleyUnifiedWeatherAndTime(
     ctx.save();
     if (env.timeOfDay === 'night') {
       // Clear starry night: serene silver moonlight halo + valley fireflies
-      const moonHalo = ctx.createRadialGradient(356, 86, 10, 356, 86, 165);
-      moonHalo.addColorStop(0, 'rgba(205, 228, 255, 0.22)');
-      moonHalo.addColorStop(0.5, 'rgba(135, 178, 240, 0.08)');
-      moonHalo.addColorStop(1, 'rgba(100, 145, 220, 0)');
-      ctx.fillStyle = moonHalo;
-      ctx.fillRect(190, 0, 322, 260);
+      drawRadialGlowSprite(
+        ctx,
+        356,
+        86,
+        165,
+        [
+          { offset: 0, r: 205, g: 228, b: 255, a: 0.22 },
+          { offset: 0.5, r: 135, g: 178, b: 240, a: 0.08 },
+          { offset: 1, r: 100, g: 145, b: 220, a: 0 },
+        ],
+        1,
+        10
+      );
 
       for (let i = 0; i < 12; i++) {
         const fx = Math.round(54 + ((i * 43 + Math.sin(timeSec * 0.9 + i) * 18) % 410));
@@ -1806,22 +1854,25 @@ function drawValleyUnifiedWeatherAndTime(
       const haloY = 92;
 
       // Panoramic solar bloom halo (光晕特效) & diagonal valley sunbeams
-      const halo = ctx.createRadialGradient(haloX, haloY, 12, haloX, haloY, 240);
-      halo.addColorStop(
-        0,
+      drawRadialGlowSprite(
+        ctx,
+        haloX,
+        haloY,
+        240,
         isSunset
-          ? `rgba(255, 206, 134, ${(0.28 * pulse).toFixed(2)})`
-          : `rgba(255, 246, 198, ${(0.26 * pulse).toFixed(2)})`
+          ? [
+              { offset: 0, r: 255, g: 206, b: 134, a: 0.28 },
+              { offset: 0.45, r: 255, g: 148, b: 86, a: 0.12 },
+              { offset: 1, r: 255, g: 210, b: 140, a: 0 },
+            ]
+          : [
+              { offset: 0, r: 255, g: 246, b: 198, a: 0.26 },
+              { offset: 0.45, r: 255, g: 224, b: 152, a: 0.10 },
+              { offset: 1, r: 255, g: 210, b: 140, a: 0 },
+            ],
+        pulse,
+        12
       );
-      halo.addColorStop(
-        0.45,
-        isSunset
-          ? `rgba(255, 148, 86, ${(0.12 * pulse).toFixed(2)})`
-          : `rgba(255, 224, 152, ${(0.10 * pulse).toFixed(2)})`
-      );
-      halo.addColorStop(1, 'rgba(255, 210, 140, 0)');
-      ctx.fillStyle = halo;
-      ctx.fillRect(80, 0, 432, 340);
 
       const shafts = [
         { x0: 320, x1: 110, wTop: 26, wBot: 76 },
@@ -1916,26 +1967,26 @@ function drawValleyUnifiedWeatherAndTime(
     ctx.restore();
   }
 
-  ctx.save();
-  const grad = ctx.createLinearGradient(0, 0, 0, VALLEY_HEIGHT);
   if (env.timeOfDay === 'afternoon') {
-    grad.addColorStop(0, 'rgba(120, 195, 255, 0.08)');
-    grad.addColorStop(1, 'rgba(255, 245, 210, 0.03)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'valley_tod_afternoon', 0, 0, 0, VALLEY_HEIGHT, [
+      [0, 'rgba(120, 195, 255, 0.08)'],
+      [1, 'rgba(255, 245, 210, 0.03)'],
+    ]);
     ctx.fillRect(0, 0, VALLEY_WIDTH, VALLEY_HEIGHT);
   } else if (env.timeOfDay === 'sunset') {
-    grad.addColorStop(0, 'rgba(255, 128, 62, 0.24)');
-    grad.addColorStop(0.55, 'rgba(220, 92, 58, 0.18)');
-    grad.addColorStop(1, 'rgba(140, 48, 52, 0.20)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'valley_tod_sunset', 0, 0, 0, VALLEY_HEIGHT, [
+      [0, 'rgba(255, 128, 62, 0.24)'],
+      [0.55, 'rgba(220, 92, 58, 0.18)'],
+      [1, 'rgba(140, 48, 52, 0.20)'],
+    ]);
     ctx.fillRect(0, 0, VALLEY_WIDTH, VALLEY_HEIGHT);
   } else if (env.timeOfDay === 'night') {
-    grad.addColorStop(0, 'rgba(12, 20, 56, 0.52)');
-    grad.addColorStop(1, 'rgba(8, 12, 34, 0.58)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = getCachedLinearGradient(ctx, 'valley_tod_night', 0, 0, 0, VALLEY_HEIGHT, [
+      [0, 'rgba(12, 20, 56, 0.52)'],
+      [1, 'rgba(8, 12, 34, 0.58)'],
+    ]);
     ctx.fillRect(0, 0, VALLEY_WIDTH, VALLEY_HEIGHT);
   }
-  ctx.restore();
 }
 
 export function renderValleyScene(

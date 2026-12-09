@@ -686,8 +686,8 @@ export const STREET_INTERACTABLES: readonly StreetInteractSpot[] = [
   },
   {
     id: 'bakery_shop',
-    x: 12.3,
-    y: 4.15,
+    x: 13.85,
+    y: 4.05,
     radius: 1.4,
     promptYOffset: -26,
   },
@@ -754,16 +754,16 @@ export const STREET_EAST_INTERACTABLES: readonly StreetEastInteractSpot[] = [
   },
   {
     id: 'enter_greenhouse',
-    x: 6.65,
-    y: 4.25,
-    radius: 1.35,
+    x: 5.85,
+    y: 4.15,
+    radius: 1.3,
     promptYOffset: -28,
   },
   {
     id: 'enter_bookstore',
-    x: 11.35,
-    y: 4.25,
-    radius: 1.35,
+    x: 14.85,
+    y: 4.15,
+    radius: 1.3,
     promptYOffset: -28,
   },
   {
@@ -775,9 +775,9 @@ export const STREET_EAST_INTERACTABLES: readonly StreetEastInteractSpot[] = [
   },
   {
     id: 'postbox',
-    x: 13.5,
+    x: 13.35,
     y: 4.25,
-    radius: 1.35,
+    radius: 1.25,
     promptYOffset: -26,
   },
   {

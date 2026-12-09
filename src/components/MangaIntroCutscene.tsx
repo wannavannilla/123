@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
 
 interface MangaIntroCutsceneProps {
@@ -6,6 +6,14 @@ interface MangaIntroCutsceneProps {
 }
 
 const TOTAL_DURATION = 10.4; // seconds
+
+interface SpeedLineSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  w: number;
+}
 
 // Radial manga speed lines around panel edges matching the comic storyboard aesthetic
 function buildSpeedLines(
@@ -15,14 +23,8 @@ function buildSpeedLines(
   outerR: number,
   count: number,
   seed: number
-) {
-  const lines: Array<{
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-    w: number;
-  }> = [];
+): SpeedLineSegment[] {
+  const lines: SpeedLineSegment[] = [];
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + ((i * 37 + seed) % 13) * 0.012;
     const jitterIn = innerR + ((i * 29 + seed) % 55);
@@ -36,21 +38,86 @@ function buildSpeedLines(
   return lines;
 }
 
+const SPEED_LINES_P2 = buildSpeedLines(760, 170, 175, 420, 42, 7);
+const SPEED_LINES_P3 = buildSpeedLines(745, 505, 130, 430, 56, 19);
+
+const SpeedLinesOverlay = React.memo(
+  ({ lines, opacity }: { lines: readonly SpeedLineSegment[]; opacity: number }) => (
+    <g opacity={opacity}>
+      {lines.map((l, idx) => (
+        <line
+          key={idx}
+          x1={l.x1}
+          y1={l.y1}
+          x2={l.x2}
+          y2={l.y2}
+          stroke="#141010"
+          strokeWidth={l.w}
+        />
+      ))}
+    </g>
+  )
+);
+
+const MangaStaticDefsAndBackdrop = React.memo(() => (
+  <>
+    <defs>
+      {/* Panel 1: Left slanted tall comic frame */}
+      <clipPath id="manga-panel-1">
+        <polygon points="22,22 428,22 482,728 22,728" />
+      </clipPath>
+      {/* Panel 2: Upper-right slanted comic frame */}
+      <clipPath id="manga-panel-2">
+        <polygon points="444,22 978,22 978,326 470,394" />
+      </clipPath>
+      {/* Panel 3: Lower-right slanted comic frame */}
+      <clipPath id="manga-panel-3">
+        <polygon points="471,410 978,342 978,728 498,728" />
+      </clipPath>
+    </defs>
+
+    {/* Clean cream-white manga page background & gutters */}
+    <rect width="1000" height="750" fill="#FBF7EE" />
+
+    {/* Subtle unrevealed panel slots */}
+    <polygon points="22,22 428,22 482,728 22,728" fill="#181312" />
+    <polygon points="444,22 978,22 978,326 470,394" fill="#181312" />
+    <polygon points="471,410 978,342 978,728 498,728" fill="#181312" />
+  </>
+));
+
+const MangaPanelBorders = React.memo(() => (
+  <>
+    <polygon
+      points="22,22 428,22 482,728 22,728"
+      fill="none"
+      stroke="#141010"
+      strokeWidth="4.5"
+      strokeLinejoin="miter"
+    />
+    <polygon
+      points="444,22 978,22 978,326 470,394"
+      fill="none"
+      stroke="#141010"
+      strokeWidth="4.5"
+      strokeLinejoin="miter"
+    />
+    <polygon
+      points="471,410 978,342 978,728 498,728"
+      fill="none"
+      stroke="#141010"
+      strokeWidth="4.5"
+      strokeLinejoin="miter"
+    />
+  </>
+));
+
 export const MangaIntroCutscene: React.FC<MangaIntroCutsceneProps> = ({
   onComplete,
 }) => {
   const [elapsed, setElapsed] = useState(0);
   const completedRef = useRef(false);
   const soundStageRef = useRef(0);
-
-  const speedLinesP2 = useMemo(
-    () => buildSpeedLines(760, 170, 175, 420, 42, 7),
-    []
-  );
-  const speedLinesP3 = useMemo(
-    () => buildSpeedLines(745, 505, 130, 430, 56, 19),
-    []
-  );
 
   useEffect(() => {
     let rafId = 0;
@@ -105,7 +172,6 @@ export const MangaIntroCutscene: React.FC<MangaIntroCutsceneProps> = ({
   };
 
   // Sequential panel activation timings
-  const p1Active = elapsed >= 0.05;
   const p2Active = elapsed >= 2.7;
   const p3Active = elapsed >= 5.8;
 
@@ -161,28 +227,7 @@ export const MangaIntroCutscene: React.FC<MangaIntroCutsceneProps> = ({
           preserveAspectRatio="xMidYMid slice"
           aria-label="苏州园林开场分镜动画"
         >
-          <defs>
-            {/* Panel 1: Left slanted tall comic frame */}
-            <clipPath id="manga-panel-1">
-              <polygon points="22,22 428,22 482,728 22,728" />
-            </clipPath>
-            {/* Panel 2: Upper-right slanted comic frame */}
-            <clipPath id="manga-panel-2">
-              <polygon points="444,22 978,22 978,326 470,394" />
-            </clipPath>
-            {/* Panel 3: Lower-right slanted comic frame */}
-            <clipPath id="manga-panel-3">
-              <polygon points="471,410 978,342 978,728 498,728" />
-            </clipPath>
-          </defs>
-
-          {/* Clean cream-white manga page background & gutters */}
-          <rect width="1000" height="750" fill="#FBF7EE" />
-
-          {/* Subtle unrevealed panel slots */}
-          <polygon points="22,22 428,22 482,728 22,728" fill="#181312" />
-          <polygon points="444,22 978,22 978,326 470,394" fill="#181312" />
-          <polygon points="471,410 978,342 978,728 498,728" fill="#181312" />
+          <MangaStaticDefsAndBackdrop />
 
           {/* PANEL 1: Sketching calmly in Suzhou Garden */}
           <g
@@ -237,20 +282,7 @@ export const MangaIntroCutscene: React.FC<MangaIntroCutsceneProps> = ({
                   preserveAspectRatio="xMidYMid slice"
                 />
               </g>
-              {/* Manga action speed lines along Panel 2 edges */}
-              <g opacity={0.42}>
-                {speedLinesP2.map((l, idx) => (
-                  <line
-                    key={idx}
-                    x1={l.x1}
-                    y1={l.y1}
-                    x2={l.x2}
-                    y2={l.y2}
-                    stroke="#141010"
-                    strokeWidth={l.w}
-                  />
-                ))}
-              </g>
+              <SpeedLinesOverlay lines={SPEED_LINES_P2} opacity={0.42} />
               {p2Flash > 0 && (
                 <rect
                   x="440"
@@ -284,20 +316,7 @@ export const MangaIntroCutscene: React.FC<MangaIntroCutsceneProps> = ({
                   preserveAspectRatio="xMidYMid slice"
                 />
               </g>
-              {/* Intense comic radial focus speed lines */}
-              <g opacity={0.58}>
-                {speedLinesP3.map((l, idx) => (
-                  <line
-                    key={idx}
-                    x1={l.x1}
-                    y1={l.y1}
-                    x2={l.x2}
-                    y2={l.y2}
-                    stroke="#141010"
-                    strokeWidth={l.w}
-                  />
-                ))}
-              </g>
+              <SpeedLinesOverlay lines={SPEED_LINES_P3} opacity={0.58} />
               {p3Flash > 0 && (
                 <rect
                   x="466"
@@ -311,28 +330,7 @@ export const MangaIntroCutscene: React.FC<MangaIntroCutsceneProps> = ({
             </g>
           )}
 
-          {/* Bold comic ink panel borders */}
-          <polygon
-            points="22,22 428,22 482,728 22,728"
-            fill="none"
-            stroke="#141010"
-            strokeWidth="4.5"
-            strokeLinejoin="miter"
-          />
-          <polygon
-            points="444,22 978,22 978,326 470,394"
-            fill="none"
-            stroke="#141010"
-            strokeWidth="4.5"
-            strokeLinejoin="miter"
-          />
-          <polygon
-            points="471,410 978,342 978,728 498,728"
-            fill="none"
-            stroke="#141010"
-            strokeWidth="4.5"
-            strokeLinejoin="miter"
-          />
+          <MangaPanelBorders />
         </svg>
       </div>
 

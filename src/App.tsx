@@ -69,6 +69,7 @@ import {
   TEA_CABIN_WINDOW,
   TeaCabinPlantId,
   getSceneCanvasDimensions,
+  HIRES_WIDTH,
   TILE_SIZE,
   TIME_ORDER,
   VIRTUAL_HEIGHT,
@@ -81,6 +82,7 @@ import {
   WangCabinInteractId,
   WEATHER_ORDER,
 } from './game/cabinData';
+import { BakeryMinigameModal, BakeryRecipeId } from './components/BakeryMinigameModal';
 import { ChoppingMinigameModal } from './components/ChoppingMinigameModal';
 import { FishingDexModal } from './components/FishingDexModal';
 import { FishingQteModal } from './components/FishingQteModal';
@@ -125,7 +127,12 @@ import {
   renderTeaYardScene,
   renderSeaMarketScene,
 } from './game/expansionRenderer';
-import { ShelfStorageModal, upsertShelfItem } from './components/ShelfStorageModal';
+import {
+  ShelfStorageModal,
+  prewarmTransparentSprite,
+  upsertShelfItem,
+} from './components/ShelfStorageModal';
+import { runTieredAssetPreload } from './game/assetLoader';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
 import { SuanniaoInteractModal } from './components/SuanniaoInteractModal';
 import {
@@ -438,6 +445,8 @@ export default function App() {
   const initialScene: SceneId = initialTarget === 'intro' ? 'cabin' : initialTarget;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasCtxRef = useRef<CanvasRenderingContext2D | null>(null);
 
   const playerRef = useRef<PlayerState>({
     x:
@@ -779,6 +788,9 @@ export default function App() {
   const jiaozhuTradeOpenRef = useRef(false);
   const [choppingTreeId, setChoppingTreeId] = useState<string | null>(null);
   const choppingTreeIdRef = useRef<string | null>(null);
+  const [bakeryGameOpen, setBakeryGameOpen] = useState(false);
+  const bakeryGameOpenRef = useRef(false);
+  const lastPracticeBakeDayRef = useRef<number>(-1);
   const [suanniaoMenuOpen, setSuanniaoMenuOpen] = useState(false);
   const suanniaoMenuOpenRef = useRef(false);
   const [fishingDexRecords, setFishingDexRecords] = useState<Record<string, CaughtFishRecord>>(() =>
@@ -856,6 +868,10 @@ export default function App() {
   useEffect(() => {
     choppingTreeIdRef.current = choppingTreeId;
   }, [choppingTreeId]);
+
+  useEffect(() => {
+    bakeryGameOpenRef.current = bakeryGameOpen;
+  }, [bakeryGameOpen]);
 
   useEffect(() => {
     suanniaoMenuOpenRef.current = suanniaoMenuOpen;
@@ -1003,17 +1019,28 @@ export default function App() {
   }, [initialTarget]);
 
   useEffect(() => {
-    Object.values(PLAYER_PORTRAIT_MAP).forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
-    const cheganImg = new Image();
-    cheganImg.src = CHEGAN_PORTRAIT_PATH;
-    const naibaImg = new Image();
-    naibaImg.src = NAIBA_PORTRAIT_PATH;
-    const wangImg = new Image();
-    wangImg.src = WANG_PORTRAIT_PATH;
-  }, []);
+    const criticalSrcs: string[] = [
+      resolvePlayerPortrait(playerRef.current.outfitId),
+      '/assets/huacheng_portrait.png',
+    ];
+    if (initialTarget === 'intro') {
+      criticalSrcs.push(
+        '/assets/aistudio/1_b9f47019.png',
+        '/assets/aistudio/2_7e3a0c39.png',
+        '/assets/aistudio/3_99c0f93b.png'
+      );
+    }
+    const idleSrcs: string[] = [
+      CHEGAN_PORTRAIT_PATH,
+      NAIBA_PORTRAIT_PATH,
+      WANG_PORTRAIT_PATH,
+      ...Object.values(PLAYER_PORTRAIT_MAP),
+      CHEGAN_MASTER_CUP_IMAGE_PATH,
+    ];
+    return runTieredAssetPreload(criticalSrcs, idleSrcs, [
+      () => prewarmTransparentSprite(CHEGAN_MASTER_CUP_IMAGE_PATH),
+    ]);
+  }, [initialTarget]);
 
   useEffect(() => {
     return () => {
@@ -1325,6 +1352,7 @@ export default function App() {
       setMilkBoxOpen(false);
       setJiaozhuTradeOpen(false);
       setChoppingTreeId(null);
+      setBakeryGameOpen(false);
       setSuanniaoMenuOpen(false);
       setSlowFadeTransition(isValleyToTeaCabin);
       setWakeFadeOpacity(1);
@@ -1437,6 +1465,10 @@ export default function App() {
             player.x = 1.45;
             player.y = 6.75;
             player.dir = 'right';
+          } else if (prevScene === 'bakery_workshop') {
+            player.x = 13.85;
+            player.y = 4.1;
+            player.dir = 'down';
           } else {
             player.x = 4.5;
             player.y = 4.05;
@@ -1609,12 +1641,12 @@ export default function App() {
             player.y = 6.75;
             player.dir = 'left';
           } else if (prevScene === 'flower_greenhouse') {
-            player.x = 6.65;
-            player.y = 4.45;
+            player.x = 5.85;
+            player.y = 4.15;
             player.dir = 'down';
           } else if (prevScene === 'town_bookstore') {
-            player.x = 11.35;
-            player.y = 4.45;
+            player.x = 14.85;
+            player.y = 4.2;
             player.dir = 'down';
           } else {
             player.x = 1.45;
@@ -2305,6 +2337,69 @@ export default function App() {
     [enterScene]
   );
 
+  const handleCompleteBakeryGame = useCallback(
+    (recipeId: BakeryRecipeId, perfect: boolean) => {
+      const currentDay = cabinRef.current.dayCount;
+      let earned = perfect ? 2 : 1;
+      let treatLabel = '茶点';
+
+      if (recipeId === 'milk_pudding') {
+        const freshIdx = milkBoxBottlesRef.current.findIndex((b) => !b.spoiled);
+        if (freshIdx !== -1) {
+          milkBoxBottlesRef.current.splice(freshIdx, 1);
+          setMilkBoxBottles([...milkBoxBottlesRef.current]);
+          treatLabel = '鲜奶布丁';
+        } else {
+          earned = 0;
+        }
+      } else if (recipeId === 'egg_tart') {
+        if (eggCountRef.current > 0) {
+          eggCountRef.current -= 1;
+          treatLabel = '金黄蛋挞';
+        } else {
+          earned = 0;
+        }
+      } else if (recipeId === 'honey_pancake') {
+        if (honeyCountRef.current > 0) {
+          honeyCountRef.current -= 1;
+          treatLabel = '蜂蜜松饼';
+        } else {
+          earned = 0;
+        }
+      } else {
+        treatLabel = '麦香小圆包';
+        if (lastPracticeBakeDayRef.current !== currentDay) {
+          lastPracticeBakeDayRef.current = currentDay;
+          earned = 1;
+        } else {
+          earned = 0;
+        }
+      }
+
+      if (earned > 0) {
+        bakedPastryCountRef.current += earned;
+      }
+      setBakeryGameOpen(false);
+      spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
+      soundEngine.playClick();
+
+      if (recipeId === 'wheat_bun' && earned === 0) {
+        setDialogue({
+          speaker: '旁白',
+          text: `刚出炉的【麦香小圆包】圆润可爱，揉面和控火的手感又纯熟了几分！（今日免费茶点份额已领取，现有茶点 ${bakedPastryCountRef.current} 份）`,
+          isNarration: true,
+        });
+      } else if (earned > 0) {
+        setDialogue({
+          speaker: '旁白',
+          text: `${perfect ? '火候绝佳，金黄酥香！' : '稳稳出炉！'}你烤好了 ${earned} 份【${treatLabel}】，已收作茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
+          isNarration: true,
+        });
+      }
+    },
+    [spawnParticle]
+  );
+
   const interactBakeryWorkshop = useCallback(
     (spotId: BakeryWorkshopInteractId) => {
       if (spotId === 'exit_street') {
@@ -2315,7 +2410,7 @@ export default function App() {
       if (spotId === 'mixing_table') {
         setDialogue({
           speaker: '烘焙配方手札',
-          text: '“牧场鲜牛奶可制【鲜奶布丁】，散养鸡蛋可烤【金黄蛋挞】，野花蜜可淋出【蜂蜜松饼】。皆可端回茶屋作茶点！”',
+          text: '“鲜牛奶可烤【鲜奶布丁】，散养鸡蛋可做【金黄蛋挞】，野花蜜可烙【蜂蜜松饼】。走到红砖烤炉前就可以亲自擀面控火啦！”',
           isNarration: true,
         });
         return;
@@ -2323,51 +2418,16 @@ export default function App() {
       if (spotId === 'pastry_counter') {
         setDialogue({
           speaker: '点心展示柜',
-          text: `当前已烘焙茶点：${bakedPastryCountRef.current} 份。（背包余料：鸡蛋 ${eggCountRef.current} 枚、野花蜜 ${honeyCountRef.current} 罐）`,
+          text: `当前已烘焙茶点：${bakedPastryCountRef.current} 份。（背包余料：鲜牛奶 ${milkBoxBottlesRef.current.filter((b) => !b.spoiled).length} 瓶、鸡蛋 ${eggCountRef.current} 枚、野花蜜 ${honeyCountRef.current} 罐）`,
           isNarration: true,
         });
         return;
       }
       if (spotId === 'baking_oven') {
-        const freshIdx = milkBoxBottlesRef.current.findIndex((b) => !b.spoiled);
-        if (freshIdx !== -1) {
-          milkBoxBottlesRef.current.splice(freshIdx, 1);
-          setMilkBoxBottles([...milkBoxBottlesRef.current]);
-          bakedPastryCountRef.current += 1;
-          spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
-          setDialogue({
-            speaker: '旁白',
-            text: `用牧场鲜牛奶烤好了一份香浓【鲜奶布丁】！已收好作为茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
-            isNarration: true,
-          });
-        } else if (eggCountRef.current > 0) {
-          eggCountRef.current -= 1;
-          bakedPastryCountRef.current += 1;
-          spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
-          setDialogue({
-            speaker: '旁白',
-            text: `用牧场鸡蛋烤好了一份酥脆【金黄蛋挞】！已收好作为茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
-            isNarration: true,
-          });
-        } else if (honeyCountRef.current > 0) {
-          honeyCountRef.current -= 1;
-          bakedPastryCountRef.current += 1;
-          spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
-          setDialogue({
-            speaker: '旁白',
-            text: `用野花蜜烤好了一份松软【蜂蜜松饼】！已收好作为茶屋茶点（现有茶点 ${bakedPastryCountRef.current} 份）。`,
-            isNarration: true,
-          });
-        } else {
-          setDialogue({
-            speaker: '旁白',
-            text: '烤炉正暖，但手头暂时没有牧场鲜牛奶、鸡蛋或野花蜜了。去牧场看看吧！',
-            isNarration: true,
-          });
-        }
+        setBakeryGameOpen(true);
       }
     },
-    [enterScene, spawnParticle]
+    [enterScene]
   );
 
   const interactTownBookstore = useCallback(
@@ -4603,6 +4663,7 @@ export default function App() {
       milkBoxOpenRef.current ||
       jiaozhuTradeOpenRef.current ||
       choppingTreeIdRef.current !== null ||
+      bakeryGameOpenRef.current ||
       suanniaoMenuOpenRef.current
     )
       return;
@@ -5051,6 +5112,7 @@ export default function App() {
         milkBoxOpenRef.current ||
         jiaozhuTradeOpenRef.current ||
         choppingTreeIdRef.current !== null ||
+        bakeryGameOpenRef.current ||
         suanniaoMenuOpenRef.current
       ) {
         return;
@@ -5162,6 +5224,7 @@ export default function App() {
         !milkBoxOpenRef.current &&
         !jiaozhuTradeOpenRef.current &&
         choppingTreeIdRef.current === null &&
+        !bakeryGameOpenRef.current &&
         !suanniaoMenuOpenRef.current &&
         !cutsceneLocked &&
         sceneRef.current !== 'valley'
@@ -5223,6 +5286,7 @@ export default function App() {
         !milkBoxOpenRef.current &&
         !jiaozhuTradeOpenRef.current &&
         choppingTreeIdRef.current === null &&
+        !bakeryGameOpenRef.current &&
         !suanniaoMenuOpenRef.current &&
         player.targetX !== null &&
         player.targetY !== null
@@ -6127,14 +6191,16 @@ export default function App() {
       }
 
       // Update particles
-      const alive: Particle[] = [];
-      for (const p of particlesRef.current) {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.life -= dt;
-        if (p.life > 0) alive.push(p);
+      if (particlesRef.current.length > 0) {
+        const alive: Particle[] = [];
+        for (const p of particlesRef.current) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.life -= dt;
+          if (p.life > 0) alive.push(p);
+        }
+        particlesRef.current = alive;
       }
-      particlesRef.current = alive;
 
       if (fogClearingRef.current && fogIntensityRef.current > 0) {
         fogIntensityRef.current = Math.max(0, fogIntensityRef.current - dt * 0.55);
@@ -6843,7 +6909,11 @@ export default function App() {
       // Render frame
       const canvas = canvasRef.current;
       if (canvas) {
-        const ctx = canvas.getContext('2d');
+        if (canvasElRef.current !== canvas || !canvasCtxRef.current) {
+          canvasElRef.current = canvas;
+          canvasCtxRef.current = canvas.getContext('2d');
+        }
+        const ctx = canvasCtxRef.current;
         if (ctx) {
           if (sceneRef.current === 'cabin') {
             renderCabinScene(
@@ -6939,25 +7009,44 @@ export default function App() {
                 : null;
             renderFlowerGreenhouseScene(
               ctx,
+              player,
+              particlesRef.current,
               timeSec,
-              cabin.timeOfDay,
-              cabin.weather,
+              cabin,
               cabin.dayCount,
               greenhousePotStatesRef.current,
-              hlSpot
+              hlSpot,
+              suanniaoRef.current
             );
           } else if (sceneRef.current === 'town_bookstore') {
             const hlSpot =
               !dialogueRef.current
                 ? findNearestTownBookstoreSpot(player.x, player.y)
                 : null;
-            renderTownBookstoreScene(ctx, timeSec, hlSpot);
+            renderTownBookstoreScene(
+              ctx,
+              player,
+              particlesRef.current,
+              timeSec,
+              cabin,
+              hlSpot,
+              suanniaoRef.current
+            );
           } else if (sceneRef.current === 'bakery_workshop') {
             const hlSpot =
               !dialogueRef.current
                 ? findNearestBakeryWorkshopSpot(player.x, player.y)
                 : null;
-            renderBakeryWorkshopScene(ctx, timeSec, hlSpot);
+            renderBakeryWorkshopScene(
+              ctx,
+              player,
+              particlesRef.current,
+              timeSec,
+              cabin,
+              bakedPastryCountRef.current,
+              hlSpot,
+              suanniaoRef.current
+            );
           } else if (sceneRef.current === 'lighthouse_island') {
             const hlSpot =
               !dialogueRef.current
@@ -6965,10 +7054,12 @@ export default function App() {
                 : null;
             renderLighthouseIslandScene(
               ctx,
+              player,
+              particlesRef.current,
               timeSec,
-              cabin.timeOfDay,
-              cabin.weather,
-              hlSpot
+              cabin,
+              hlSpot,
+              suanniaoRef.current
             );
           } else if (sceneRef.current === 'ancient_tea_ruins') {
             const hlSpot =
@@ -6977,10 +7068,14 @@ export default function App() {
                 : null;
             renderAncientTeaRuinsScene(
               ctx,
+              player,
+              particlesRef.current,
               timeSec,
+              cabin,
               cabin.dayCount,
               harvestedAncientTreesRef.current,
-              hlSpot
+              hlSpot,
+              suanniaoRef.current
             );
           } else if (sceneRef.current === 'mountain_hotspring') {
             const hlSpot =
@@ -6989,23 +7084,44 @@ export default function App() {
                 : null;
             renderMountainHotspringScene(
               ctx,
+              player,
+              particlesRef.current,
               timeSec,
-              cabin.timeOfDay,
-              cabin.weather,
-              hlSpot
+              cabin,
+              hlSpot,
+              suanniaoRef.current
             );
           } else if (sceneRef.current === 'tea_yard') {
             const hlSpot =
               !dialogueRef.current
                 ? findNearestTeaYardSpot(player.x, player.y)
                 : null;
-            renderTeaYardScene(ctx, timeSec, hlSpot);
+            renderTeaYardScene(
+              ctx,
+              player,
+              particlesRef.current,
+              timeSec,
+              cabin,
+              freshTeaLeafCountRef.current,
+              witheredTeaCountRef.current,
+              finishedTeaCountRef.current,
+              hlSpot,
+              suanniaoRef.current
+            );
           } else if (sceneRef.current === 'sea_market') {
             const hlSpot =
               !dialogueRef.current
                 ? findNearestSeaMarketSpot(player.x, player.y)
                 : null;
-            renderSeaMarketScene(ctx, timeSec, hlSpot);
+            renderSeaMarketScene(
+              ctx,
+              player,
+              particlesRef.current,
+              timeSec,
+              cabin,
+              hlSpot,
+              suanniaoRef.current
+            );
           } else if (sceneRef.current === 'pasture') {
             const pastureCheganVisible =
               pasturePhaseRef.current === 'entering' ||
@@ -7154,10 +7270,7 @@ export default function App() {
             sceneRef.current !== 'deep_forest' &&
             sceneRef.current !== 'lake_island'
           ) {
-            const isHiresScene =
-              sceneRef.current === 'mountain_trail' ||
-              sceneRef.current === 'mountain_valley' ||
-              sceneRef.current === 'wang_cabin';
+            const isHiresScene = getSceneCanvasDimensions(sceneRef.current).width === HIRES_WIDTH;
             drawSuanniaoInScene(ctx, suanniaoRef.current, sceneRef.current, timeSec, isHiresScene);
           }
         }
@@ -7487,11 +7600,16 @@ export default function App() {
   const getStreetEastClickedSpot = (tx: number, ty: number): StreetEastInteractId | null => {
     if (tx >= 0.0 && tx <= 2.0 && ty >= 4.4 && ty <= 9.2) return 'west_street';
     if (tx >= 14.0 && tx <= 16.0 && ty >= 4.4 && ty <= 9.2) return 'east_dock';
-    if (tx >= 2.2 && tx <= 5.6 && ty >= 1.8 && ty <= 4.1) return 'flower_stall';
-    if (tx >= 5.7 && tx <= 7.6 && ty >= 1.8 && ty <= 4.1) return 'enter_greenhouse';
-    if (tx >= 10.6 && tx <= 12.1 && ty >= 1.8 && ty <= 4.1) return 'enter_bookstore';
-    if (tx >= 7.9 && tx <= 10.6 && ty >= 2.8 && ty <= 4.6) return 'fountain';
-    if (tx >= 12.2 && tx <= 14.6 && ty >= 2.1 && ty <= 4.1) return 'postbox';
+    if (tx >= 2.2 && tx <= 5.3 && ty >= 1.8 && ty <= 4.1) return 'flower_stall';
+    if (tx >= 5.3 && tx <= 6.8 && ty >= 1.6 && ty <= 4.1) return 'enter_greenhouse';
+    if (
+      (tx >= 14.35 && tx <= 15.6 && ty >= 1.4 && ty <= 4.1) ||
+      (tx >= 12.0 && tx <= 14.35 && ty >= 1.1 && ty <= 2.5)
+    ) {
+      return 'enter_bookstore';
+    }
+    if (tx >= 7.8 && tx <= 10.7 && ty >= 2.4 && ty <= 4.6) return 'fountain';
+    if (tx >= 12.2 && tx <= 14.35 && ty >= 2.5 && ty <= 4.1) return 'postbox';
     if (tx >= 6.8 && tx <= 9.2 && ty >= 9.6 && ty <= 12.0) return 'south_pasture';
     return null;
   };
@@ -8845,6 +8963,7 @@ export default function App() {
                 <img
                   src={dialogue.npcPortrait}
                   alt={`${dialogue.speaker}立绘`}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="pixel-canvas pointer-events-none absolute bottom-[calc(100%-3px)] left-3 sm:left-4 h-28 sm:h-36 w-auto object-contain drop-shadow-[2px_3px_0_rgba(40,18,8,0.45)] z-10"
                 />
@@ -8853,6 +8972,7 @@ export default function App() {
                 <img
                   src={dialogue.playerPortrait ?? resolvePlayerPortrait(playerRef.current.outfitId)}
                   alt="主角立绘"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className={`pixel-canvas pointer-events-none absolute bottom-[calc(100%-3px)] right-3 sm:right-4 h-28 sm:h-36 w-auto object-contain drop-shadow-[2px_3px_0_rgba(40,18,8,0.45)] z-10 transition-transform duration-150 ${
                     portraitShock ? '-translate-y-2.5 scale-105' : 'translate-y-0 scale-100'
@@ -8957,6 +9077,18 @@ export default function App() {
               treeLabel="山林老松树"
               onSuccess={handleChopSuccess}
               onClose={() => setChoppingTreeId(null)}
+            />
+          )}
+
+          {!showIntro && activeSceneState === 'bakery_workshop' && bakeryGameOpen && (
+            <BakeryMinigameModal
+              freshMilkCount={milkBoxBottles.filter((b) => !b.spoiled).length}
+              eggCount={eggCountRef.current}
+              honeyCount={honeyCountRef.current}
+              bakedPastryCount={bakedPastryCountRef.current}
+              practiceBonusAvailable={lastPracticeBakeDayRef.current !== cabinRef.current.dayCount}
+              onCompleteBake={handleCompleteBakeryGame}
+              onClose={() => setBakeryGameOpen(false)}
             />
           )}
 

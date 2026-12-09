@@ -9,36 +9,66 @@ interface ShelfStorageModalProps {
 }
 
 const cutoutImageCache = new Map<string, string>();
+const cutoutInflight = new Map<string, Promise<string | undefined>>();
 
-function useTransparentSpriteSrc(src?: string): string | undefined {
-  const [resolved, setResolved] = useState<string | undefined>(() =>
-    src ? cutoutImageCache.get(src) ?? src : undefined
-  );
-
-  useEffect(() => {
-    if (!src) {
-      setResolved(undefined);
-      return;
+function canvasToPngUrl(canvas: HTMLCanvasElement): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(URL.createObjectURL(blob));
+        } else {
+          try {
+            resolve(canvas.toDataURL('image/png'));
+          } catch (err) {
+            reject(err);
+          }
+        }
+      }, 'image/png');
+    } else {
+      resolve(canvas.toDataURL('image/png'));
     }
-    const cached = cutoutImageCache.get(src);
-    if (cached) {
-      setResolved(cached);
-      return;
-    }
+  });
+}
 
-    let cancelled = false;
+export function prewarmTransparentSprite(src?: string): Promise<string | undefined> {
+  if (!src || typeof document === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve(src);
+  }
+  const cached = cutoutImageCache.get(src);
+  if (cached) {
+    return Promise.resolve(cached);
+  }
+  const existing = cutoutInflight.get(src);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = new Promise<string | undefined>((resolve) => {
     const img = new Image();
-    img.onload = () => {
-      if (cancelled) return;
+    img.decoding = 'async';
+
+    const processLoadedImage = async () => {
       try {
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => {});
+        }
         const w = img.naturalWidth;
         const h = img.naturalHeight;
-        if (!w || !h) return;
+        if (!w || !h) {
+          cutoutInflight.delete(src);
+          resolve(src);
+          return;
+        }
         const off = document.createElement('canvas');
         off.width = w;
         off.height = h;
         const ctx = off.getContext('2d');
-        if (!ctx) return;
+        if (!ctx) {
+          cutoutInflight.delete(src);
+          resolve(src);
+          return;
+        }
         ctx.drawImage(img, 0, 0);
         const imageData = ctx.getImageData(0, 0, w, h);
         const data = imageData.data;
@@ -85,7 +115,6 @@ function useTransparentSpriteSrc(src?: string): string | undefined {
           if (y + 1 < h) enqueue(x, y + 1);
         }
 
-        // Crop to tight non-transparent bounds for crisp shelf placement & large preview
         let minX = w;
         let minY = h;
         let maxX = -1;
@@ -102,7 +131,7 @@ function useTransparentSpriteSrc(src?: string): string | undefined {
         }
 
         ctx.putImageData(imageData, 0, 0);
-        let resultUrl: string;
+        let targetCanvas: HTMLCanvasElement = off;
         if (maxX >= minX && maxY >= minY) {
           const pad = 2;
           const cw = maxX - minX + 1 + pad * 2;
@@ -123,25 +152,56 @@ function useTransparentSpriteSrc(src?: string): string | undefined {
               maxX - minX + 1,
               maxY - minY + 1
             );
-            resultUrl = cropCanvas.toDataURL('image/png');
-          } else {
-            resultUrl = off.toDataURL('image/png');
+            targetCanvas = cropCanvas;
           }
-        } else {
-          resultUrl = off.toDataURL('image/png');
         }
 
+        const resultUrl = await canvasToPngUrl(targetCanvas);
         cutoutImageCache.set(src, resultUrl);
-        if (!cancelled) {
-          setResolved(resultUrl);
-        }
+        cutoutInflight.delete(src);
+        resolve(resultUrl);
       } catch {
-        if (!cancelled) {
-          setResolved(src);
-        }
+        cutoutInflight.delete(src);
+        resolve(src);
       }
     };
+
+    img.onload = () => {
+      void processLoadedImage();
+    };
+    img.onerror = () => {
+      cutoutInflight.delete(src);
+      resolve(src);
+    };
     img.src = src;
+  });
+
+  cutoutInflight.set(src, promise);
+  return promise;
+}
+
+function useTransparentSpriteSrc(src?: string): string | undefined {
+  const [resolved, setResolved] = useState<string | undefined>(() =>
+    src ? cutoutImageCache.get(src) ?? src : undefined
+  );
+
+  useEffect(() => {
+    if (!src) {
+      setResolved(undefined);
+      return;
+    }
+    const cached = cutoutImageCache.get(src);
+    if (cached) {
+      setResolved(cached);
+      return;
+    }
+
+    let cancelled = false;
+    void prewarmTransparentSprite(src).then((resultUrl) => {
+      if (!cancelled && resultUrl) {
+        setResolved(resultUrl);
+      }
+    });
     return () => {
       cancelled = true;
     };

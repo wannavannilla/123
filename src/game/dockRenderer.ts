@@ -52,6 +52,7 @@ import {
   px,
   rgbStr,
 } from './pixelRenderer';
+import { drawCachedLayer, drawRadialGlowSprite } from './renderCache';
 import { CabinState, DockBoatRepairPhase, Particle, PlayerState, SuanniaoPetState } from './types';
 
 // ---------------------------------------------------------------------------
@@ -259,102 +260,136 @@ function drawDockWaterAndShore(
   // Distant harbor horizon mist band at far east
   hpx(ctx, 488, 92, 24, 292, 'rgba(220, 242, 252, 0.14)');
 
-  // 2. West meadow shore & sandy beach gradient (x512: 0..224, y512: 0..346)
-  hpx(ctx, 0, 0, 224, 336, '#4D7C39');
-  for (const p of [
-    { x: 46, y: 120, rx: 38, ry: 20 },
-    { x: 162, y: 130, rx: 34, ry: 18 },
-    { x: 54, y: 274, rx: 40, ry: 22 },
-  ]) {
-    hBlob(ctx, p.x, p.y, p.rx, p.ry, '#5F9345');
-    hBlob(ctx, p.x - 2, p.y - 2, p.rx * 0.55, p.ry * 0.5, '#72AA53');
-  }
+  // 2 & 3 & 4. Cached static west meadow shore, sandy beach, cobblestone road & granite seawall
+  drawCachedLayer(
+    ctx,
+    'dock_shore_static',
+    HI_W,
+    HI_H,
+    'v1',
+    (offCtx) => {
+      hpx(offCtx, 0, 0, 224, 336, '#4D7C39');
+      for (const p of [
+        { x: 46, y: 120, rx: 38, ry: 20 },
+        { x: 162, y: 130, rx: 34, ry: 18 },
+        { x: 54, y: 274, rx: 40, ry: 22 },
+      ]) {
+        hBlob(offCtx, p.x, p.y, p.rx, p.ry, '#5F9345');
+        hBlob(offCtx, p.x - 2, p.y - 2, p.rx * 0.55, p.ry * 0.5, '#72AA53');
+      }
 
-  // Warm sandy beach along south & east waterline
-  hpx(ctx, 0, 304, 224, 42, '#D9BC8A');
-  hpx(ctx, 0, 326, 226, 20, '#C7A776');
-  hpx(ctx, 0, 338, 228, 8, '#A98A5D'); // wet sand band
-  hpx(ctx, 204, 96, 22, 248, '#D9BC8A');
-  hpx(ctx, 214, 96, 12, 248, '#C7A776');
-  hpx(ctx, 222, 96, 6, 248, '#A98A5D');
+      hpx(offCtx, 0, 304, 224, 42, '#D9BC8A');
+      hpx(offCtx, 0, 326, 226, 20, '#C7A776');
+      hpx(offCtx, 0, 338, 228, 8, '#A98A5D');
+      hpx(offCtx, 204, 96, 22, 248, '#D9BC8A');
+      hpx(offCtx, 214, 96, 12, 248, '#C7A776');
+      hpx(offCtx, 222, 96, 6, 248, '#A98A5D');
 
-  // Soft scalloped sandy edge blending meadow -> beach
-  for (let sx = 8; sx < 208; sx += 24) {
-    hBlob(ctx, sx, 304 + (sx % 7), 14, 5, '#D9BC8A');
-    hBlob(ctx, sx + 10, 298, 10, 4, '#5A8D41');
-  }
-  for (let sy = 104; sy < 306; sy += 22) {
-    hBlob(ctx, 204 + (sy % 5), sy, 6, 12, '#D9BC8A');
-  }
+      for (let sx = 8; sx < 208; sx += 24) {
+        hBlob(offCtx, sx, 304 + (sx % 7), 14, 5, '#D9BC8A');
+        hBlob(offCtx, sx + 10, 298, 10, 4, '#5A8D41');
+      }
+      for (let sy = 104; sy < 306; sy += 22) {
+        hBlob(offCtx, 204 + (sy % 5), sy, 6, 12, '#D9BC8A');
+      }
 
-  // Animated shoreline foam
+      for (const [pxX, pxY, pal] of [
+        [32, 324, 0],
+        [76, 332, 3],
+        [168, 322, 2],
+        [194, 316, 1],
+        [212, 274, 3],
+        [214, 152, 0],
+      ] as const) {
+        drawHiResRiverPebble(offCtx, pxX, pxY, 3, 2, pal, true);
+      }
+      hpx(offCtx, 56, 330, 5, 4, '#F5C4CE');
+      hpx(offCtx, 57, 331, 3, 2, '#FFF2F5');
+      hpx(offCtx, 184, 332, 4, 4, '#E86C4C');
+      hpx(offCtx, 185, 331, 2, 6, '#E86C4C');
+      hpx(offCtx, 183, 333, 6, 2, '#E86C4C');
+
+      hpx(offCtx, 0, 140, 198, 146, '#503D2D');
+      hpx(offCtx, 0, 146, 198, 134, '#7D5F43');
+      hpx(offCtx, 0, 156, 198, 114, '#927254');
+      hpx(offCtx, 0, 176, 192, 8, '#836447');
+      hpx(offCtx, 0, 238, 192, 8, '#836447');
+      for (let gx = 10; gx < 194; gx += 16) {
+        hpx(offCtx, gx, 162 + ((gx * 7) % 92), 3, 2, '#6D523A');
+        hpx(offCtx, gx + 7, 168 + ((gx * 11) % 86), 2, 1, '#B3916E');
+      }
+
+      const cobbleWidths = [24, 18, 28, 20, 22];
+      for (let row = 0; row < 8; row++) {
+        const sy = 152 + row * 16;
+        const rowLimit = row >= 2 && row <= 5 ? 190 : 148;
+        let sx = (row % 2) * 10;
+        let idx = row * 3;
+        while (sx < rowLimit) {
+          const fw = cobbleWidths[idx % cobbleWidths.length];
+          if (sx < 128 || (sx + row) % 2 === 0) {
+            const sw = fw - 2;
+            const fill =
+              (idx + row) % 3 === 0 ? '#978E82' : (idx + row) % 3 === 1 ? '#877E72' : '#7D7469';
+            hpx(offCtx, sx, sy, sw + 1, 13, '#4F463D');
+            hpx(offCtx, sx + 1, sy, sw - 2, 11, fill);
+            hpx(offCtx, sx, sy + 1, sw, 9, fill);
+            hpx(offCtx, sx + 2, sy, Math.max(4, sw - 6), 2, '#C7BFB2');
+            hpx(offCtx, sx, sy + 2, 2, 5, '#B5ADA0');
+            hpx(offCtx, sx + 2, sy + 10, sw - 3, 2, '#62594E');
+            if ((idx + row) % 4 === 0 && sw >= 18) {
+              hpx(offCtx, sx + 7, sy + 4, 4, 2, '#62594E');
+              hpx(offCtx, sx + 11, sy + 6, 2, 1, '#62594E');
+            }
+            if ((idx + row) % 5 === 0) {
+              hpx(offCtx, sx + 1, sy + 9, 5, 2, '#538440');
+            }
+          }
+          sx += fw + (sx > 120 ? 8 : 2);
+          idx++;
+        }
+      }
+      drawHiResCloverCluster(offCtx, 94, 290);
+      drawHiResCloverCluster(offCtx, 166, 138);
+
+      // Stratified Northern Granite Seawall (y512: 0..96)
+      hpx(offCtx, 0, 0, HI_W, 96, '#343740');
+      hpx(offCtx, 0, 18, HI_W, 70, '#545864');
+      for (let row = 0; row < 3; row++) {
+        const ry = 42 + row * 16;
+        const shift = (row % 2) * 18;
+        for (let cx = -8 + shift; cx < HI_W; cx += 36) {
+          const w = 32;
+          hpx(offCtx, cx, ry, w, 14, (cx + row) % 3 === 0 ? '#727785' : '#646976');
+          hpx(offCtx, cx + 2, ry, w - 6, 3, '#9BA0AF');
+          hpx(offCtx, cx + 4, ry + 1, w - 12, 1, '#C2C7D4');
+          hpx(offCtx, cx, ry + 11, w, 3, '#3E424C');
+          if ((cx + row) % 4 === 0) {
+            hpx(offCtx, cx + 8, ry + 9, 8, 3, '#4E7D3E');
+          }
+        }
+      }
+      for (const rx of [254, 344, 434]) {
+        hpx(offCtx, rx, 76, 8, 8, '#2C303A');
+        hpx(offCtx, rx + 2, 78, 4, 4, '#5A6170');
+      }
+      hpx(offCtx, 0, 0, HI_W, 38, '#2D582C');
+      hpx(offCtx, 0, 6, HI_W, 26, '#467D3F');
+      for (let vx = 10; vx < HI_W; vx += 28) {
+        hBlob(offCtx, vx, 38, 12, 6, '#3D7137');
+        if (vx % 56 === 10) {
+          hpx(offCtx, vx + 2, 42, 4, 14, '#43793D');
+          hpx(offCtx, vx + 3, 44, 2, 10, '#67A856');
+        }
+      }
+    }
+  );
+
+  // Animated shoreline foam & swaying harbor flora
   const foamPulse = Math.round(Math.sin(timeSec * 2.4) * 2);
   hpx(ctx, 226 + foamPulse, 96, 3, 248, foamCol);
   hpx(ctx, 0, 344 + foamPulse, 226 + foamPulse, 3, foamCol);
 
-  // Beach seashells, starfish & smooth shore pebbles
-  for (const [pxX, pxY, pal] of [
-    [32, 324, 0],
-    [76, 332, 3],
-    [168, 322, 2],
-    [194, 316, 1],
-    [212, 274, 3],
-    [214, 152, 0],
-  ] as const) {
-    drawHiResRiverPebble(ctx, pxX, pxY, 3, 2, pal, true);
-  }
-  // Pink seashell & coral starfish on sand
-  hpx(ctx, 56, 330, 5, 4, '#F5C4CE');
-  hpx(ctx, 57, 331, 3, 2, '#FFF2F5');
-  hpx(ctx, 184, 332, 4, 4, '#E86C4C');
-  hpx(ctx, 185, 331, 2, 6, '#E86C4C');
-  hpx(ctx, 183, 333, 6, 2, '#E86C4C');
-
-  // 3. Cobblestone-to-Flagstone Harbor Road from street_east (x512: 0..202, y512: 140..286)
-  hpx(ctx, 0, 140, 198, 146, '#503D2D');
-  hpx(ctx, 0, 146, 198, 134, '#7D5F43');
-  hpx(ctx, 0, 156, 198, 114, '#927254');
-  // Worn cart wheel ruts leading toward pier & boatyard
-  hpx(ctx, 0, 176, 192, 8, '#836447');
-  hpx(ctx, 0, 238, 192, 8, '#836447');
-  for (let gx = 10; gx < 194; gx += 16) {
-    hpx(ctx, gx, 162 + ((gx * 7) % 92), 3, 2, '#6D523A');
-    hpx(ctx, gx + 7, 168 + ((gx * 11) % 86), 2, 1, '#B3916E');
-  }
-
-  // Irregular beveled cobblestones & flagstones transitioning into pier entrance
-  const cobbleWidths = [24, 18, 28, 20, 22];
-  for (let row = 0; row < 8; row++) {
-    const sy = 152 + row * 16;
-    const rowLimit = row >= 2 && row <= 5 ? 190 : 148;
-    let sx = (row % 2) * 10;
-    let idx = row * 3;
-    while (sx < rowLimit) {
-      const fw = cobbleWidths[idx % cobbleWidths.length];
-      if (sx < 128 || (sx + row) % 2 === 0) {
-        const sw = fw - 2;
-        const fill =
-          (idx + row) % 3 === 0 ? '#978E82' : (idx + row) % 3 === 1 ? '#877E72' : '#7D7469';
-        hpx(ctx, sx, sy, sw + 1, 13, '#4F463D');
-        hpx(ctx, sx + 1, sy, sw - 2, 11, fill);
-        hpx(ctx, sx, sy + 1, sw, 9, fill);
-        hpx(ctx, sx + 2, sy, Math.max(4, sw - 6), 2, '#C7BFB2');
-        hpx(ctx, sx, sy + 2, 2, 5, '#B5ADA0');
-        hpx(ctx, sx + 2, sy + 10, sw - 3, 2, '#62594E');
-        if ((idx + row) % 4 === 0 && sw >= 18) {
-          hpx(ctx, sx + 7, sy + 4, 4, 2, '#62594E');
-          hpx(ctx, sx + 11, sy + 6, 2, 1, '#62594E');
-        }
-        if ((idx + row) % 5 === 0) {
-          hpx(ctx, sx + 1, sy + 9, 5, 2, '#538440');
-        }
-      }
-      sx += fw + (sx > 120 ? 8 : 2);
-      idx++;
-    }
-  }
-
-  // Harbor flora along road verges & clearings
   const flowerKinds: FlowerVariant[] = ['daisy', 'pink_campion', 'bluebell', 'buttercup'];
   for (const [fx, fy, idx] of [
     [28, 292, 0],
@@ -376,41 +411,6 @@ function drawDockWaterAndShore(
   ]) {
     const sway = Math.sin(timeSec * 1.9 + gx * 0.05) > 0.5 ? 1 : 0;
     drawHiResGrassTuft(ctx, gx, gy, sway, gx % 2 === 0);
-  }
-  drawHiResCloverCluster(ctx, 94, 290);
-  drawHiResCloverCluster(ctx, 166, 138);
-
-  // 4. Stratified Northern Granite Seawall (y512: 0..96)
-  hpx(ctx, 0, 0, HI_W, 96, '#343740');
-  hpx(ctx, 0, 18, HI_W, 70, '#545864');
-  for (let row = 0; row < 3; row++) {
-    const ry = 42 + row * 16;
-    const shift = (row % 2) * 18;
-    for (let cx = -8 + shift; cx < HI_W; cx += 36) {
-      const w = 32;
-      hpx(ctx, cx, ry, w, 14, (cx + row) % 3 === 0 ? '#727785' : '#646976');
-      hpx(ctx, cx + 2, ry, w - 6, 3, '#9BA0AF');
-      hpx(ctx, cx + 4, ry + 1, w - 12, 1, '#C2C7D4');
-      hpx(ctx, cx, ry + 11, w, 3, '#3E424C');
-      if ((cx + row) % 4 === 0) {
-        hpx(ctx, cx + 8, ry + 9, 8, 3, '#4E7D3E');
-      }
-    }
-  }
-  // Iron mooring rings along seawall east of shore
-  for (const rx of [254, 344, 434]) {
-    hpx(ctx, rx, 76, 8, 8, '#2C303A');
-    hpx(ctx, rx + 2, 78, 4, 4, '#5A6170');
-  }
-  // Mossy turf overhang crowning seawall
-  hpx(ctx, 0, 0, HI_W, 38, '#2D582C');
-  hpx(ctx, 0, 6, HI_W, 26, '#467D3F');
-  for (let vx = 10; vx < HI_W; vx += 28) {
-    hBlob(ctx, vx, 38, 12, 6, '#3D7137');
-    if (vx % 56 === 10) {
-      hpx(ctx, vx + 2, 42, 4, 14, '#43793D');
-      hpx(ctx, vx + 3, 44, 2, 10, '#67A856');
-    }
   }
 }
 
@@ -784,16 +784,24 @@ export function renderDockScene(
   });
 
   if (isLit) {
-    ctx.save();
-    const glow = ctx.createRadialGradient(322, 148, 4, 322, 148, 86);
-    glow.addColorStop(
-      0,
-      options.lanternLit ? 'rgba(255, 218, 120, 0.36)' : 'rgba(255, 210, 110, 0.22)'
+    drawRadialGlowSprite(
+      ctx,
+      322,
+      148,
+      86,
+      [
+        {
+          offset: 0,
+          r: 255,
+          g: options.lanternLit ? 218 : 210,
+          b: options.lanternLit ? 120 : 110,
+          a: options.lanternLit ? 0.36 : 0.22,
+        },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      1,
+      4
     );
-    glow.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(236, 62, 172, 172);
-    ctx.restore();
   }
 
   if (nearTargetId) {
@@ -817,91 +825,111 @@ export function renderDockScene(
 // ---------------------------------------------------------------------------
 
 function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
-  // 1. Deep alpine forest floor with moss clearings & sunlit fern glades
-  hpx(ctx, 0, 0, HI_W, HI_H, '#38622C');
-  for (const p of [
-    { x: 96, y: 186, rx: 66, ry: 34 },
-    { x: 280, y: 214, rx: 76, ry: 38 },
-    { x: 176, y: 286, rx: 58, ry: 28 },
-    { x: 394, y: 146, rx: 52, ry: 26 },
-  ]) {
-    hBlob(ctx, p.x, p.y, p.rx, p.ry, '#4B7B39');
-    hBlob(ctx, p.x - 2, p.y - 2, p.rx * 0.56, p.ry * 0.52, '#5C8F44');
-  }
-  for (const p of [
-    { x: 66, y: 262, rx: 46, ry: 24 },
-    { x: 382, y: 296, rx: 52, ry: 26 },
-  ]) {
-    hBlob(ctx, p.x, p.y, p.rx, p.ry, '#2D5223');
-  }
+  drawCachedLayer(
+    ctx,
+    'deep_forest_terrain',
+    HI_W,
+    HI_H,
+    'v1',
+    (offCtx) => {
+      // 1. Deep alpine forest floor with moss clearings & sunlit fern glades
+      hpx(offCtx, 0, 0, HI_W, HI_H, '#38622C');
+      for (const p of [
+        { x: 96, y: 186, rx: 66, ry: 34 },
+        { x: 280, y: 214, rx: 76, ry: 38 },
+        { x: 176, y: 286, rx: 58, ry: 28 },
+        { x: 394, y: 146, rx: 52, ry: 26 },
+      ]) {
+        hBlob(offCtx, p.x, p.y, p.rx, p.ry, '#4B7B39');
+        hBlob(offCtx, p.x - 2, p.y - 2, p.rx * 0.56, p.ry * 0.52, '#5C8F44');
+      }
+      for (const p of [
+        { x: 66, y: 262, rx: 46, ry: 24 },
+        { x: 382, y: 296, rx: 52, ry: 26 },
+      ]) {
+        hBlob(offCtx, p.x, p.y, p.rx, p.ry, '#2D5223');
+      }
 
-  // 2. Stratified mossy north cliff ledge (y512: 0..102)
-  hpx(ctx, 0, 0, HI_W, 96, '#2F313A');
-  hpx(ctx, 0, 18, HI_W, 70, '#50535E');
-  for (let row = 0; row < 3; row++) {
-    const ry = 36 + row * 18;
-    const shift = (row % 2) * 18;
-    for (let cx = -8 + shift; cx < HI_W; cx += 34) {
-      const w = 30;
-      hpx(ctx, cx, ry, w, 16, (cx + row) % 3 === 0 ? '#676B78' : '#5C606C');
-      hpx(ctx, cx + 2, ry, w - 6, 3, '#8E93A2');
-      hpx(ctx, cx, ry + 13, w, 3, '#3B3E48');
-    }
-  }
-  hpx(ctx, 0, 0, HI_W, 34, '#2B542B');
-  hpx(ctx, 0, 6, HI_W, 24, '#43793D');
-  for (let vx = 8; vx < HI_W; vx += 26) {
-    hBlob(ctx, vx, 34, 10, 6, '#3B6F36');
-    if (vx % 52 === 8) {
-      hpx(ctx, vx + 2, 38, 3, 14, '#3A6B33');
-      hpx(ctx, vx + 3, 40, 2, 10, '#62A150');
-    }
-  }
+      // 2. Stratified mossy north cliff ledge (y512: 0..102)
+      hpx(offCtx, 0, 0, HI_W, 96, '#2F313A');
+      hpx(offCtx, 0, 18, HI_W, 70, '#50535E');
+      for (let row = 0; row < 3; row++) {
+        const ry = 36 + row * 18;
+        const shift = (row % 2) * 18;
+        for (let cx = -8 + shift; cx < HI_W; cx += 34) {
+          const w = 30;
+          hpx(offCtx, cx, ry, w, 16, (cx + row) % 3 === 0 ? '#676B78' : '#5C606C');
+          hpx(offCtx, cx + 2, ry, w - 6, 3, '#8E93A2');
+          hpx(offCtx, cx, ry + 13, w, 3, '#3B3E48');
+        }
+      }
+      hpx(offCtx, 0, 0, HI_W, 34, '#2B542B');
+      hpx(offCtx, 0, 6, HI_W, 24, '#43793D');
+      for (let vx = 8; vx < HI_W; vx += 26) {
+        hBlob(offCtx, vx, 34, 10, 6, '#3B6F36');
+        if (vx % 52 === 8) {
+          hpx(offCtx, vx + 2, 38, 3, 14, '#3A6B33');
+          hpx(offCtx, vx + 3, 40, 2, 10, '#62A150');
+        }
+      }
 
-  // 3. Winding logging dirt trail from east_valley (x512: 204..512, y512: 162..268)
-  hpx(ctx, 250, 166, 262, 98, '#503D2D');
-  hpx(ctx, 250, 174, 262, 82, '#7D5F43');
-  hpx(ctx, 250, 184, 262, 62, '#927254');
-  hBlob(ctx, 214, 214, 72, 44, '#503D2D');
-  hBlob(ctx, 214, 214, 64, 38, '#7D5F43');
-  hBlob(ctx, 210, 214, 48, 28, '#947456');
-  // Branching footpath toward upper pine trees
-  hBlob(ctx, 160, 186, 46, 28, '#7D5F43');
-  hBlob(ctx, 262, 172, 36, 24, '#7D5F43');
+      // 3. Winding logging dirt trail from east_valley
+      hpx(offCtx, 250, 166, 262, 98, '#503D2D');
+      hpx(offCtx, 250, 174, 262, 82, '#7D5F43');
+      hpx(offCtx, 250, 184, 262, 62, '#927254');
+      hBlob(offCtx, 214, 214, 72, 44, '#503D2D');
+      hBlob(offCtx, 214, 214, 64, 38, '#7D5F43');
+      hBlob(offCtx, 210, 214, 48, 28, '#947456');
+      hBlob(offCtx, 160, 186, 46, 28, '#7D5F43');
+      hBlob(offCtx, 262, 172, 36, 24, '#7D5F43');
 
-  // Dual logging wheel ruts & mossy flagstones
-  hpx(ctx, 262, 194, 246, 7, '#846548');
-  hpx(ctx, 262, 232, 246, 7, '#846548');
-  for (const [fx, fy, w, h] of [
-    [226, 204, 20, 12],
-    [276, 212, 22, 12],
-    [332, 198, 18, 11],
-    [396, 214, 20, 12],
-    [458, 202, 22, 12],
-  ]) {
-    hpx(ctx, fx, fy, w, h, '#4A433B');
-    hpx(ctx, fx + 1, fy, w - 3, h - 2, '#8F877B');
-    hpx(ctx, fx + 2, fy + 1, w - 6, 2, '#C2BAB0');
-    hpx(ctx, fx + 2, fy + h - 4, 6, 2, '#538342');
-  }
-  for (const [pxX, pxY, pal] of [
-    [252, 234, 0],
-    [314, 226, 2],
-    [376, 194, 1],
-    [438, 234, 3],
-    [186, 218, 0],
-  ] as const) {
-    drawHiResRiverPebble(ctx, pxX, pxY, 3, 2, pal, false);
-  }
+      hpx(offCtx, 262, 194, 246, 7, '#846548');
+      hpx(offCtx, 262, 232, 246, 7, '#846548');
+      for (const [fx, fy, w, h] of [
+        [226, 204, 20, 12],
+        [276, 212, 22, 12],
+        [332, 198, 18, 11],
+        [396, 214, 20, 12],
+        [458, 202, 22, 12],
+      ]) {
+        hpx(offCtx, fx, fy, w, h, '#4A433B');
+        hpx(offCtx, fx + 1, fy, w - 3, h - 2, '#8F877B');
+        hpx(offCtx, fx + 2, fy + 1, w - 6, 2, '#C2BAB0');
+        hpx(offCtx, fx + 2, fy + h - 4, 6, 2, '#538342');
+      }
+      for (const [pxX, pxY, pal] of [
+        [252, 234, 0],
+        [314, 226, 2],
+        [376, 194, 1],
+        [438, 234, 3],
+        [186, 218, 0],
+      ] as const) {
+        drawHiResRiverPebble(offCtx, pxX, pxY, 3, 2, pal, false);
+      }
 
-  // Fallen mossy nurse log with shelf mushrooms (lower-left clearing)
-  hRect(ctx, 56, 276, 56, 14, '#5E341A', '#2B1408');
-  hpx(ctx, 58, 278, 52, 4, '#8A4F28');
-  hpx(ctx, 70, 275, 16, 4, '#4E7D3B');
-  hpx(ctx, 88, 274, 8, 4, '#E8C58E');
-  hpx(ctx, 98, 276, 6, 3, '#D9A74A');
+      // Fallen mossy nurse log with shelf mushrooms
+      hRect(offCtx, 56, 276, 56, 14, '#5E341A', '#2B1408');
+      hpx(offCtx, 58, 278, 52, 4, '#8A4F28');
+      hpx(offCtx, 70, 275, 16, 4, '#4E7D3B');
+      hpx(offCtx, 88, 274, 8, 4, '#E8C58E');
+      hpx(offCtx, 98, 276, 6, 3, '#D9A74A');
 
-  // Rich forest undergrowth: ferns, clovers, wildflowers & grass tufts
+      for (let row = 3; row < MAP_ROWS - 1; row++) {
+        for (let col = 1; col < MAP_COLS - 1; col++) {
+          const seed = row * 17 + col * 29;
+          const gx = (col * TILE_SIZE + (seed % 11) + 2) * 2;
+          const gy = (row * TILE_SIZE + ((seed * 3) % 11) + 2) * 2;
+          if (gy > 162 && gy < 270 && gx > 220) continue;
+          if (seed % 5 !== 0 && seed % 7 !== 1 && seed % 3 !== 0 && seed % 4 === 2) {
+            drawHiResCloverCluster(offCtx, gx, gy);
+          }
+        }
+      }
+    },
+    { alpha: false }
+  );
+
+  // Swaying ferns, wildflowers & grass tufts
   const flowerKinds: FlowerVariant[] = ['bluebell', 'lavender', 'daisy', 'pink_campion'];
   for (let row = 3; row < MAP_ROWS - 1; row++) {
     for (let col = 1; col < MAP_COLS - 1; col++) {
@@ -916,8 +944,6 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
         drawHiResWildflower(ctx, gx, gy, flowerKinds[(row + col) % flowerKinds.length], sway);
       } else if (seed % 3 === 0) {
         drawHiResGrassTuft(ctx, gx, gy, sway, seed % 2 === 0);
-      } else if (seed % 4 === 2) {
-        drawHiResCloverCluster(ctx, gx, gy);
       }
     }
   }
@@ -1125,51 +1151,60 @@ function drawLakeIslandWaterAndMeadow(
     }
   }
 
-  // 2. Island sandy rim, foam & lush grassy meadow
+  // 2. Island sandy foam rim + cached sandy rim, grassy meadow, pebbles, flagstones & clover clusters
   hBlob(ctx, 256, 192, 204, 136, foamCol);
-  hBlob(ctx, 256, 192, 198, 130, '#D4B888');
-  hBlob(ctx, 256, 188, 188, 120, '#5A8D41');
-  hBlob(ctx, 256, 184, 144, 88, '#6DA34D');
-  hBlob(ctx, 256, 180, 96, 56, '#79B056');
+  drawCachedLayer(
+    ctx,
+    'lake_island_ground',
+    HI_W,
+    HI_H,
+    'v1',
+    (offCtx) => {
+      hBlob(offCtx, 256, 192, 198, 130, '#D4B888');
+      hBlob(offCtx, 256, 188, 188, 120, '#5A8D41');
+      hBlob(offCtx, 256, 184, 144, 88, '#6DA34D');
+      hBlob(offCtx, 256, 180, 96, 56, '#79B056');
 
-  // Cattail reeds & smooth river pebbles along island shoreline
+      for (const [pxX, pxY, pal] of [
+        [134, 306, 0],
+        [184, 314, 2],
+        [328, 314, 1],
+        [378, 304, 3],
+        [118, 92, 0],
+        [392, 92, 2],
+      ] as const) {
+        drawHiResRiverPebble(offCtx, pxX, pxY, 3, 2, pal, true);
+      }
+
+      for (const [fx, fy, w, h] of [
+        [244, 282, 24, 14],
+        [246, 262, 20, 12],
+        [242, 242, 26, 12],
+        [246, 222, 22, 12],
+        [244, 202, 24, 12],
+        [246, 182, 22, 12],
+        [280, 188, 20, 12],
+        [306, 192, 22, 12],
+        [334, 194, 20, 12],
+      ]) {
+        hpx(offCtx, fx, fy, w, h, '#4A433B');
+        hpx(offCtx, fx + 1, fy, w - 3, h - 2, '#928A7E');
+        hpx(offCtx, fx + 2, fy + 1, w - 6, 2, '#C7BFB2');
+        hpx(offCtx, fx + 2, fy + h - 4, 6, 2, '#538342');
+      }
+
+      drawHiResCloverCluster(offCtx, 192, 148);
+      drawHiResCloverCluster(offCtx, 326, 146);
+    }
+  );
+
+  // Swaying cattail reeds, meadow wildflowers & ferns
   const reedSway = Math.sin(timeSec * 2.1) > 0.5 ? 1 : 0;
   drawHiResCattailReed(ctx, 84, 148, reedSway);
   drawHiResCattailReed(ctx, 428, 152, -reedSway);
   drawHiResCattailReed(ctx, 96, 266, reedSway);
   drawHiResCattailReed(ctx, 412, 268, -reedSway);
-  for (const [pxX, pxY, pal] of [
-    [134, 306, 0],
-    [184, 314, 2],
-    [328, 314, 1],
-    [378, 304, 3],
-    [118, 92, 0],
-    [392, 92, 2],
-  ] as const) {
-    drawHiResRiverPebble(ctx, pxX, pxY, 3, 2, pal, true);
-  }
 
-  // 3. Irregular mossy stone flagstone paths: boat landing -> pavilion -> stone lantern
-  for (const [fx, fy, w, h] of [
-    // South boat landing to pavilion
-    [244, 282, 24, 14],
-    [246, 262, 20, 12],
-    [242, 242, 26, 12],
-    [246, 222, 22, 12],
-    [244, 202, 24, 12],
-    [246, 182, 22, 12],
-    // Branch east to stone lantern
-    [280, 188, 20, 12],
-    [306, 192, 22, 12],
-    [334, 194, 20, 12],
-  ]) {
-    hpx(ctx, fx, fy, w, h, '#4A433B');
-    hpx(ctx, fx + 1, fy, w - 3, h - 2, '#928A7E');
-    hpx(ctx, fx + 2, fy + 1, w - 6, 2, '#C7BFB2');
-    hpx(ctx, fx + 2, fy + h - 4, 6, 2, '#538342');
-  }
-
-  // Meadow wildflowers, clovers & ferns
   for (const [fx, fy, v] of [
     [144, 168, 'daisy'],
     [176, 248, 'pink_campion'],
@@ -1183,8 +1218,6 @@ function drawLakeIslandWaterAndMeadow(
   }
   drawHiResFernCluster(ctx, 134, 218, reedSway);
   drawHiResFernCluster(ctx, 382, 224, -reedSway);
-  drawHiResCloverCluster(ctx, 192, 148);
-  drawHiResCloverCluster(ctx, 326, 146);
 }
 
 function drawLakeIslandPavilion(ctx: CanvasRenderingContext2D, highlighted: boolean) {
@@ -1322,16 +1355,18 @@ export function renderLakeIslandScene(
   });
 
   if (isLit) {
-    ctx.save();
-    const lanternHalo = ctx.createRadialGradient(369, 156, 4, 369, 156, 72);
-    lanternHalo.addColorStop(
-      0,
-      `rgba(255, 214, 114, ${(0.34 * light.warmEveningFactor).toFixed(3)})`
+    drawRadialGlowSprite(
+      ctx,
+      369,
+      156,
+      72,
+      [
+        { offset: 0, r: 255, g: 214, b: 114, a: 0.34 },
+        { offset: 1, r: 255, g: 180, b: 74, a: 0 },
+      ],
+      light.warmEveningFactor,
+      4
     );
-    lanternHalo.addColorStop(1, 'rgba(255, 180, 74, 0)');
-    ctx.fillStyle = lanternHalo;
-    ctx.fillRect(297, 84, 144, 144);
-    ctx.restore();
   }
 
   if (nearTargetId) {

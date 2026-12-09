@@ -31,6 +31,7 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './cabinData';
+import { drawCachedLayer, drawRadialGlowSprite } from './renderCache';
 import { CabinState, CatPose, NpcState, OutfitId, Particle, PlayerState, TeaCabinTrackId } from './types';
 
 export function px(
@@ -342,7 +343,7 @@ export function resolveWindowSeason(dayCount: number, now: Date = new Date()): W
   return 'none';
 }
 
-function drawFloorAndWalls(ctx: CanvasRenderingContext2D) {
+function drawFloorAndWallsRaw(ctx: CanvasRenderingContext2D) {
   // Base warm honey-oak wood plank floor across playable room
   const plankColors = ['#E5A869', '#DC9B5A', '#E9B276', '#D49050'];
   for (let row = 2; row < MAP_ROWS - 1; row++) {
@@ -411,6 +412,18 @@ function drawFloorAndWalls(ctx: CanvasRenderingContext2D) {
   px(ctx, 12, 175, VIRTUAL_WIDTH - 24, 15, '#7C431E');
   px(ctx, 16, 176, VIRTUAL_WIDTH - 32, 12, '#96562B');
   px(ctx, 16, 174, VIRTUAL_WIDTH - 32, 1, '#3B1D0D');
+}
+
+function drawFloorAndWalls(ctx: CanvasRenderingContext2D) {
+  drawCachedLayer(
+    ctx,
+    'indoor_floor_and_walls',
+    VIRTUAL_WIDTH,
+    VIRTUAL_HEIGHT,
+    'v1',
+    drawFloorAndWallsRaw,
+    { alpha: false }
+  );
 }
 
 type WalkFrameIndex = 0 | 1 | 2 | 3;
@@ -1631,11 +1644,20 @@ function drawSouthExitDoorMat(
 
   // Warm paper-lantern bounce along right threshold at dusk/night
   if (lanternWarmth > 0.04) {
-    const lanternGrad = ctx.createRadialGradient(cx + 9, 174, 1, cx + 8, 168, 18);
-    lanternGrad.addColorStop(0, rgbaStr([255, 198, 108], 0.22 * lanternWarmth * appearProgress));
-    lanternGrad.addColorStop(1, 'rgba(255, 180, 84, 0)');
-    ctx.fillStyle = lanternGrad;
-    ctx.fillRect(cx - 12, 150, 32, 25);
+    drawRadialGlowSprite(
+      ctx,
+      cx + 8,
+      168,
+      18,
+      [
+        { offset: 0, r: 255, g: 198, b: 108, a: 0.22 },
+        { offset: 1, r: 255, g: 180, b: 84, a: 0 },
+      ],
+      lanternWarmth * appearProgress,
+      1,
+      1,
+      6
+    );
   }
 
   // Soft jamb shadow brackets cast inward across floor edges
@@ -2960,15 +2982,22 @@ function drawFireplaceFloorGlow(
   const radius = Math.round(42 + light.fireplaceNightReach * 30);
   const alpha = Math.min(0.48, 0.20 * flicker * light.fireplaceBoost);
 
-  ctx.save();
-  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy + 14, radius);
-  grad.addColorStop(0, `rgba(255, 206, 108, ${alpha.toFixed(3)})`);
-  grad.addColorStop(0.45, `rgba(255, 138, 52, ${(alpha * 0.60).toFixed(3)})`);
-  grad.addColorStop(0.8, `rgba(255, 98, 32, ${(alpha * 0.22).toFixed(3)})`);
-  grad.addColorStop(1, 'rgba(255, 96, 32, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(cx - radius - 8, 34, (radius + 8) * 2, radius + 24);
-  ctx.restore();
+  drawRadialGlowSprite(
+    ctx,
+    cx,
+    cy + 14,
+    radius,
+    [
+      { offset: 0, r: 255, g: 206, b: 108, a: 1 },
+      { offset: 0.45, r: 255, g: 138, b: 52, a: 0.6 },
+      { offset: 0.8, r: 255, g: 98, b: 32, a: 0.22 },
+      { offset: 1, r: 255, g: 96, b: 32, a: 0 },
+    ],
+    alpha,
+    4,
+    0,
+    -14
+  );
 }
 
 function drawStardewMoonDisplayShelf(
@@ -3311,11 +3340,18 @@ function drawStardewFireplace(
   if (cabin.fireplaceLit) {
     const cFlick = Math.floor(timeSec * 6) % 2;
     if (nightReach > 0.1) {
-      const candleHalo = ctx.createRadialGradient(cx - 15, 11, 1, cx - 15, 11, 11);
-      candleHalo.addColorStop(0, rgbaStr([255, 224, 132], 0.42 * nightReach));
-      candleHalo.addColorStop(1, 'rgba(255, 180, 72, 0)');
-      ctx.fillStyle = candleHalo;
-      ctx.fillRect(cx - 26, 0, 22, 22);
+      drawRadialGlowSprite(
+        ctx,
+        cx - 15,
+        11,
+        11,
+        [
+          { offset: 0, r: 255, g: 224, b: 132, a: 0.42 },
+          { offset: 1, r: 255, g: 180, b: 72, a: 0 },
+        ],
+        nightReach,
+        1
+      );
     }
     px(ctx, cx - 16, 10 + cFlick, 2, 2, '#FFAE34');
     px(ctx, cx - 15, 10, 1, 1, '#FFF8C8');
@@ -4063,14 +4099,22 @@ function drawCabinAmbientLight(
     const weatherMult = cabin.weather === 'sunny' ? 1.0 : lerpNum(0.75, 0.56, rainMix);
     const strength = curtainDim * openMult * weatherMult * pulse;
 
-    const innerAlpha = mixPhaseNum(w, 0.34, 0.34, 0.35, 0.24) * strength;
-    const midAlpha = mixPhaseNum(w, 0.14, 0.14, 0.15, 0.11) * strength;
-    const haloGrad = ctx.createRadialGradient(windowCx, 18, 4, windowCx, 26, 86);
-    haloGrad.addColorStop(0, rgbaStr(light.windowBeamRgb, innerAlpha));
-    haloGrad.addColorStop(0.5, rgbaStr(light.windowBeamRgb, midAlpha));
-    haloGrad.addColorStop(1, rgbaStr(light.windowBeamRgb, 0));
-    ctx.fillStyle = haloGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+    const [br, bg, bb] = light.windowBeamRgb;
+    drawRadialGlowSprite(
+      ctx,
+      windowCx,
+      26,
+      86,
+      [
+        { offset: 0, r: br, g: bg, b: bb, a: 0.34 },
+        { offset: 0.5, r: br, g: bg, b: bb, a: 0.14 },
+        { offset: 1, r: br, g: bg, b: bb, a: 0 },
+      ],
+      strength * mixPhaseNum(w, 1, 1, 1.03, 0.72),
+      4,
+      0,
+      -8
+    );
 
     // Volumetric light shaft streaming into the cabin from the window
     if (curtainDim > 0.22) {
@@ -4093,12 +4137,22 @@ function drawCabinAmbientLight(
     const haloCy = doorUnlocked ? 170 : 28;
     const pulse = 0.92 + Math.sin(timeSec * 1.45) * 0.08;
     const strength = fogDim * pulse;
-    const haloGrad = ctx.createRadialGradient(haloCx, haloCy, 4, haloCx, haloCy + 14, 88);
-    haloGrad.addColorStop(0, rgbaStr(light.windowBeamRgb, 0.3 * strength));
-    haloGrad.addColorStop(0.5, rgbaStr(light.windowBeamRgb, 0.12 * strength));
-    haloGrad.addColorStop(1, rgbaStr(light.windowBeamRgb, 0));
-    ctx.fillStyle = haloGrad;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+    const [br, bg, bb] = light.windowBeamRgb;
+    drawRadialGlowSprite(
+      ctx,
+      haloCx,
+      haloCy + 14,
+      88,
+      [
+        { offset: 0, r: br, g: bg, b: bb, a: 0.3 },
+        { offset: 0.5, r: br, g: bg, b: bb, a: 0.12 },
+        { offset: 1, r: br, g: bg, b: bb, a: 0 },
+      ],
+      strength,
+      4,
+      0,
+      -14
+    );
 
     if (light.nightFactor < 0.7 && fogDim > 0.3) {
       for (let i = 0; i < 6; i++) {
@@ -4118,11 +4172,20 @@ function drawCabinAmbientLight(
       [255, 204, 120],
       light.doorLanternWarmth * 0.55
     );
-    const doorHalo = ctx.createRadialGradient(128, 178, 3, 128, 170, 34);
-    doorHalo.addColorStop(0, rgbaStr(doorColor, doorGlowAlpha));
-    doorHalo.addColorStop(1, rgbaStr(doorColor, 0));
-    ctx.fillStyle = doorHalo;
-    ctx.fillRect(92, 136, 72, 56);
+    drawRadialGlowSprite(
+      ctx,
+      128,
+      170,
+      34,
+      [
+        { offset: 0, r: doorColor[0], g: doorColor[1], b: doorColor[2], a: 1 },
+        { offset: 1, r: doorColor[0], g: doorColor[1], b: doorColor[2], a: 0 },
+      ],
+      doorGlowAlpha,
+      3,
+      0,
+      8
+    );
 
     if (rainMix > 0.1) {
       ctx.fillStyle = `rgba(155, 198, 238, ${(0.2 * rainMix).toFixed(3)})`;
@@ -4138,25 +4201,41 @@ function drawCabinAmbientLight(
     const flicker = 0.93 + Math.sin(timeSec * 6.8) * 0.04 + Math.cos(timeSec * 10.9) * 0.03;
     const nightReach = light.fireplaceNightReach;
     const coreAlpha = (0.07 + nightReach * 0.36) * flicker;
-    const wideAlpha = (0.03 + nightReach * 0.22) * flicker;
-    const bloomRadius = Math.round(52 + nightReach * 64);
+    const wideRatio = (0.03 + nightReach * 0.22) / Math.max(0.07, 0.07 + nightReach * 0.36);
+    const bloomRadius = Math.round((52 + nightReach * 64) / 4) * 4;
 
     // Wide warm hearth light bathing the tea house interior at night
-    const fireBloom = ctx.createRadialGradient(fCx, fCy, 4, fCx - 4, fCy + 14, bloomRadius);
-    fireBloom.addColorStop(0, `rgba(255, 214, 126, ${coreAlpha.toFixed(3)})`);
-    fireBloom.addColorStop(0.35, `rgba(255, 152, 62, ${wideAlpha.toFixed(3)})`);
-    fireBloom.addColorStop(0.75, `rgba(242, 102, 34, ${(wideAlpha * 0.42).toFixed(3)})`);
-    fireBloom.addColorStop(1, 'rgba(255, 96, 32, 0)');
-    ctx.fillStyle = fireBloom;
-    ctx.fillRect(fCx - bloomRadius - 12, 0, (bloomRadius + 12) * 2, VIRTUAL_HEIGHT);
+    drawRadialGlowSprite(
+      ctx,
+      fCx - 4,
+      fCy + 14,
+      bloomRadius,
+      [
+        { offset: 0, r: 255, g: 214, b: 126, a: 1 },
+        { offset: 0.35, r: 255, g: 152, b: 62, a: wideRatio },
+        { offset: 0.75, r: 242, g: 102, b: 34, a: wideRatio * 0.42 },
+        { offset: 1, r: 255, g: 96, b: 32, a: 0 },
+      ],
+      coreAlpha,
+      4,
+      4,
+      -14
+    );
 
     // Subtle mantel candle warm gleam at night
     if (nightReach > 0.1) {
-      const candleBloom = ctx.createRadialGradient(fCx - 15, 11, 1, fCx - 15, 11, 18);
-      candleBloom.addColorStop(0, `rgba(255, 228, 142, ${(0.28 * nightReach * flicker).toFixed(3)})`);
-      candleBloom.addColorStop(1, 'rgba(255, 184, 80, 0)');
-      ctx.fillStyle = candleBloom;
-      ctx.fillRect(fCx - 33, 0, 36, 30);
+      drawRadialGlowSprite(
+        ctx,
+        fCx - 15,
+        11,
+        18,
+        [
+          { offset: 0, r: 255, g: 228, b: 142, a: 0.28 },
+          { offset: 1, r: 255, g: 184, b: 80, a: 0 },
+        ],
+        nightReach * flicker,
+        1
+      );
     }
   }
 
@@ -4993,14 +5072,21 @@ function drawStardewBedLampGlow(
   const timeMult = mixPhaseNum(light.weights, 0.85, 0.85, 1.24, 1.62);
   const alpha = Math.min(0.46, 0.24 * shimmer * timeMult);
 
-  ctx.save();
-  const grad = ctx.createRadialGradient(cx, cy + 8, 4, cx + 10, cy + 24, 54);
-  grad.addColorStop(0, `rgba(255, 224, 138, ${alpha.toFixed(3)})`);
-  grad.addColorStop(0.5, `rgba(255, 184, 88, ${(alpha * 0.45).toFixed(3)})`);
-  grad.addColorStop(1, 'rgba(255, 150, 60, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(cx - 32, 6, 88, 74);
-  ctx.restore();
+  drawRadialGlowSprite(
+    ctx,
+    cx + 10,
+    cy + 24,
+    54,
+    [
+      { offset: 0, r: 255, g: 224, b: 138, a: 1 },
+      { offset: 0.5, r: 255, g: 184, b: 88, a: 0.45 },
+      { offset: 1, r: 255, g: 150, b: 60, a: 0 },
+    ],
+    alpha,
+    4,
+    -10,
+    -16
+  );
 }
 
 function drawStardewFloorLamp(
