@@ -26,6 +26,10 @@ export function getSceneCanvasDimensions(scene: SceneId): { width: number; heigh
     return { width: VALLEY_WIDTH, height: VALLEY_HEIGHT };
   }
   if (
+    scene === 'courtyard' ||
+    scene === 'street' ||
+    scene === 'street_east' ||
+    scene === 'pasture' ||
     scene === 'mountain_trail' ||
     scene === 'mountain_valley' ||
     scene === 'wang_cabin' ||
