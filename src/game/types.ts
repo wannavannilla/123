@@ -2,6 +2,8 @@ export type Direction = 'down' | 'up' | 'left' | 'right';
 
 export type TimeOfDay = 'morning' | 'afternoon' | 'sunset' | 'night';
 
+export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
+
 export type WeatherType = 'sunny' | 'breezy' | 'rainy';
 
 export type TvChannel = 'off' | 'weather' | 'cooking' | 'tips';
@@ -90,6 +92,7 @@ export interface CabinState {
   timeOfDay: TimeOfDay;
   dayProgress: number; // 0..1 continuous daily cycle
   weather: WeatherType;
+  season?: SeasonType;
   windowOpen: boolean;
   fireplaceLit: boolean;
   lampOn: boolean;

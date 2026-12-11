@@ -165,6 +165,154 @@ class SoundEngine {
     }
   }
 
+  private triggerPorcelainStrike(
+    baseFreq: number,
+    duration = 0.11,
+    volume = 0.032,
+    delay = 0
+  ) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime + delay;
+    const jitter = 0.975 + Math.random() * 0.05;
+    const f0 = baseFreq * jitter;
+
+    // Damped inharmonic ceramic sine partials (clear, bell-like yet whisper-soft)
+    const partials: Array<{ ratio: number; gainMul: number; durMul: number }> = [
+      { ratio: 1.0, gainMul: 1.0, durMul: 1.0 },
+      { ratio: 1.585, gainMul: 0.48, durMul: 0.68 },
+      { ratio: 2.38, gainMul: 0.22, durMul: 0.42 },
+    ];
+
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f0 * p.ratio, now);
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(120, f0 * p.ratio * 0.985),
+        now + duration * p.durMul
+      );
+
+      const peak = Math.max(0.0005, volume * p.gainMul);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration * p.durMul);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration * p.durMul + 0.02);
+    }
+
+    // Ultra-brief glaze contact micro-click (~7ms bandpass noise)
+    const clickLen = Math.max(32, Math.floor(ctx.sampleRate * 0.01));
+    const clickBuf = ctx.createBuffer(1, clickLen, ctx.sampleRate);
+    const clickData = clickBuf.getChannelData(0);
+    for (let i = 0; i < clickLen; i++) {
+      const env = Math.pow(1 - i / clickLen, 2.6);
+      clickData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const clickSrc = ctx.createBufferSource();
+    clickSrc.buffer = clickBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(Math.min(5400, f0 * 1.65), now);
+    bp.Q.setValueAtTime(2.8, now);
+    const clickGain = ctx.createGain();
+    clickGain.gain.setValueAtTime(volume * 0.62, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.012);
+
+    clickSrc.connect(bp);
+    bp.connect(clickGain);
+    clickGain.connect(ctx.destination);
+    clickSrc.start(now);
+    clickSrc.stop(now + 0.015);
+  }
+
+  public playPorcelainClink(
+    kind: 'select' | 'inspect' | 'place' | 'hot' = 'select',
+    slotBias = 0
+  ) {
+    const pitchShift = 1 + ((slotBias % 7) - 3) * 0.028;
+    if (kind === 'select') {
+      // Soft porcelain cup-on-saucer touch when browsing curios on 博古架
+      this.triggerPorcelainStrike(2040 * pitchShift, 0.095, 0.026, 0);
+      this.triggerPorcelainStrike(2420 * pitchShift, 0.12, 0.022, 0.085);
+    } else if (kind === 'inspect') {
+      // Clear, warm celadon/blue-and-white chime when lifting a piece for close-up
+      this.triggerPorcelainStrike(1960 * pitchShift, 0.13, 0.03, 0);
+      this.triggerPorcelainStrike(2580 * pitchShift, 0.15, 0.028, 0.085);
+      this.triggerPorcelainStrike(3080 * pitchShift, 0.14, 0.018, 0.185);
+    } else if (kind === 'place') {
+      // Gentle downward set-down onto rosewood shelf
+      this.triggerPorcelainStrike(2260 * pitchShift, 0.09, 0.024, 0);
+      this.triggerPorcelainStrike(1840 * pitchShift, 0.11, 0.022, 0.075);
+      this.playTone(230, 0.055, 'triangle', 0.018, 0.075, 165);
+    } else {
+      // Brisk double lid tap when the gaiwan feels hot
+      this.triggerPorcelainStrike(2520, 0.075, 0.028, 0);
+      this.triggerPorcelainStrike(2690, 0.085, 0.024, 0.07);
+    }
+  }
+
+  public playShelfWoodTap() {
+    this.playTone(175, 0.055, 'triangle', 0.024, 0, 120);
+    this.playTone(340, 0.04, 'sine', 0.012, 0.005, 250);
+  }
+
+  public playPorcelainShelfToggle(open: boolean) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const slideDur = open ? 0.18 : 0.14;
+    const len = Math.floor(ctx.sampleRate * slideDur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      lp = lp * 0.78 + white * 0.22;
+      data[i] = lp;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(1.6, now);
+    bp.frequency.setValueAtTime(open ? 420 : 640, now);
+    bp.frequency.exponentialRampToValueAtTime(open ? 880 : 320, now + slideDur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.036, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + slideDur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + slideDur + 0.02);
+
+    if (open) {
+      this.playTone(215, 0.11, 'triangle', 0.045, 0, 310);
+      this.triggerPorcelainStrike(2080, 0.12, 0.024, 0.085);
+      this.triggerPorcelainStrike(2560, 0.14, 0.02, 0.18);
+    } else {
+      this.playTone(260, 0.11, 'triangle', 0.045, 0, 150);
+      this.triggerPorcelainStrike(1940, 0.09, 0.018, 0.07);
+    }
+  }
+
+  public playTeawareStallChime() {
+    // Sea-glass pitcher, celadon gaiwan, and gilded lotus teapot rim chimes
+    this.triggerPorcelainStrike(2740, 0.14, 0.026, 0);
+    this.triggerPorcelainStrike(2160, 0.15, 0.028, 0.095);
+    this.triggerPorcelainStrike(2460, 0.16, 0.024, 0.2);
+  }
+
   public playSipOrEat() {
     this.playTone(440, 0.09, 'sine', 0.05, 0, 587);
     this.playTone(587, 0.14, 'sine', 0.05, 0.08, 784);
@@ -211,12 +359,89 @@ class SoundEngine {
     this.playTone(680, 0.03, 'triangle', 0.03, 0, 520);
   }
 
-  public playTeaPour() {
+  public playTeaKettleSimmer(duration = 1.35, style: 'clay' | 'iron' = 'clay', delay = 0) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const now = ctx.currentTime;
-    const duration = 1.15;
+    const now = ctx.currentTime + delay;
+    const len = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Warm Brownian-filtered kettle water simmering texture + gentle steam swell
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const white = Math.random() * 2 - 1;
+      lp = lp * 0.86 + white * 0.14;
+      const boilPulse = 0.72 + 0.28 * Math.sin(t * Math.PI * 11 + Math.sin(t * 7) * 1.5);
+      data[i] = lp * boilPulse;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    // Kettle body resonance ("蟹眼汤" warm simmering belly)
+    const bodyFilter = ctx.createBiquadFilter();
+    bodyFilter.type = 'bandpass';
+    bodyFilter.frequency.setValueAtTime(style === 'iron' ? 390 : 480, now);
+    bodyFilter.Q.setValueAtTime(2.2, now);
+
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(0.0001, now);
+    bodyGain.gain.linearRampToValueAtTime(0.085, now + 0.16);
+    bodyGain.gain.setValueAtTime(0.075, now + duration * 0.68);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    // Whisper-soft high-frequency steam breath
+    const steamFilter = ctx.createBiquadFilter();
+    steamFilter.type = 'bandpass';
+    steamFilter.frequency.setValueAtTime(2450, now);
+    steamFilter.frequency.exponentialRampToValueAtTime(3100, now + duration);
+    steamFilter.Q.setValueAtTime(1.2, now);
+
+    const steamGain = ctx.createGain();
+    steamGain.gain.setValueAtTime(0.0001, now);
+    steamGain.gain.linearRampToValueAtTime(0.03, now + 0.22);
+    steamGain.gain.setValueAtTime(0.026, now + duration * 0.65);
+    steamGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(bodyFilter);
+    bodyFilter.connect(bodyGain);
+    bodyGain.connect(ctx.destination);
+
+    src.connect(steamFilter);
+    steamFilter.connect(steamGain);
+    steamGain.connect(ctx.destination);
+
+    src.start(now);
+    src.stop(now + duration + 0.03);
+
+    // Gentle rising micro-bubble pops inside simmering water
+    const bubbleCount = Math.max(5, Math.round(duration * 9));
+    for (let i = 0; i < bubbleCount; i++) {
+      const bDelay = delay + 0.07 + (i / bubbleCount) * (duration - 0.16) + (Math.random() - 0.5) * 0.05;
+      const fStart = (style === 'iron' ? 320 : 410) + Math.random() * 290;
+      const fEnd = fStart * (1.42 + Math.random() * 0.35);
+      const bDur = 0.038 + Math.random() * 0.026;
+      const bVol = 0.011 + Math.random() * 0.011;
+      this.playTone(fStart, bDur, 'sine', bVol, Math.max(0, bDelay), fEnd);
+    }
+
+    // Subtle lid quiver on the boiling kettle
+    if (style === 'clay') {
+      this.triggerPorcelainStrike(1880, 0.065, 0.013, delay + duration * 0.38);
+      this.triggerPorcelainStrike(1960, 0.06, 0.011, delay + duration * 0.72);
+    } else {
+      this.playTone(860, 0.05, 'triangle', 0.012, delay + duration * 0.42, 790);
+    }
+  }
+
+  public playTeaPour(delay = 0, duration = 1.15) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime + delay;
     const sampleRate = ctx.sampleRate;
     const length = Math.floor(sampleRate * duration);
     const buffer = ctx.createBuffer(1, length, sampleRate);
@@ -274,24 +499,61 @@ class SoundEngine {
 
     // Subtle soft porcelain liquid droplet plinks during pouring
     const droplets = [
-      { delay: 0.14, f0: 660, f1: 920 },
-      { delay: 0.34, f0: 760, f1: 1080 },
-      { delay: 0.58, f0: 880, f1: 1240 },
-      { delay: 0.84, f0: 1020, f1: 1380 },
+      { d: 0.14, f0: 660, f1: 920 },
+      { d: 0.34, f0: 760, f1: 1080 },
+      { d: 0.58, f0: 880, f1: 1240 },
+      { d: 0.84, f0: 1020, f1: 1380 },
     ];
-    for (const d of droplets) {
-      this.playTone(d.f0, 0.075, 'sine', 0.022, d.delay, d.f1);
+    for (const drop of droplets) {
+      if (drop.d < duration - 0.08) {
+        this.playTone(drop.f0, 0.075, 'sine', 0.022, delay + drop.d, drop.f1);
+      }
+    }
+  }
+
+  public playTeaTableBrew(step: number) {
+    const phase = ((Math.max(1, step) - 1) % 5) + 1;
+    if (phase === 1) {
+      // Step 1: 温杯烫壶 — gentle porcelain gaiwan lid clink + warm rinse pour + cup settle
+      this.triggerPorcelainStrike(2340, 0.11, 0.026, 0);
+      this.triggerPorcelainStrike(2580, 0.1, 0.02, 0.09);
+      this.playTeaPour(0.18, 0.85);
+      this.triggerPorcelainStrike(2060, 0.11, 0.022, 1.08);
+    } else if (phase === 2) {
+      // Step 2: 炭炉煮水 — clay kettle simmering bubbles & soft steam + ceramic lid touch
+      this.triggerPorcelainStrike(1980, 0.1, 0.02, 0);
+      this.playTeaKettleSimmer(1.42, 'clay', 0.06);
+      this.triggerPorcelainStrike(2260, 0.11, 0.02, 1.42);
+    } else if (phase === 3) {
+      // Step 3: 高冲注汤 — brief simmer into rising tea pour + gaiwan lid close
+      this.playTeaKettleSimmer(0.45, 'clay', 0);
+      this.playTeaPour(0.32, 1.05);
+      this.triggerPorcelainStrike(2440, 0.12, 0.028, 1.42);
+      this.triggerPorcelainStrike(2120, 0.09, 0.018, 1.54);
+    } else if (phase === 4) {
+      // Step 4: 公道分茶 — smooth pour into delicate tasting cups + twin porcelain clinks
+      this.playTeaPour(0, 1.05);
+      this.triggerPorcelainStrike(2280, 0.11, 0.028, 1.12);
+      this.triggerPorcelainStrike(2560, 0.12, 0.026, 1.32);
+      this.triggerPorcelainStrike(2740, 0.12, 0.02, 1.52);
+    } else {
+      // Step 5: 举盏品茗 — soft final kettle steam + delicate cup clink + warm sip resonance
+      this.playTeaKettleSimmer(0.75, 'clay', 0);
+      this.triggerPorcelainStrike(2380, 0.13, 0.028, 0.72);
+      this.triggerPorcelainStrike(2660, 0.14, 0.022, 0.94);
+      this.playTone(440, 0.14, 'sine', 0.02, 1.24, 587.33);
+      this.playTone(659.25, 0.18, 'sine', 0.016, 1.34, 783.99);
     }
   }
 
   public playTeaPourAndCupClink() {
-    this.playTeaPour();
-    // Porcelain cup placement / gentle rim clink & warm sip resonance
-    this.playTone(2380, 0.085, 'sine', 0.042, 1.24, 2290);
-    this.playTone(3760, 0.06, 'sine', 0.018, 1.24, 3680);
-    this.playTone(2640, 0.095, 'sine', 0.036, 1.52, 2560);
-    this.playTone(4120, 0.065, 'sine', 0.014, 1.52, 4020);
-    this.playTone(440, 0.14, 'sine', 0.024, 1.92, 587.33);
+    // Rich full ceremony: kettle simmer & gaiwan lid lift -> smooth tea pour -> twin cup clinks -> warm sip
+    this.playTeaKettleSimmer(0.55, 'clay', 0);
+    this.triggerPorcelainStrike(2180, 0.1, 0.024, 0.06);
+    this.playTeaPour(0.34, 1.1);
+    this.triggerPorcelainStrike(2380, 0.12, 0.032, 1.52);
+    this.triggerPorcelainStrike(2640, 0.13, 0.028, 1.78);
+    this.playTone(440, 0.15, 'sine', 0.024, 2.08, 587.33);
   }
 
   public playCurtainToggle(closed: boolean) {
@@ -1468,6 +1730,15 @@ class SoundEngine {
   public playFishingMiss() {
     this.playTone(360, 0.11, 'triangle', 0.045, 0, 210);
     this.playTone(230, 0.14, 'sine', 0.04, 0.08, 140);
+  }
+
+  public playAchievementUnlock() {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      const isFinal = idx === notes.length - 1;
+      this.playTone(freq, isFinal ? 0.34 : 0.13, 'triangle', isFinal ? 0.065 : 0.052, idx * 0.075);
+      this.playTone(freq * 2, isFinal ? 0.28 : 0.1, 'sine', 0.024, idx * 0.075 + 0.01);
+    });
   }
 }
 

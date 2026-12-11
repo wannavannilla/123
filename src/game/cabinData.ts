@@ -126,6 +126,16 @@ export const CABIN_DOOR = {
   interactRadius: 1.35,
 } as const;
 
+export const TEA_CABIN_BACK_DOOR = {
+  x: 0.5,
+  y: 5.5,
+  cx: 12,
+  cy: 88,
+  interactX: 1.65,
+  interactY: 5.5,
+  interactRadius: 1.35,
+} as const;
+
 export const TEA_CABIN_WINDOW = {
   x: 4.0,
   y: 1.4,
@@ -1043,7 +1053,9 @@ export const MOUNTAIN_VALLEY_COLLIDERS: ColliderRect[] = [
   // North ridge trees & refined wooden cabin footprint (door centered at x=8.0, y=5.45)
   { x: 0, y: 0, w: 4.7, h: 4.35 },
   { x: 4.7, y: 0, w: 6.6, h: 5.25 },
-  { x: 11.3, y: 0, w: 4.7, h: 4.45 },
+  { x: 11.3, y: 0, w: 1.5, h: 4.45 },
+  { x: 12.8, y: 0, w: 1.6, h: 3.65 },
+  { x: 14.4, y: 0, w: 1.6, h: 4.45 },
   // Firewood stack & chopping stump on left of cabin
   { x: 3.25, y: 4.5, w: 1.35, h: 1.0 },
   // Wooden cabin signboard & lantern post on right of porch
@@ -1087,9 +1099,9 @@ export const MOUNTAIN_VALLEY_INTERACTABLES: readonly MountainValleyInteractSpot[
   },
   {
     id: 'north_hotspring',
-    x: 12.2,
-    y: 4.8,
-    radius: 1.4,
+    x: 13.6,
+    y: 4.6,
+    radius: 1.35,
     promptYOffset: -24,
   },
   {

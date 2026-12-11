@@ -32,7 +32,7 @@ export interface DepthSortableProp {
 }
 
 export type ExpansionEnvState = Pick<CabinState, 'timeOfDay' | 'weather'> &
-  Partial<Pick<CabinState, 'dayProgress'>>;
+  Partial<Pick<CabinState, 'dayProgress' | 'dayCount' | 'season'>>;
 
 /**
  * Renders Y-sorted foreground/midground props interleaved cleanly with Player and Pet 蒜鸟.

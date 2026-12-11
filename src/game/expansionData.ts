@@ -350,6 +350,8 @@ export interface AncientTeaRuinsInteractSpot {
 export const ANCIENT_TEA_RUINS_COLLIDERS: readonly ColliderRect[] = [
   { x: 0.0, y: 0.0, w: 16.0, h: 2.2 }, // North mossy cliff
   { x: 0.0, y: 0.0, w: 1.4, h: 12.0 }, // West ancient wall
+  { x: 15.35, y: 0.0, w: 0.65, h: 4.15 }, // East cliff cap above path
+  { x: 15.35, y: 9.45, w: 0.65, h: 2.55 }, // East bamboo cap below path
   { x: 0.0, y: 10.6, w: 16.0, h: 1.4 }, // South bamboo thicket
 
   // Stone stele (center-north)

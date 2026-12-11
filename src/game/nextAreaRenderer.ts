@@ -25,8 +25,11 @@ import {
   drawPlayer,
   drawPromptBubble,
   getSmoothLightingSnapshot,
+  lerpRgb,
   mixPhaseRgb,
   px,
+  resolveWindowSeason,
+  RGB,
   rgbaStr,
   rgbStr,
 } from './pixelRenderer';
@@ -35,7 +38,10 @@ import {
   drawRadialGlowSprite,
   getCachedLinearGradient,
 } from './renderCache';
-import { CabinState, NpcState, Particle, PlayerState } from './types';
+import { CabinState, NpcState, Particle, PlayerState, SeasonType } from './types';
+
+export type OutdoorEnvState = Pick<CabinState, 'timeOfDay' | 'weather'> &
+  Partial<Pick<CabinState, 'dayProgress' | 'dayCount' | 'season'>>;
 
 export function fillPixelBlob(
   ctx: CanvasRenderingContext2D,
@@ -921,17 +927,271 @@ function drawTinyStarGlint(
   ctx.restore();
 }
 
+function drawTumblingMapleLeaf(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  frame: number,
+  bodyCol: string,
+  tipCol: string,
+  stemCol: string,
+  isForeground: boolean
+) {
+  if (!isForeground) {
+    // Distant smaller tumbling leaf silhouette (2x2..3x2)
+    if (frame === 0) {
+      px(ctx, x, y, 2, 1, tipCol);
+      px(ctx, x + 1, y + 1, 2, 1, bodyCol);
+    } else if (frame === 1) {
+      px(ctx, x + 1, y, 1, 1, tipCol);
+      px(ctx, x, y + 1, 2, 1, bodyCol);
+    } else if (frame === 2) {
+      px(ctx, x, y, 2, 1, bodyCol);
+      px(ctx, x, y + 1, 1, 1, stemCol);
+    } else {
+      px(ctx, x + 1, y, 1, 2, bodyCol);
+      px(ctx, x, y + 1, 1, 1, tipCol);
+    }
+    return;
+  }
+
+  // Crisp 3-lobe Stardew pixel-art maple leaf across 4 tumbling frames
+  if (frame === 0) {
+    px(ctx, x + 1, y, 1, 1, tipCol);
+    px(ctx, x, y + 1, 3, 1, bodyCol);
+    px(ctx, x + 1, y + 2, 1, 1, stemCol);
+  } else if (frame === 1) {
+    px(ctx, x, y, 2, 1, tipCol);
+    px(ctx, x + 1, y + 1, 2, 1, bodyCol);
+    px(ctx, x + 1, y + 2, 1, 1, stemCol);
+  } else if (frame === 2) {
+    px(ctx, x + 1, y, 1, 1, tipCol);
+    px(ctx, x, y + 1, 2, 1, bodyCol);
+    px(ctx, x + 2, y + 1, 1, 1, tipCol);
+    px(ctx, x, y + 2, 1, 1, stemCol);
+  } else {
+    px(ctx, x + 1, y, 2, 1, tipCol);
+    px(ctx, x, y + 1, 2, 1, bodyCol);
+    px(ctx, x + 2, y + 2, 1, 1, stemCol);
+  }
+}
+
+const AUTUMN_MAPLE_PALETTE: ReadonlyArray<{ body: RGB; tip: RGB; stem: RGB }> = [
+  { body: [217, 74, 50], tip: [242, 118, 76], stem: [128, 38, 28] },   // crimson maple
+  { body: [232, 126, 44], tip: [252, 174, 78], stem: [148, 68, 24] },  // burnt amber
+  { body: [238, 184, 58], tip: [255, 222, 116], stem: [164, 108, 30] }, // ginkgo gold
+  { body: [192, 62, 46], tip: [228, 98, 66], stem: [112, 34, 26] },    // deep scarlet
+  { body: [176, 86, 44], tip: [214, 126, 68], stem: [104, 48, 26] },   // russet oak
+];
+
+function drawAutumnFallingMapleLeaves(
+  ctx: CanvasRenderingContext2D,
+  env: OutdoorEnvState,
+  timeSec: number,
+  sceneKind: OutdoorSceneKind,
+  season: SeasonType
+) {
+  const isAutumn = season === 'autumn';
+  const isCourtyardFallback = sceneKind === 'courtyard' && season !== 'winter';
+  if (!isAutumn && !isCourtyardFallback) return;
+
+  const isBreezy = env.weather === 'breezy';
+  const isRainy = env.weather === 'rainy';
+  const isSunset = env.timeOfDay === 'sunset';
+  const isNight = env.timeOfDay === 'night';
+
+  const leafCount = isAutumn ? (isBreezy ? 32 : isRainy ? 16 : 24) : 6;
+  const windDrift = isBreezy ? 18.5 : isRainy ? 6.5 : 5.2;
+  const fallBase = isRainy ? 16.5 : isBreezy ? 12.2 : 9.4;
+
+  const adjustLeafColor = (c: RGB): string => {
+    if (isNight) return rgbStr(lerpRgb(c, [46, 36, 58], 0.56));
+    if (isSunset) return rgbStr(lerpRgb(c, [255, 166, 92], 0.24));
+    return rgbStr(c);
+  };
+
+  ctx.save();
+  // Subtle settled fallen maple leaves resting gently along paths & grass margins in Autumn
+  if (isAutumn) {
+    const settledCount = 12;
+    for (let s = 0; s < settledCount; s++) {
+      const palette = AUTUMN_MAPLE_PALETTE[s % AUTUMN_MAPLE_PALETTE.length];
+      const rustle = isBreezy ? Math.round(Math.sin(timeSec * 3.8 + s * 2.1) * 1.4) : 0;
+      const gx = 18 + ((s * 41 + 13) % (VIRTUAL_WIDTH - 36)) + rustle;
+      const gy = 86 + ((s * 29 + 17) % (VIRTUAL_HEIGHT - 96));
+      ctx.globalAlpha = isNight ? 0.45 : 0.72;
+      px(ctx, gx, gy, 2, 1, adjustLeafColor(palette.body));
+      px(ctx, gx + 1, gy + 1, 1, 1, adjustLeafColor(palette.tip));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Drifting, swaying, tumbling autumn maple leaves across canopy & walkways
+  for (let i = 0; i < leafCount; i++) {
+    const seed = i * 2.31 + 0.7;
+    const isForeground = i % 3 !== 0;
+    const speedScale = isForeground ? 1.08 : 0.78;
+    const swayFreq = 1.65 + (i % 4) * 0.35;
+    const swayAmp = (isBreezy ? 10.5 : 7.5) * (isForeground ? 1.1 : 0.8);
+
+    const swayX = Math.sin(timeSec * swayFreq + seed) * swayAmp;
+    const rawX =
+      i * 31.7 +
+      timeSec * (windDrift + (i % 4) * 1.7) * speedScale +
+      swayX;
+    const x =
+      Math.round(((rawX % (VIRTUAL_WIDTH + 24)) + (VIRTUAL_WIDTH + 24)) % (VIRTUAL_WIDTH + 24)) -
+      12;
+
+    const flutterY = Math.cos(timeSec * swayFreq * 1.9 + seed) * 1.6;
+    const rawY = i * 23.4 + timeSec * (fallBase + (i % 5) * 1.6) * speedScale + flutterY;
+    const y = Math.round(((rawY % (VIRTUAL_HEIGHT + 20)) + (VIRTUAL_HEIGHT + 20)) % (VIRTUAL_HEIGHT + 20)) - 10;
+
+    const palette = AUTUMN_MAPLE_PALETTE[(i * 3 + (isCourtyardFallback && !isAutumn ? 0 : i)) % AUTUMN_MAPLE_PALETTE.length];
+    const tumble = Math.floor(timeSec * (2.6 + (i % 3) * 0.7) + i * 1.3) % 4;
+    ctx.globalAlpha = isNight ? 0.78 : isForeground ? 0.96 : 0.82;
+    drawTumblingMapleLeaf(
+      ctx,
+      x,
+      y,
+      tumble,
+      adjustLeafColor(palette.body),
+      adjustLeafColor(palette.tip),
+      adjustLeafColor(palette.stem),
+      isForeground
+    );
+  }
+  ctx.restore();
+}
+
+function drawSummerNightFireflies(
+  ctx: CanvasRenderingContext2D,
+  env: OutdoorEnvState,
+  timeSec: number,
+  sceneKind: OutdoorSceneKind,
+  season: SeasonType
+) {
+  if (season === 'winter') return;
+
+  const isNight = env.timeOfDay === 'night';
+  const isSunset = env.timeOfDay === 'sunset';
+  const isSummer = season === 'summer';
+  const isRainy = env.weather === 'rainy';
+
+  // Warm summer nights showcase full firefly magic across all outdoor scenes;
+  // late summer dusk gently warms up with early fireflies; spring/autumn keep a subtle quiet whisper.
+  let presence = 0;
+  let count = 0;
+  if (isSummer) {
+    if (isNight) {
+      presence = isRainy ? 0.35 : 1.0;
+      count = isRainy ? 4 : 26;
+    } else if (isSunset && !isRainy) {
+      presence = 0.55;
+      count = 12;
+    }
+  } else if (
+    isNight &&
+    !isRainy &&
+    (sceneKind === 'courtyard' ||
+      sceneKind === 'pasture' ||
+      sceneKind === 'mountain_trail' ||
+      sceneKind === 'mountain_valley')
+  ) {
+    presence = 0.72;
+    count = 6;
+  }
+
+  if (count <= 0 || presence <= 0.02) return;
+
+  const windPush = env.weather === 'breezy' ? 9.5 : 0;
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const seed = i * 1.97 + 0.4;
+    const anchorX = 18 + ((i * 39 + (i % 3) * 17) % (VIRTUAL_WIDTH - 36));
+    const anchorY = 48 + ((i * 27 + (i % 5) * 11) % (VIRTUAL_HEIGHT - 64));
+    const wanderRx = 11 + (i % 4) * 4;
+    const wanderRy = 6 + (i % 3) * 3;
+
+    const getPos = (t: number) => {
+      const xRaw =
+        anchorX +
+        Math.sin(t * (0.65 + (i % 3) * 0.18) + seed) * wanderRx +
+        Math.cos(t * 0.37 + seed * 1.7) * (wanderRx * 0.45) +
+        t * windPush;
+      const x =
+        ((xRaw % (VIRTUAL_WIDTH - 12)) + (VIRTUAL_WIDTH - 12)) % (VIRTUAL_WIDTH - 12) + 6;
+      const y =
+        anchorY +
+        Math.cos(t * (0.82 + (i % 4) * 0.14) + seed * 1.3) * wanderRy +
+        Math.sin(t * 1.45 + seed) * 2.5;
+      return { x, y };
+    };
+
+    const cur = getPos(timeSec);
+    const prev = getPos(timeSec - 0.12);
+
+    // Organic bioluminescent blink cycle: warm sustain + gentle dim drift
+    const wave = 0.5 + 0.5 * Math.sin(timeSec * (1.85 + (i % 5) * 0.42) + i * 1.73);
+    const pulse = (0.14 + 0.86 * Math.pow(wave, 1.55)) * presence;
+    if (pulse < 0.08) continue;
+
+    const isAmber = i % 4 === 0;
+    const haloRgb: RGB = isAmber ? [255, 224, 110] : [214, 255, 118];
+    const coreCol = isAmber ? '#FFF6C4' : '#F6FFD4';
+    const fx = Math.round(cur.x);
+    const fy = Math.round(cur.y);
+
+    // 1. Soft radial warm bioluminescent aura on hero summer fireflies
+    if (isSummer && i % 2 === 0 && pulse > 0.25) {
+      drawRadialGlowSprite(
+        ctx,
+        fx,
+        fy,
+        9 + (i % 3) * 2,
+        [
+          { offset: 0, r: haloRgb[0], g: haloRgb[1], b: haloRgb[2], a: 0.42 },
+          { offset: 0.55, r: haloRgb[0], g: haloRgb[1], b: haloRgb[2], a: 0.14 },
+          { offset: 1, r: haloRgb[0], g: haloRgb[1], b: haloRgb[2], a: 0 },
+        ],
+        pulse,
+        2
+      );
+    } else {
+      ctx.fillStyle = rgbaStr(haloRgb, 0.24 * pulse);
+      ctx.fillRect(fx - 1, fy - 1, 3, 3);
+    }
+
+    // 2. Subtle floating afterglow trail speck
+    if (pulse > 0.35) {
+      ctx.fillStyle = rgbaStr(haloRgb, 0.28 * pulse);
+      ctx.fillRect(Math.round(prev.x), Math.round(prev.y), 1, 1);
+    }
+
+    // 3. Crisp luminous core
+    ctx.globalAlpha = Math.min(1, 0.45 + pulse * 0.65);
+    px(ctx, fx, fy, isSummer && i % 3 === 0 && pulse > 0.65 ? 2 : 1, 1, coreCol);
+    if (isSummer && i % 5 === 0 && pulse > 0.72) {
+      px(ctx, fx, fy + 1, 1, 1, rgbaStr(haloRgb, 0.85));
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
 export function drawCourtyardWeatherAndTime(
   ctx: CanvasRenderingContext2D,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
+  env: OutdoorEnvState,
   timeSec: number,
   sceneKind: OutdoorSceneKind = 'courtyard'
 ) {
+  const season = resolveWindowSeason(env.dayCount ?? 1, new Date(), env.season);
+
   // Weather-specific atmospheric effects
   if (env.weather === 'sunny') {
     ctx.save();
     if (env.timeOfDay === 'night') {
-      // Clear starry night: cool silver moonlight halo + gentle fireflies
+      // Clear starry night: cool silver moonlight halo
       drawRadialGlowSprite(
         ctx,
         224,
@@ -945,16 +1205,6 @@ export function drawCourtyardWeatherAndTime(
         1,
         4
       );
-
-      if (sceneKind === 'courtyard' || sceneKind === 'pasture' || sceneKind === 'mountain_trail' || sceneKind === 'mountain_valley') {
-        for (let i = 0; i < 6; i++) {
-          const fx = Math.round(32 + ((i * 39 + Math.sin(timeSec * 0.9 + i) * 14) % 196));
-          const fy = Math.round(76 + ((i * 23 + Math.cos(timeSec * 1.1 + i * 2) * 10) % 88));
-          const glow = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(timeSec * 3.5 + i * 1.7));
-          ctx.fillStyle = `rgba(220, 255, 140, ${glow.toFixed(2)})`;
-          ctx.fillRect(fx, fy, 2, 2);
-        }
-      }
     } else {
       const isSunset = env.timeOfDay === 'sunset';
       const isMorning = env.timeOfDay === 'morning';
@@ -1100,7 +1350,7 @@ export function drawCourtyardWeatherAndTime(
       }
     }
 
-    // Scene-tailored swirling maple leaves / sakura petals / dandelion fluff
+    // Scene- & season-tailored swirling breeze petals / maple specks / dandelion fluff
     for (let i = 0; i < 14; i++) {
       const lx = Math.round(((i * 37 + timeSec * (26 + (i % 3) * 7)) % (VIRTUAL_WIDTH + 16)) - 8);
       const ly = Math.round(
@@ -1109,7 +1359,13 @@ export function drawCourtyardWeatherAndTime(
           6
       );
       let col = '#F4C7CE';
-      if (sceneKind === 'courtyard' || sceneKind === 'mountain_trail' || sceneKind === 'mountain_valley') {
+      if (season === 'autumn') {
+        col = i % 3 === 0 ? '#D94E34' : i % 2 === 0 ? '#F2BE42' : '#E8822E';
+      } else if (season === 'winter') {
+        col = i % 2 === 0 ? '#EEF7FF' : '#CFE6FA';
+      } else if (season === 'summer') {
+        col = i % 3 === 0 ? '#FFFDF2' : i % 2 === 0 ? '#FFE888' : '#C9EB9E';
+      } else if (sceneKind === 'courtyard' || sceneKind === 'mountain_trail' || sceneKind === 'mountain_valley') {
         col = i % 3 === 0 ? '#E65E44' : i % 2 === 0 ? '#F29A5C' : '#BCE69A';
       } else if (sceneKind === 'pasture') {
         col = i % 3 === 0 ? '#FFFDF2' : i % 2 === 0 ? '#FFE688' : '#BCE69A';
@@ -1158,6 +1414,9 @@ export function drawCourtyardWeatherAndTime(
     ctx.restore();
   }
 
+  // Autumn falling maple leaves (drawn prior to night veil so colors match lighting naturally)
+  drawAutumnFallingMapleLeaves(ctx, env, timeSec, sceneKind, season);
+
   // Unified global time-of-day outdoor lighting
   if (env.timeOfDay === 'morning') {
     ctx.fillStyle = getCachedLinearGradient(ctx, 'outdoor_tod_morning', 0, 0, 0, VIRTUAL_HEIGHT, [
@@ -1200,6 +1459,9 @@ export function drawCourtyardWeatherAndTime(
       );
     }
   }
+
+  // Warm summer night floating fireflies (rendered above night veil so bioluminescent halos shine warmly)
+  drawSummerNightFireflies(ctx, env, timeSec, sceneKind, season);
 }
 
 interface OutdoorSkyBird {
@@ -1373,7 +1635,7 @@ export function renderCourtyardScene(
   particles: Particle[],
   nearTargetId: CourtyardInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' }
+  env: OutdoorEnvState = { timeOfDay: 'afternoon', weather: 'sunny' }
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, HIRES_WIDTH, HIRES_HEIGHT);
@@ -2750,7 +3012,7 @@ export function renderStreetScene(
   particles: Particle[],
   nearTargetId: StreetInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>> = {
+  env: OutdoorEnvState = {
     timeOfDay: 'afternoon',
     weather: 'sunny',
     dayProgress: 0.35,
@@ -3352,7 +3614,7 @@ export function renderStreetEastScene(
   particles: Particle[],
   nearTargetId: StreetEastInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>> = {
+  env: OutdoorEnvState = {
     timeOfDay: 'afternoon',
     weather: 'sunny',
     dayProgress: 0.35,
@@ -4079,7 +4341,7 @@ export function renderPastureScene(
   particles: Particle[],
   nearTargetId: PastureInteractId | null,
   timeSec: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'afternoon', weather: 'sunny' },
+  env: OutdoorEnvState = { timeOfDay: 'afternoon', weather: 'sunny' },
   isFishing = false,
   unlockedFishCount = 0,
   pastureNpcs?: PastureNpcRenderState,

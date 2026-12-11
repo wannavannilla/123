@@ -56,6 +56,7 @@ import {
   TEA_CABIN_2F_READING_NOOK,
   TEA_CABIN_2F_WARDROBE,
   TEA_CABIN_2F_WINDOW_CURTAIN,
+  TEA_CABIN_BACK_DOOR,
   TEA_CABIN_CLOCK,
   TEA_CABIN_COLLIDERS,
   TEA_CABIN_FIREPLACE,
@@ -168,7 +169,12 @@ import {
   renderStreetEastScene,
   renderStreetScene,
 } from './game/nextAreaRenderer';
-import { renderCabinScene, renderTeaCabin2FScene, renderTeaCabinScene } from './game/pixelRenderer';
+import {
+  renderCabinScene,
+  renderTeaCabin2FScene,
+  renderTeaCabinScene,
+  resolveWindowSeason,
+} from './game/pixelRenderer';
 import { renderValleyScene } from './game/valleyRenderer';
 import {
   CabinState,
@@ -185,6 +191,7 @@ import {
   Particle,
   PlayerState,
   SceneId,
+  SeasonType,
   ShelfStorageItem,
   SuanniaoPetState,
   TimeOfDay,
@@ -540,6 +547,7 @@ export default function App() {
     dressingCurtainClosed: false,
     windowCurtainClosed: false,
     dayCount: 1,
+    season: 'spring',
   });
   const weatherTimerRef = useRef(nextWeatherDurationSec());
 
@@ -633,6 +641,7 @@ export default function App() {
   const pendingWangCabinSpotRef = useRef<WangCabinInteractId | null>(null);
   const pendingWangTalkRef = useRef(false);
   const pendingTeaCabinDoorRef = useRef(false);
+  const pendingTeaCabinBackDoorRef = useRef(false);
   const dockBoatInspectedRef = useRef(false);
   const dockBoatPhaseRef = useRef<DockBoatRepairPhase>('broken');
   const hasAxeRef = useRef(false);
@@ -687,15 +696,11 @@ export default function App() {
   const valleyTitleShownRef = useRef(false);
   const valleyAutoTransitionedRef = useRef(false);
   const teaCabinDoorUnlockedRef = useRef(
-    initialScene === 'street' ||
-      initialScene === 'street_east' ||
-      initialScene === 'dock' ||
-      initialScene === 'deep_forest' ||
-      initialScene === 'lake_island' ||
-      initialScene === 'pasture' ||
-      initialScene === 'mountain_trail' ||
-      initialScene === 'mountain_valley' ||
-      initialScene === 'wang_cabin'
+    initialScene !== 'cabin' &&
+      initialScene !== 'courtyard' &&
+      initialScene !== 'valley' &&
+      initialScene !== 'tea_cabin' &&
+      initialScene !== 'tea_cabin_2f'
   );
   const notebookStoryTriggeredRef = useRef(false);
   const pendingTeleportToCheganRef = useRef(false);
@@ -767,6 +772,7 @@ export default function App() {
 
   const [activeSceneState, setActiveSceneState] = useState<SceneId>(initialScene);
   const [timeOfDayState, setTimeOfDayState] = useState<TimeOfDay>(cabinRef.current.timeOfDay);
+  const [seasonState, setSeasonState] = useState<SeasonType>(cabinRef.current.season ?? 'spring');
   const [showValleyTitle, setShowValleyTitle] = useState(false);
   const [showIntro, setShowIntro] = useState(initialTarget === 'intro');
   const [wakeFadeOpacity, setWakeFadeOpacity] = useState(0);
@@ -1338,6 +1344,7 @@ export default function App() {
       pendingWangTalkRef.current = false;
       pendingPastureNaibaTalkRef.current = false;
       pendingTeaCabinDoorRef.current = false;
+      pendingTeaCabinBackDoorRef.current = false;
       if (pastureAutoStartTimerRef.current !== null) {
         clearTimeout(pastureAutoStartTimerRef.current);
         pastureAutoStartTimerRef.current = null;
@@ -1421,9 +1428,21 @@ export default function App() {
             cheganDoorSoundPlayedRef.current = false;
             cheganPhaseRef.current = 'settled';
           }
+          if (
+            prevScene !== 'valley' &&
+            cheganPhaseRef.current !== 'entering' &&
+            cheganPhaseRef.current !== 'waiting' &&
+            cheganPhaseRef.current !== 'talking'
+          ) {
+            teaCabinDoorUnlockedRef.current = true;
+          }
           if (prevScene === 'tea_cabin_2f') {
             player.x = 3.85;
             player.y = 9.8;
+            player.dir = 'right';
+          } else if (prevScene === 'tea_yard') {
+            player.x = 1.95;
+            player.y = 5.5;
             player.dir = 'right';
           } else if (prevScene === 'street') {
             player.x = 8.0;
@@ -1509,6 +1528,10 @@ export default function App() {
             player.x = 1.45;
             player.y = 7.45;
             player.dir = 'right';
+          } else if (prevScene === 'mountain_hotspring') {
+            player.x = 13.6;
+            player.y = 5.3;
+            player.dir = 'down';
           } else {
             player.x = 8.0;
             player.y = 10.35;
@@ -1680,9 +1703,15 @@ export default function App() {
           teaCabinDoorUnlockedRef.current = true;
           soundEngine.stopTeaCabinMusic(0.5);
           soundEngine.startMusic();
-          player.x = 14.35;
-          player.y = 6.75;
-          player.dir = 'left';
+          if (prevScene === 'ancient_tea_ruins') {
+            player.x = 1.65;
+            player.y = 6.75;
+            player.dir = 'right';
+          } else {
+            player.x = 14.35;
+            player.y = 6.75;
+            player.dir = 'left';
+          }
           showAreaBanner('深山林区');
         } else if (nextScene === 'lake_island') {
           valleyAutoTransitionedRef.current = false;
@@ -2098,17 +2127,20 @@ export default function App() {
         enterScene('mountain_valley');
         return;
       }
-      soundEngine.playClick();
       const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
       if (spotId === 'woodstove') {
         playerRef.current.dir = 'up';
+        soundEngine.playTeaKettleSimmer(1.15, 'iron');
         setDialogue({
           speaker: '旁白',
           text: '铸铁山林火炉里木炭劈啪作响，炉面上煮着一壶热气腾腾的山泉水，旁边的藤篮里整整齐齐码着白桦木柴。',
           playerPortrait,
           isNarration: true,
         });
-      } else if (spotId === 'mountain_window') {
+      } else {
+        soundEngine.playClick();
+      }
+      if (spotId === 'mountain_window') {
         playerRef.current.dir = 'up';
         setDialogue({
           speaker: '旁白',
@@ -2151,14 +2183,15 @@ export default function App() {
         enterScene('dock');
         return;
       }
-      soundEngine.playClick();
       if (spotId === 'spice_stall') {
+        soundEngine.playClick();
         setDialogue({
           speaker: '远洋香料商',
           text: '“远道而来的客人！这船上有肉桂、豆蔻与海盐焦糖花茶，都是顺着季风从南洋带来的稀罕货！”',
           isNarration: true,
         });
       } else if (spotId === 'teaware_stall') {
+        soundEngine.playTeawareStallChime();
         setDialogue({
           speaker: '琉璃茶器商',
           text: '“瞧瞧这只海蓝琉璃公道杯，在阳光下会折射出浪花般的光影，配你们茶谷的古树茶最合适不过！”',
@@ -3308,6 +3341,10 @@ export default function App() {
         const player = playerRef.current;
 
         cabin.dayCount += 1;
+        if (cabin.dayCount > 1 && (cabin.dayCount - 1) % 7 === 0) {
+          cabin.season = resolveWindowSeason(cabin.dayCount);
+          setSeasonState(cabin.season);
+        }
         rollDailyMilkSpoilage(cabin.dayCount);
         cabin.dayProgress = 0.02; // Next morning ~06:12 AM
         cabin.timeOfDay = timeFromProgress(cabin.dayProgress);
@@ -3717,7 +3754,7 @@ export default function App() {
       return;
     }
 
-    soundEngine.playClick();
+    soundEngine.playPorcelainClink('select');
     setDialogue({
       speaker: '车干',
       text: '“那只青花主人杯就摆在博古架上，社长想仔细端详花纹的话，随时打开博古架查看大图就好。”',
@@ -4296,7 +4333,7 @@ export default function App() {
     if (teaInteractCountRef.current >= TEA_HOT_LIMIT) {
       teaInteractCountRef.current = 0;
       teaCooldownUntilRef.current = now + TEA_COOLDOWN_MS;
-      soundEngine.playClick();
+      soundEngine.playPorcelainClink('hot');
       setDialogue({
         speaker: '旁白',
         text: '你感觉盖碗有点烫手，休息一下吧。',
@@ -4306,7 +4343,7 @@ export default function App() {
       return;
     }
     teaInteractCountRef.current += 1;
-    soundEngine.playTeaPour();
+    soundEngine.playTeaTableBrew(teaInteractCountRef.current);
     for (let i = 0; i < 6; i++) {
       spawnParticle(
         TEA_CABIN_TEA_SET.table.cx + (Math.random() - 0.5) * 14,
@@ -4352,12 +4389,12 @@ export default function App() {
   const openTeaCabinShelf = useCallback(() => {
     playerRef.current.dir = 'up';
     keysRef.current.clear();
-    soundEngine.playChestToggle(true);
+    soundEngine.playPorcelainShelfToggle(true);
     setShelfStorageOpen(true);
   }, []);
 
   const closeTeaCabinShelf = useCallback(() => {
-    soundEngine.playChestToggle(false);
+    soundEngine.playPorcelainShelfToggle(false);
     setShelfStorageOpen(false);
   }, []);
 
@@ -4501,7 +4538,7 @@ export default function App() {
 
   const inspectTeaCabin2FNightstand = useCallback(() => {
     playerRef.current.dir = 'up';
-    soundEngine.playClick();
+    soundEngine.playPorcelainClink('select');
     setDialogue({
       speaker: '旁白',
       text: '实木床头柜上放着一只青瓷温茶杯与翻到一半的睡前闲书，柜身还带着温和的木蜡香。',
@@ -4836,6 +4873,18 @@ export default function App() {
         return;
       }
       if (
+        teaCabinDoorUnlockedRef.current &&
+        cheganPhaseRef.current !== 'entering' &&
+        cheganPhaseRef.current !== 'talking' &&
+        Math.hypot(
+          player.x - TEA_CABIN_BACK_DOOR.interactX,
+          player.y - TEA_CABIN_BACK_DOOR.interactY
+        ) <= TEA_CABIN_BACK_DOOR.interactRadius
+      ) {
+        enterScene('tea_yard');
+        return;
+      }
+      if (
         Math.hypot(player.x - TEA_CABIN_STAIRS.interactX, player.y - TEA_CABIN_STAIRS.interactY) <=
         TEA_CABIN_STAIRS.interactRadius
       ) {
@@ -5085,6 +5134,12 @@ export default function App() {
     soundEngine.playClick();
   }, []);
 
+  const selectSeason = useCallback((nextSeason: SeasonType) => {
+    cabinRef.current.season = nextSeason;
+    setSeasonState(nextSeason);
+    soundEngine.playClick();
+  }, []);
+
   const cycleTimeOfDay = useCallback(() => {
     const idx = TIME_ORDER.indexOf(cabinRef.current.timeOfDay);
     const nextTime = TIME_ORDER[(idx + 1) % TIME_ORDER.length];
@@ -5275,6 +5330,7 @@ export default function App() {
         pendingWangCabinSpotRef.current = null;
         pendingWangTalkRef.current = false;
         pendingTeaCabinDoorRef.current = false;
+        pendingTeaCabinBackDoorRef.current = false;
         if (dialogueRef.current) {
           closeDialogue();
         }
@@ -5391,6 +5447,9 @@ export default function App() {
           } else if (pendingTeaCabinDoorRef.current) {
             pendingTeaCabinDoorRef.current = false;
             enterScene('street');
+          } else if (pendingTeaCabinBackDoorRef.current) {
+            pendingTeaCabinBackDoorRef.current = false;
+            enterScene('tea_yard');
           } else if (pendingStreetSpotRef.current) {
             const spotId = pendingStreetSpotRef.current;
             pendingStreetSpotRef.current = null;
@@ -5825,6 +5884,19 @@ export default function App() {
             player.targetY = null;
             pendingTeaCabinDoorRef.current = false;
             enterScene('street');
+          } else if (
+            activeScene === 'tea_cabin' &&
+            pendingTeaCabinBackDoorRef.current &&
+            teaCabinDoorUnlockedRef.current &&
+            Math.hypot(
+              player.x - TEA_CABIN_BACK_DOOR.interactX,
+              player.y - TEA_CABIN_BACK_DOOR.interactY
+            ) <= TEA_CABIN_BACK_DOOR.interactRadius
+          ) {
+            player.targetX = null;
+            player.targetY = null;
+            pendingTeaCabinBackDoorRef.current = false;
+            enterScene('tea_yard');
           } else if (activeScene === 'courtyard' && pendingCourtyardSpotRef.current) {
             const spot = COURTYARD_INTERACTABLES.find(
               (s) => s.id === pendingCourtyardSpotRef.current
@@ -6238,15 +6310,32 @@ export default function App() {
       }
 
       if (sceneRef.current === 'courtyard' && Math.random() < dt * 2.2) {
-        spawnParticle(
-          (2 + Math.random() * 12) * TILE_SIZE,
-          (1 + Math.random() * 3) * TILE_SIZE,
-          'sparkle',
-          -6 + Math.random() * 4,
-          10 + Math.random() * 8,
-          2.2,
-          Math.random() < 0.65 ? '#E65E44' : '#F4C7CE'
-        );
+        const activeSeason = resolveWindowSeason(cabin.dayCount, new Date(), cabin.season);
+        if (activeSeason !== 'summer' || cabin.timeOfDay !== 'night') {
+          const sparkColor =
+            activeSeason === 'autumn'
+              ? Math.random() < 0.45
+                ? '#D94E34'
+                : Math.random() < 0.75
+                  ? '#E8822E'
+                  : '#F2BE42'
+              : activeSeason === 'winter'
+                ? '#EEF7FF'
+                : activeSeason === 'summer'
+                  ? '#FFEFA8'
+                  : Math.random() < 0.65
+                    ? '#E65E44'
+                    : '#F4C7CE';
+          spawnParticle(
+            (2 + Math.random() * 12) * TILE_SIZE,
+            (1 + Math.random() * 3) * TILE_SIZE,
+            'sparkle',
+            -6 + Math.random() * 4,
+            10 + Math.random() * 8,
+            2.2,
+            sparkColor
+          );
+        }
       }
 
       if (!showIntroRef.current) {
@@ -6254,6 +6343,10 @@ export default function App() {
         const nextProgress = cabin.dayProgress + dt / STARDEW_DAY_SECONDS;
         if (nextProgress >= 1) {
           cabin.dayCount += 1;
+          if (cabin.dayCount > 1 && (cabin.dayCount - 1) % 7 === 0) {
+            cabin.season = resolveWindowSeason(cabin.dayCount);
+            setSeasonState(cabin.season);
+          }
           rollDailyMilkSpoilage(cabin.dayCount);
         }
         cabin.dayProgress = nextProgress % 1;
@@ -6532,6 +6625,18 @@ export default function App() {
         !shelfStorageOpenRef.current &&
         Math.hypot(player.x - CABIN_DOOR.interactX, player.y - CABIN_DOOR.interactY) <=
           CABIN_DOOR.interactRadius;
+
+      const nearTeaCabinBackDoor =
+        sceneRef.current === 'tea_cabin' &&
+        teaCabinDoorUnlockedRef.current &&
+        cheganPhaseRef.current !== 'entering' &&
+        cheganPhaseRef.current !== 'talking' &&
+        !dialogueRef.current &&
+        !shelfStorageOpenRef.current &&
+        Math.hypot(
+          player.x - TEA_CABIN_BACK_DOOR.interactX,
+          player.y - TEA_CABIN_BACK_DOOR.interactY
+        ) <= TEA_CABIN_BACK_DOOR.interactRadius;
 
       const nearTeaCabinWindow =
         sceneRef.current === 'tea_cabin' &&
@@ -7221,7 +7326,8 @@ export default function App() {
               nearTeaCabinDoor,
               teaCabinDoorUnlockedRef.current,
               nearTeaCabinGramophone,
-              teaTrackRef.current
+              teaTrackRef.current,
+              nearTeaCabinBackDoor
             );
           } else if (sceneRef.current === 'tea_cabin_2f') {
             const catPoseProgress =
@@ -7494,6 +7600,18 @@ export default function App() {
     );
   };
 
+  const isPointOnTeaCabinBackDoor = (tx: number, ty: number) => {
+    return (
+      teaCabinDoorUnlockedRef.current &&
+      cheganPhaseRef.current !== 'entering' &&
+      cheganPhaseRef.current !== 'talking' &&
+      tx >= 0.0 &&
+      tx <= 1.75 &&
+      ty >= 4.35 &&
+      ty <= 6.55
+    );
+  };
+
   const getCourtyardClickedSpot = (tx: number, ty: number): CourtyardInteractId | null => {
     if (tx >= 7.1 && tx <= 8.9 && ty >= 1.9 && ty <= 3.55) return 'cabin_door';
     if (tx >= 3.6 && tx <= 4.8 && ty >= 4.4 && ty <= 6.2) return 'stone_lantern';
@@ -7644,10 +7762,10 @@ export default function App() {
   const getMountainValleyClickedSpot = (tx: number, ty: number): MountainValleyInteractId | null => {
     if (tx >= 6.8 && tx <= 9.2 && ty >= 10.0 && ty <= 12.0) return 'south_trail';
     if (tx >= 0.0 && tx <= 1.8 && ty >= 5.2 && ty <= 9.6) return 'west_deep_forest';
-    if (tx >= 11.4 && tx <= 13.4 && ty >= 3.6 && ty <= 5.4) return 'north_hotspring';
+    if (tx >= 12.7 && tx <= 14.5 && ty >= 3.4 && ty <= 5.4) return 'north_hotspring';
     if (tx >= 7.0 && tx <= 9.0 && ty >= 2.5 && ty <= 5.65) return 'wang_cabin_door';
     if (tx >= 3.0 && tx <= 4.8 && ty >= 4.2 && ty <= 5.6) return 'firewood_pile';
-    if (tx >= 11.1 && tx <= 12.5 && ty >= 3.9 && ty <= 5.65) return 'mail_lantern_post';
+    if (tx >= 11.0 && tx <= 12.5 && ty >= 3.9 && ty <= 5.75) return 'mail_lantern_post';
     if (tx >= 12.1 && tx <= 15.1 && ty >= 7.0 && ty <= 8.7) return 'valley_overlook';
     return null;
   };
@@ -7806,6 +7924,7 @@ export default function App() {
         pendingShelfRef.current = false;
         pendingTeaTableRef.current = false;
         pendingCheganTalkRef.current = false;
+        pendingTeaCabinBackDoorRef.current = false;
         pendingPlantRef.current = null;
         const dist = Math.hypot(
           player.x - CABIN_DOOR.interactX,
@@ -7820,6 +7939,31 @@ export default function App() {
         }
         return;
       }
+      if (isPointOnTeaCabinBackDoor(coords.tx, coords.ty)) {
+        pendingWindowRef.current = false;
+        pendingStairsRef.current = false;
+        pendingClockRef.current = false;
+        pendingFireplaceRef.current = false;
+        pendingShelfRef.current = false;
+        pendingTeaTableRef.current = false;
+        pendingCheganTalkRef.current = false;
+        pendingTeaCabinDoorRef.current = false;
+        pendingPlantRef.current = null;
+        const dist = Math.hypot(
+          player.x - TEA_CABIN_BACK_DOOR.interactX,
+          player.y - TEA_CABIN_BACK_DOOR.interactY
+        );
+        if (dist <= TEA_CABIN_BACK_DOOR.interactRadius) {
+          enterScene('tea_yard');
+        } else {
+          player.targetX = TEA_CABIN_BACK_DOOR.interactX;
+          player.targetY = TEA_CABIN_BACK_DOOR.interactY;
+          pendingTeaCabinBackDoorRef.current = true;
+        }
+        return;
+      }
+      pendingTeaCabinDoorRef.current = false;
+      pendingTeaCabinBackDoorRef.current = false;
       if (isPointOnTeaCabinChegan(coords.tx, coords.ty)) {
         pendingTeaCabinDoorRef.current = false;
         pendingWindowRef.current = false;
@@ -8014,6 +8158,7 @@ export default function App() {
       pendingTeaTableRef.current = false;
       pendingCheganTalkRef.current = false;
       pendingTeaCabinDoorRef.current = false;
+      pendingTeaCabinBackDoorRef.current = false;
       pendingPlantRef.current = null;
       player.targetX = Math.max(1.25, Math.min(14.75, coords.tx));
       player.targetY = Math.max(2.5, Math.min(10.65, coords.ty));
@@ -8343,7 +8488,7 @@ export default function App() {
         }
       }
       pendingDeepForestSpotRef.current = null;
-      player.targetX = Math.max(1.8, Math.min(15.0, coords.tx));
+      player.targetX = Math.max(0.95, Math.min(15.0, coords.tx));
       player.targetY = Math.max(4.4, Math.min(10.0, coords.ty));
       return;
     }
@@ -8768,6 +8913,7 @@ export default function App() {
     } else if (sceneRef.current === 'tea_cabin') {
       setIsHoveringInteractive(
         isPointOnTeaCabinDoor(coords.tx, coords.ty) ||
+          isPointOnTeaCabinBackDoor(coords.tx, coords.ty) ||
           isPointOnTeaCabinChegan(coords.tx, coords.ty) ||
           isPointOnTeaCabinWindow(coords.tx, coords.ty) ||
           isPointOnTeaCabinStairs(coords.tx, coords.ty) ||
@@ -8889,6 +9035,37 @@ export default function App() {
                   }`}
                 >
                   {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-1 pt-1.5 border-t border-[#6b3d1e]/70 flex flex-col gap-1">
+            <div className="text-[11px] font-bold tracking-wider text-[#f3c669]">
+              季节调节
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  { id: 'spring', label: '春' },
+                  { id: 'summer', label: '夏' },
+                  { id: 'autumn', label: '秋' },
+                  { id: 'winter', label: '冬' },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    selectSeason(s.id);
+                  }}
+                  className={`px-2 py-0.5 text-[11px] rounded border transition-colors cursor-pointer ${
+                    seasonState === s.id
+                      ? 'bg-[#b86b2b] border-[#f3c669] text-white font-semibold'
+                      : 'bg-[#361e12] border-[#6b3d1e] text-[#e8d2b0] hover:bg-[#4d2b1a]'
+                  }`}
+                >
+                  {s.label}
                 </button>
               ))}
             </div>

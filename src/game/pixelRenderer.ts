@@ -3,6 +3,7 @@ import {
   getGameClockInfo,
   MAP_COLS,
   MAP_ROWS,
+  TEA_CABIN_BACK_DOOR,
   TEA_CABIN_2F_BED,
   TEA_CABIN_2F_BED_RUG,
   TEA_CABIN_2F_CAT,
@@ -32,7 +33,16 @@ import {
   VIRTUAL_WIDTH,
 } from './cabinData';
 import { drawCachedLayer, drawRadialGlowSprite } from './renderCache';
-import { CabinState, CatPose, NpcState, OutfitId, Particle, PlayerState, TeaCabinTrackId } from './types';
+import {
+  CabinState,
+  CatPose,
+  NpcState,
+  OutfitId,
+  Particle,
+  PlayerState,
+  SeasonType,
+  TeaCabinTrackId,
+} from './types';
 
 export function px(
   ctx: CanvasRenderingContext2D,
@@ -328,19 +338,27 @@ export function getSmoothLightingSnapshot(
   return cachedLightSnapshot;
 }
 
-export type WindowSeason = 'spring' | 'autumn' | 'none';
+export type WindowSeason = SeasonType;
 
-export function resolveWindowSeason(dayCount: number, now: Date = new Date()): WindowSeason {
+export function resolveWindowSeason(
+  dayCount: number,
+  now: Date = new Date(),
+  explicitSeason?: SeasonType
+): SeasonType {
+  if (explicitSeason) return explicitSeason;
   const month = now.getMonth() + 1;
   if (dayCount <= 1) {
     if (month >= 3 && month <= 5) return 'spring';
+    if (month >= 6 && month <= 8) return 'summer';
     if (month >= 9 && month <= 11) return 'autumn';
+    return 'winter';
   }
   const normalizedDay = Math.max(1, Math.floor(dayCount || 1));
   const cycleDay = ((normalizedDay - 1) % 28) + 1;
   if (cycleDay >= 1 && cycleDay <= 7) return 'spring';
+  if (cycleDay >= 8 && cycleDay <= 14) return 'summer';
   if (cycleDay >= 15 && cycleDay <= 21) return 'autumn';
-  return 'none';
+  return 'winter';
 }
 
 function drawFloorAndWallsRaw(ctx: CanvasRenderingContext2D) {
@@ -1765,6 +1783,76 @@ function drawSouthExitDoorFrame(
   ctx.restore();
 }
 
+function drawTeaCabinBackDoor(
+  ctx: CanvasRenderingContext2D,
+  cabin: CabinState,
+  timeSec: number,
+  doorUnlocked = true,
+  nearBackDoor = false
+) {
+  const cy = TEA_CABIN_BACK_DOOR.cy; // 88
+  const top = cy - 17; // 71
+  const light = getSmoothLightingSnapshot(cabin, timeSec);
+  const spillRgb: RGB = light.doorSpillRgb;
+  const spillAlpha = light.doorSpillAlpha * (0.94 + Math.sin(timeSec * 2.3) * 0.06);
+
+  // Subtle sunlit backyard spill cone onto honey-oak floorboards (x: 16..35)
+  const beamGrad = ctx.createLinearGradient(16, cy, 36, cy);
+  beamGrad.addColorStop(0, rgbaStr(spillRgb, spillAlpha));
+  beamGrad.addColorStop(0.65, rgbaStr(spillRgb, spillAlpha * 0.4));
+  beamGrad.addColorStop(1, rgbaStr(spillRgb, 0));
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(16, cy - 11);
+  ctx.lineTo(16, cy + 11);
+  ctx.lineTo(36, cy + 15);
+  ctx.lineTo(36, cy - 15);
+  ctx.closePath();
+  ctx.fill();
+
+  // Woven bamboo courtyard threshold mat (x: 16..24, y: 78..98)
+  drawOutlinedRect(ctx, 16, cy - 10, 8, 20, '#9E7840', '#4A3114');
+  px(ctx, 17, cy - 8, 6, 16, '#C49A56');
+  for (let my = cy - 6; my <= cy + 6; my += 4) {
+    px(ctx, 17, my, 6, 1, '#855E2A');
+  }
+  ctx.fillStyle = rgbaStr(spillRgb, spillAlpha * 0.5);
+  ctx.fillRect(17, cy - 8, 6, 16);
+
+  // Carved oak doorway frame inset along west timber wall (x: 1..16, y: 71..105)
+  px(ctx, 1, top, 15, 34, '#3B1D0D');
+  px(ctx, 2, top + 1, 13, 3, '#C88146'); // top lintel beam
+  px(ctx, 2, top + 1, 13, 1, '#ECC288');
+  px(ctx, 2, top + 31, 13, 2, '#7D421E'); // lower threshold sill
+
+  // Door leaf & side jambs
+  px(ctx, 3, top + 4, 11, 27, '#592B14');
+  px(ctx, 4, top + 5, 9, 25, nearBackDoor ? '#9E5A2E' : '#7C401D');
+  px(ctx, 5, top + 6, 2, 23, '#9A542B');
+  // Upper backyard lattice transom pane glowing with garden daylight
+  px(ctx, 5, top + 7, 7, 9, '#3B1D0D');
+  ctx.fillStyle = rgbaStr(light.doorOpenOutdoorRgb, 0.85);
+  ctx.fillRect(6, top + 8, 5, 7);
+  px(ctx, 8, top + 8, 1, 7, '#5E3016');
+  px(ctx, 6, top + 11, 5, 1, '#5E3016');
+
+  // Vertical threshold sunlight seam & brass latch
+  const glow = 0.58 + Math.sin(timeSec * 3.0) * 0.15;
+  ctx.fillStyle = rgbaStr(spillRgb, glow);
+  ctx.fillRect(13, top + 5, 1, 25);
+  px(ctx, 11, cy, 2, 3, '#3B1D0D');
+  px(ctx, 11, cy, 2, 2, '#F2C94C');
+  px(ctx, 11, cy, 1, 1, '#FFF3B0');
+
+  // Subtle leftward exit chevron on bamboo threshold mat when unlocked
+  if (doorUnlocked) {
+    const stepBob = Math.floor(timeSec * 2.5) % 2;
+    const arrowCol = nearBackDoor ? '#FFE47D' : '#F6DFB0';
+    px(ctx, 19 - stepBob, cy - 1, 2, 2, arrowCol);
+    px(ctx, 18 - stepBob, cy - 2, 1, 4, arrowCol);
+  }
+}
+
 function drawPlayerShockEmote(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -2346,67 +2434,91 @@ function drawDoubleCasementWindow(
     ctx.fillRect(glassX + 10, glassY + glassH - 3, 1, 1);
   }
 
-  // 5. Seasonal outdoor backdrop particles (Spring cherry blossom petals / Autumn falling leaves)
-  const season = resolveWindowSeason(cabin.dayCount);
-  if (season !== 'none') {
-    const windSpeed = cabin.weather === 'breezy' ? 1.55 : cabin.weather === 'rainy' ? 0.85 : 1.0;
-    const fallSpeed = cabin.weather === 'rainy' ? 1.35 : 1.0;
-    const dimMix = light.nightFactor * 0.42;
+  // 5. Seasonal outdoor backdrop particles (Spring blossoms / Summer fireflies / Autumn maple leaves / Winter snow)
+  const season = resolveWindowSeason(cabin.dayCount, new Date(), cabin.season);
+  const windSpeed = cabin.weather === 'breezy' ? 1.55 : cabin.weather === 'rainy' ? 0.85 : 1.0;
+  const fallSpeed = cabin.weather === 'rainy' ? 1.35 : 1.0;
+  const dimMix = light.nightFactor * 0.42;
 
-    if (season === 'spring') {
-      const springPalette: ReadonlyArray<RGB> = [
-        [249, 198, 211], // blush sakura
-        [242, 153, 178], // rose petal
-        [255, 229, 238], // pale blossom highlight
-        [245, 174, 196], // mid petal pink
-      ];
-      for (let i = 0; i < 8; i++) {
-        const seed = i * 1.93;
-        const driftX = (timeSec * (5.2 + (i % 3) * 1.4) * windSpeed + i * 6.3 + Math.sin(timeSec * 1.9 + seed) * 2.2) % (glassW + 6);
-        const dropY = (timeSec * (3.2 + (i % 4) * 0.7) * fallSpeed + i * 3.1) % (glassH + 4);
-        const pxPos = glassX + Math.round(driftX) - 2;
-        const pyPos = glassY + Math.round(dropY) - 2;
-        const baseRgb = springPalette[i % springPalette.length];
-        const col = rgbStr(lerpRgb(baseRgb, [186, 148, 176], dimMix));
-        const flip = Math.floor(timeSec * 3.2 + i) % 3;
-        if (flip === 0) {
-          px(ctx, pxPos, pyPos, 2, 1, col);
-        } else if (flip === 1) {
-          px(ctx, pxPos, pyPos, 1, 1, col);
-          px(ctx, pxPos + 1, pyPos + 1, 1, 1, col);
-        } else {
-          px(ctx, pxPos, pyPos, 1, 2, col);
-        }
+  if (season === 'spring') {
+    const springPalette: ReadonlyArray<RGB> = [
+      [249, 198, 211], // blush sakura
+      [242, 153, 178], // rose petal
+      [255, 229, 238], // pale blossom highlight
+      [245, 174, 196], // mid petal pink
+    ];
+    for (let i = 0; i < 8; i++) {
+      const seed = i * 1.93;
+      const driftX = (timeSec * (5.2 + (i % 3) * 1.4) * windSpeed + i * 6.3 + Math.sin(timeSec * 1.9 + seed) * 2.2) % (glassW + 6);
+      const dropY = (timeSec * (3.2 + (i % 4) * 0.7) * fallSpeed + i * 3.1) % (glassH + 4);
+      const pxPos = glassX + Math.round(driftX) - 2;
+      const pyPos = glassY + Math.round(dropY) - 2;
+      const baseRgb = springPalette[i % springPalette.length];
+      const col = rgbStr(lerpRgb(baseRgb, [186, 148, 176], dimMix));
+      const flip = Math.floor(timeSec * 3.2 + i) % 3;
+      if (flip === 0) {
+        px(ctx, pxPos, pyPos, 2, 1, col);
+      } else if (flip === 1) {
+        px(ctx, pxPos, pyPos, 1, 1, col);
+        px(ctx, pxPos + 1, pyPos + 1, 1, 1, col);
+      } else {
+        px(ctx, pxPos, pyPos, 1, 2, col);
       }
-    } else {
-      const autumnPalette: ReadonlyArray<RGB> = [
-        [217, 78, 52],  // crimson maple
-        [232, 130, 46], // burnt amber
-        [242, 190, 66], // ginkgo gold
-        [181, 84, 42],  // russet oak
-      ];
-      for (let i = 0; i < 8; i++) {
-        const seed = i * 2.17;
-        const sway = Math.sin(timeSec * 2.3 + seed) * 2.6;
-        const driftX = (timeSec * (4.1 + (i % 3) * 1.1) * windSpeed + i * 5.9 + sway + glassW + 6) % (glassW + 6);
-        const dropY = (timeSec * (3.8 + (i % 3) * 0.9) * fallSpeed + i * 2.9) % (glassH + 4);
-        const pxPos = glassX + Math.round(driftX) - 2;
-        const pyPos = glassY + Math.round(dropY) - 2;
-        const baseRgb = autumnPalette[i % autumnPalette.length];
-        const col = rgbStr(lerpRgb(baseRgb, [152, 92, 68], dimMix));
-        const tumble = Math.floor(timeSec * 2.8 + i) % 4;
-        if (tumble === 0) {
-          px(ctx, pxPos, pyPos, 2, 1, col);
-          px(ctx, pxPos + 1, pyPos + 1, 1, 1, col);
-        } else if (tumble === 1) {
-          px(ctx, pxPos, pyPos, 1, 2, col);
-        } else if (tumble === 2) {
-          px(ctx, pxPos, pyPos + 1, 2, 1, col);
-          px(ctx, pxPos + 1, pyPos, 1, 1, col);
-        } else {
-          px(ctx, pxPos, pyPos, 2, 1, col);
-        }
+    }
+  } else if (season === 'summer') {
+    if (light.nightFactor > 0.25 && cabin.weather !== 'rainy') {
+      for (let i = 0; i < 7; i++) {
+        const fx =
+          glassX +
+          2 +
+          Math.round(((i * 5.7 + Math.sin(timeSec * 1.1 + i * 1.6) * 4 + timeSec * 1.4) % (glassW - 4)));
+        const fy =
+          glassY +
+          5 +
+          Math.round(((i * 3.1 + Math.cos(timeSec * 1.4 + i * 2.1) * 2.5) % (glassH - 6)));
+        const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(timeSec * 3.1 + i * 1.9), 1.5);
+        ctx.fillStyle = `rgba(220, 255, 136, ${(pulse * 0.32).toFixed(2)})`;
+        ctx.fillRect(fx - 1, fy - 1, 3, 3);
+        ctx.fillStyle = `rgba(248, 255, 198, ${(pulse * 0.92).toFixed(2)})`;
+        ctx.fillRect(fx, fy, 1, 1);
       }
+    }
+  } else if (season === 'autumn') {
+    const autumnPalette: ReadonlyArray<RGB> = [
+      [217, 78, 52],  // crimson maple
+      [232, 130, 46], // burnt amber
+      [242, 190, 66], // ginkgo gold
+      [181, 84, 42],  // russet oak
+    ];
+    for (let i = 0; i < 10; i++) {
+      const seed = i * 2.17;
+      const sway = Math.sin(timeSec * 2.3 + seed) * 2.8;
+      const driftX = (timeSec * (4.1 + (i % 3) * 1.1) * windSpeed + i * 5.9 + sway + glassW + 6) % (glassW + 6);
+      const dropY = (timeSec * (3.8 + (i % 3) * 0.9) * fallSpeed + i * 2.9) % (glassH + 4);
+      const pxPos = glassX + Math.round(driftX) - 2;
+      const pyPos = glassY + Math.round(dropY) - 2;
+      const baseRgb = autumnPalette[i % autumnPalette.length];
+      const col = rgbStr(lerpRgb(baseRgb, [152, 92, 68], dimMix));
+      const tumble = Math.floor(timeSec * 2.8 + i) % 4;
+      if (tumble === 0) {
+        px(ctx, pxPos, pyPos, 2, 1, col);
+        px(ctx, pxPos + 1, pyPos + 1, 1, 1, col);
+      } else if (tumble === 1) {
+        px(ctx, pxPos, pyPos, 1, 2, col);
+      } else if (tumble === 2) {
+        px(ctx, pxPos, pyPos + 1, 2, 1, col);
+        px(ctx, pxPos + 1, pyPos, 1, 1, col);
+      } else {
+        px(ctx, pxPos, pyPos, 2, 1, col);
+      }
+    }
+  } else if (season === 'winter') {
+    for (let i = 0; i < 9; i++) {
+      const sway = Math.sin(timeSec * 1.8 + i * 1.5) * 2;
+      const fx = glassX + Math.round((timeSec * 2.5 * windSpeed + i * 4.8 + sway + glassW) % glassW);
+      const fy = glassY + Math.round((timeSec * 4.2 + i * 2.3) % glassH);
+      ctx.fillStyle = `rgba(235, 246, 255, ${(0.72 - dimMix * 0.25).toFixed(2)})`;
+      ctx.fillRect(fx, fy, 1, 1);
     }
   }
 
@@ -2420,7 +2532,19 @@ function drawDoubleCasementWindow(
       const pyPos =
         glassY + 2 + Math.round(((timeSec * 4.5 + i * 4.2 + Math.sin(timeSec * 2 + i) * 2) % 12));
       const windDotColor =
-        season === 'autumn' ? (i % 2 === 0 ? '#F2BE42' : '#E89B54') : i % 2 === 0 ? petalCol : '#FFF4C2';
+        season === 'autumn'
+          ? i % 2 === 0
+            ? '#F2BE42'
+            : '#D94E34'
+          : season === 'winter'
+          ? '#EAF6FF'
+          : season === 'summer'
+          ? i % 2 === 0
+            ? '#DCFF88'
+            : '#FFE993'
+          : i % 2 === 0
+          ? petalCol
+          : '#FFF4C2';
       px(ctx, pxPos, pyPos, 1, 1, windDotColor);
     }
   } else if (cabin.weather === 'rainy') {
@@ -4367,7 +4491,8 @@ export function renderTeaCabinScene(
   nearDoor = false,
   doorUnlocked = false,
   nearGramophone = false,
-  teaTrack: TeaCabinTrackId = 'guzheng'
+  teaTrack: TeaCabinTrackId = 'guzheng',
+  nearBackDoor = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -4378,6 +4503,7 @@ export function renderTeaCabinScene(
   drawFireplaceFloorGlow(ctx, cabin, timeSec);
   drawDoubleCasementWindow(ctx, cabin, timeSec, nearWindow);
   drawSouthExitDoorMat(ctx, 1, timeSec, cabin);
+  drawTeaCabinBackDoor(ctx, cabin, timeSec, doorUnlocked, nearBackDoor);
 
   const depthDrawables: Array<{ y: number; draw: () => void }> = [
     {
@@ -4472,6 +4598,9 @@ export function renderTeaCabinScene(
   });
   if (doorUnlocked && nearDoor) {
     drawPromptBubble(ctx, CABIN_DOOR.x * TILE_SIZE, 162, timeSec);
+  }
+  if (doorUnlocked && nearBackDoor) {
+    drawPromptBubble(ctx, 22, TEA_CABIN_BACK_DOOR.cy - 22, timeSec);
   }
 }
 

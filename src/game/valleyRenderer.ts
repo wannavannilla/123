@@ -1,11 +1,23 @@
 import { VALLEY_HEIGHT, VALLEY_WIDTH } from './cabinData';
-import { drawOutlinedRect, drawPlayer, px } from './pixelRenderer';
+import {
+  drawOutlinedRect,
+  drawPlayer,
+  lerpRgb,
+  px,
+  resolveWindowSeason,
+  RGB,
+  rgbaStr,
+  rgbStr,
+} from './pixelRenderer';
 import {
   drawRadialGlowSprite,
   getCachedLayerCanvas,
   getCachedLinearGradient,
 } from './renderCache';
-import { CabinState, PlayerState } from './types';
+import { CabinState, PlayerState, SeasonType } from './types';
+
+type ValleyEnvState = Pick<CabinState, 'timeOfDay' | 'weather'> &
+  Partial<Pick<CabinState, 'dayProgress' | 'dayCount' | 'season'>>;
 
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -1765,16 +1777,34 @@ function drawUnifiedWorldContent(
   }
 }
 
-function drawParticlesAndBirds(ctx: CanvasRenderingContext2D, pan: number, timeSec: number) {
-  // Drifting spring cherry-blossom petals & golden morning pollen
-  for (let i = 0; i < 28; i++) {
-    const pxPos = ((i * 53 + timeSec * (13 + (i % 4) * 4)) % (VALLEY_WIDTH + 30)) - 15;
-    const pyPos =
-      ((i * 41 + timeSec * (10 + (i % 3) * 3.5) + Math.sin(timeSec * 1.8 + i) * 7) %
-        (VALLEY_HEIGHT + 20)) -
-      10;
-    const col = i % 5 === 0 ? '#FFEFA8' : i % 3 === 0 ? '#FFD9E6' : '#F7A3BE';
-    px(ctx, Math.round(pxPos), Math.round(pyPos), 2, 1, col);
+function drawParticlesAndBirds(
+  ctx: CanvasRenderingContext2D,
+  pan: number,
+  timeSec: number,
+  season: SeasonType
+) {
+  if (season === 'spring' || season === 'summer') {
+    // Drifting spring cherry-blossom petals or warm summer golden pollen
+    for (let i = 0; i < 24; i++) {
+      const pxPos = ((i * 53 + timeSec * (13 + (i % 4) * 4)) % (VALLEY_WIDTH + 30)) - 15;
+      const pyPos =
+        ((i * 41 + timeSec * (10 + (i % 3) * 3.5) + Math.sin(timeSec * 1.8 + i) * 7) %
+          (VALLEY_HEIGHT + 20)) -
+        10;
+      const col =
+        season === 'summer'
+          ? i % 3 === 0
+            ? '#FFFDF2'
+            : i % 2 === 0
+              ? '#FFEFA8'
+              : '#CBEB9E'
+          : i % 5 === 0
+            ? '#FFEFA8'
+            : i % 3 === 0
+              ? '#FFD9E6'
+              : '#F7A3BE';
+      px(ctx, Math.round(pxPos), Math.round(pyPos), 2, 1, col);
+    }
   }
 
   // Soaring flocks of sky birds with faint shadows projected across the hills below
@@ -1817,15 +1847,245 @@ function drawParticlesAndBirds(ctx: CanvasRenderingContext2D, pan: number, timeS
   }
 }
 
+const VALLEY_AUTUMN_MAPLE_PALETTE: ReadonlyArray<{ body: RGB; tip: RGB; stem: RGB }> = [
+  { body: [217, 74, 50], tip: [242, 118, 76], stem: [128, 38, 28] },
+  { body: [232, 126, 44], tip: [252, 174, 78], stem: [148, 68, 24] },
+  { body: [238, 184, 58], tip: [255, 222, 116], stem: [164, 108, 30] },
+  { body: [192, 62, 46], tip: [228, 98, 66], stem: [112, 34, 26] },
+  { body: [176, 86, 44], tip: [214, 126, 68], stem: [104, 48, 26] },
+];
+
+function drawValleyTumblingMapleLeaf(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  frame: number,
+  bodyCol: string,
+  tipCol: string,
+  stemCol: string,
+  isForeground: boolean
+) {
+  if (!isForeground) {
+    if (frame === 0) {
+      px(ctx, x, y, 2, 1, tipCol);
+      px(ctx, x + 1, y + 1, 2, 1, bodyCol);
+    } else if (frame === 1) {
+      px(ctx, x + 1, y, 1, 1, tipCol);
+      px(ctx, x, y + 1, 2, 1, bodyCol);
+    } else if (frame === 2) {
+      px(ctx, x, y, 2, 1, bodyCol);
+      px(ctx, x, y + 1, 1, 1, stemCol);
+    } else {
+      px(ctx, x + 1, y, 1, 2, bodyCol);
+      px(ctx, x, y + 1, 1, 1, tipCol);
+    }
+    return;
+  }
+
+  // Crisp 3-lobe Stardew pixel-art maple leaf scaled cleanly for 512x384 panorama
+  if (frame === 0) {
+    px(ctx, x + 2, y, 1, 1, tipCol);
+    px(ctx, x + 1, y + 1, 3, 1, bodyCol);
+    px(ctx, x, y + 2, 5, 1, bodyCol);
+    px(ctx, x + 2, y + 3, 1, 1, stemCol);
+  } else if (frame === 1) {
+    px(ctx, x, y, 2, 1, tipCol);
+    px(ctx, x + 1, y + 1, 3, 1, bodyCol);
+    px(ctx, x + 1, y + 2, 2, 1, bodyCol);
+    px(ctx, x + 2, y + 3, 1, 1, stemCol);
+  } else if (frame === 2) {
+    px(ctx, x + 1, y, 2, 1, tipCol);
+    px(ctx, x, y + 1, 3, 1, bodyCol);
+    px(ctx, x + 3, y + 1, 1, 1, tipCol);
+    px(ctx, x + 1, y + 2, 1, 2, stemCol);
+  } else {
+    px(ctx, x + 2, y, 2, 1, tipCol);
+    px(ctx, x + 1, y + 1, 3, 1, bodyCol);
+    px(ctx, x, y + 2, 3, 1, bodyCol);
+    px(ctx, x + 3, y + 3, 1, 1, stemCol);
+  }
+}
+
+function drawValleyAutumnFallingMapleLeaves(
+  ctx: CanvasRenderingContext2D,
+  env: ValleyEnvState,
+  timeSec: number,
+  season: SeasonType
+) {
+  if (season !== 'autumn') return;
+
+  const isBreezy = env.weather === 'breezy';
+  const isRainy = env.weather === 'rainy';
+  const isSunset = env.timeOfDay === 'sunset';
+  const isNight = env.timeOfDay === 'night';
+
+  const leafCount = isBreezy ? 38 : isRainy ? 18 : 28;
+  const windDrift = isBreezy ? 30 : isRainy ? 11 : 8.5;
+  const fallBase = isRainy ? 26 : isBreezy ? 19 : 14;
+
+  const adjustLeafColor = (c: RGB): string => {
+    if (isNight) return rgbStr(lerpRgb(c, [46, 36, 58], 0.56));
+    if (isSunset) return rgbStr(lerpRgb(c, [255, 166, 92], 0.24));
+    return rgbStr(c);
+  };
+
+  ctx.save();
+  // Subtle settled fallen autumn leaves along meadow terraces and roadside
+  for (let s = 0; s < 16; s++) {
+    const palette = VALLEY_AUTUMN_MAPLE_PALETTE[s % VALLEY_AUTUMN_MAPLE_PALETTE.length];
+    const rustle = isBreezy ? Math.round(Math.sin(timeSec * 3.5 + s * 2.1) * 2) : 0;
+    const gx = 36 + ((s * 67 + 23) % (VALLEY_WIDTH - 72)) + rustle;
+    const gy = 216 + ((s * 43 + 19) % (VALLEY_HEIGHT - 232));
+    ctx.globalAlpha = isNight ? 0.44 : 0.72;
+    px(ctx, gx, gy, 3, 1, adjustLeafColor(palette.body));
+    px(ctx, gx + 1, gy + 1, 2, 1, adjustLeafColor(palette.tip));
+  }
+  ctx.globalAlpha = 1;
+
+  for (let i = 0; i < leafCount; i++) {
+    const seed = i * 2.17 + 0.5;
+    const isForeground = i % 3 !== 0;
+    const speedScale = isForeground ? 1.1 : 0.76;
+    const swayFreq = 1.55 + (i % 4) * 0.32;
+    const swayAmp = (isBreezy ? 18 : 13) * (isForeground ? 1.15 : 0.8);
+
+    const swayX = Math.sin(timeSec * swayFreq + seed) * swayAmp;
+    const rawX = i * 51.3 + timeSec * (windDrift + (i % 4) * 2.8) * speedScale + swayX;
+    const x =
+      Math.round(((rawX % (VALLEY_WIDTH + 36)) + (VALLEY_WIDTH + 36)) % (VALLEY_WIDTH + 36)) -
+      18;
+
+    const flutterY = Math.cos(timeSec * swayFreq * 1.85 + seed) * 2.6;
+    const rawY = i * 37.9 + timeSec * (fallBase + (i % 5) * 2.4) * speedScale + flutterY;
+    const y =
+      Math.round(((rawY % (VALLEY_HEIGHT + 30)) + (VALLEY_HEIGHT + 30)) % (VALLEY_HEIGHT + 30)) -
+      15;
+
+    const palette = VALLEY_AUTUMN_MAPLE_PALETTE[i % VALLEY_AUTUMN_MAPLE_PALETTE.length];
+    const tumble = Math.floor(timeSec * (2.6 + (i % 3) * 0.7) + i * 1.4) % 4;
+    ctx.globalAlpha = isNight ? 0.78 : isForeground ? 0.96 : 0.82;
+    drawValleyTumblingMapleLeaf(
+      ctx,
+      x,
+      y,
+      tumble,
+      adjustLeafColor(palette.body),
+      adjustLeafColor(palette.tip),
+      adjustLeafColor(palette.stem),
+      isForeground
+    );
+  }
+  ctx.restore();
+}
+
+function drawValleySummerNightFireflies(
+  ctx: CanvasRenderingContext2D,
+  env: ValleyEnvState,
+  timeSec: number,
+  season: SeasonType
+) {
+  if (season === 'winter') return;
+
+  const isNight = env.timeOfDay === 'night';
+  const isSunset = env.timeOfDay === 'sunset';
+  const isSummer = season === 'summer';
+  const isRainy = env.weather === 'rainy';
+
+  let presence = 0;
+  let count = 0;
+  if (isSummer) {
+    if (isNight) {
+      presence = isRainy ? 0.35 : 1.0;
+      count = isRainy ? 6 : 32;
+    } else if (isSunset && !isRainy) {
+      presence = 0.55;
+      count = 14;
+    }
+  } else if (isNight && !isRainy) {
+    presence = 0.72;
+    count = 10;
+  }
+
+  if (count <= 0 || presence <= 0.02) return;
+
+  const windPush = env.weather === 'breezy' ? 16 : 0;
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const seed = i * 1.87 + 0.3;
+    const anchorX = 32 + ((i * 67 + (i % 3) * 29) % (VALLEY_WIDTH - 64));
+    const anchorY = 148 + ((i * 41 + (i % 5) * 19) % (VALLEY_HEIGHT - 172));
+    const wanderRx = 18 + (i % 4) * 7;
+    const wanderRy = 10 + (i % 3) * 5;
+
+    const getPos = (t: number) => {
+      const xRaw =
+        anchorX +
+        Math.sin(t * (0.62 + (i % 3) * 0.17) + seed) * wanderRx +
+        Math.cos(t * 0.35 + seed * 1.6) * (wanderRx * 0.45) +
+        t * windPush;
+      const x =
+        ((xRaw % (VALLEY_WIDTH - 24)) + (VALLEY_WIDTH - 24)) % (VALLEY_WIDTH - 24) + 12;
+      const y =
+        anchorY +
+        Math.cos(t * (0.8 + (i % 4) * 0.15) + seed * 1.3) * wanderRy +
+        Math.sin(t * 1.4 + seed) * 3.5;
+      return { x, y };
+    };
+
+    const cur = getPos(timeSec);
+    const prev = getPos(timeSec - 0.12);
+
+    const wave = 0.5 + 0.5 * Math.sin(timeSec * (1.85 + (i % 5) * 0.42) + i * 1.73);
+    const pulse = (0.14 + 0.86 * Math.pow(wave, 1.55)) * presence;
+    if (pulse < 0.08) continue;
+
+    const isAmber = i % 4 === 0;
+    const haloRgb: RGB = isAmber ? [255, 224, 110] : [214, 255, 118];
+    const coreCol = isAmber ? '#FFF6C4' : '#F6FFD4';
+    const fx = Math.round(cur.x);
+    const fy = Math.round(cur.y);
+
+    if (isSummer && i % 2 === 0 && pulse > 0.25) {
+      drawRadialGlowSprite(
+        ctx,
+        fx,
+        fy,
+        15 + (i % 3) * 3,
+        [
+          { offset: 0, r: haloRgb[0], g: haloRgb[1], b: haloRgb[2], a: 0.42 },
+          { offset: 0.55, r: haloRgb[0], g: haloRgb[1], b: haloRgb[2], a: 0.14 },
+          { offset: 1, r: haloRgb[0], g: haloRgb[1], b: haloRgb[2], a: 0 },
+        ],
+        pulse,
+        3
+      );
+    } else {
+      ctx.fillStyle = rgbaStr(haloRgb, 0.25 * pulse);
+      ctx.fillRect(fx - 2, fy - 2, 4, 4);
+    }
+
+    if (pulse > 0.35) {
+      ctx.fillStyle = rgbaStr(haloRgb, 0.3 * pulse);
+      ctx.fillRect(Math.round(prev.x), Math.round(prev.y), 2, 1);
+    }
+
+    ctx.globalAlpha = Math.min(1, 0.48 + pulse * 0.62);
+    px(ctx, fx, fy, 2, 2, coreCol);
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
 function drawValleyUnifiedWeatherAndTime(
   ctx: CanvasRenderingContext2D,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'>,
-  timeSec: number
+  env: ValleyEnvState,
+  timeSec: number,
+  season: SeasonType
 ) {
   if (env.weather === 'sunny') {
     ctx.save();
     if (env.timeOfDay === 'night') {
-      // Clear starry night: serene silver moonlight halo + valley fireflies
+      // Clear starry night: serene silver moonlight halo
       drawRadialGlowSprite(
         ctx,
         356,
@@ -1839,14 +2099,6 @@ function drawValleyUnifiedWeatherAndTime(
         1,
         10
       );
-
-      for (let i = 0; i < 12; i++) {
-        const fx = Math.round(54 + ((i * 43 + Math.sin(timeSec * 0.9 + i) * 18) % 410));
-        const fy = Math.round(220 + ((i * 29 + Math.cos(timeSec * 1.1 + i * 2) * 12) % 140));
-        const glow = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(timeSec * 3.4 + i * 1.5));
-        ctx.fillStyle = `rgba(220, 255, 140, ${glow.toFixed(2)})`;
-        ctx.fillRect(fx, fy, 2, 2);
-      }
     } else {
       const isSunset = env.timeOfDay === 'sunset';
       const pulse = 0.92 + 0.08 * Math.sin(timeSec * 0.9);
@@ -1925,7 +2177,25 @@ function drawValleyUnifiedWeatherAndTime(
         ((i * 33 + timeSec * (14 + (i % 3) * 4) + Math.sin(timeSec * 2.5 + i) * 7) %
           (VALLEY_HEIGHT + 20)) -
         10;
-      px(ctx, Math.round(pxPos), Math.round(pyPos), 2, 1, i % 2 === 0 ? '#FFD9E6' : '#FFEFA8');
+      const speckCol =
+        season === 'autumn'
+          ? i % 3 === 0
+            ? '#D94E34'
+            : i % 2 === 0
+              ? '#F2BE42'
+              : '#E8822E'
+          : season === 'winter'
+            ? i % 2 === 0
+              ? '#EEF7FF'
+              : '#CFE6FA'
+            : season === 'summer'
+              ? i % 2 === 0
+                ? '#FFFDF2'
+                : '#FFE888'
+              : i % 2 === 0
+                ? '#FFD9E6'
+                : '#FFEFA8';
+      px(ctx, Math.round(pxPos), Math.round(pyPos), 2, 1, speckCol);
     }
     ctx.restore();
   } else if (env.weather === 'rainy') {
@@ -1967,6 +2237,8 @@ function drawValleyUnifiedWeatherAndTime(
     ctx.restore();
   }
 
+  drawValleyAutumnFallingMapleLeaves(ctx, env, timeSec, season);
+
   if (env.timeOfDay === 'afternoon') {
     ctx.fillStyle = getCachedLinearGradient(ctx, 'valley_tod_afternoon', 0, 0, 0, VALLEY_HEIGHT, [
       [0, 'rgba(120, 195, 255, 0.08)'],
@@ -1987,6 +2259,9 @@ function drawValleyUnifiedWeatherAndTime(
     ]);
     ctx.fillRect(0, 0, VALLEY_WIDTH, VALLEY_HEIGHT);
   }
+
+  // Summer night dynamic fireflies rendered above night tint so warm bioluminescent halos shine vividly
+  drawValleySummerNightFireflies(ctx, env, timeSec, season);
 }
 
 export function renderValleyScene(
@@ -1994,8 +2269,9 @@ export function renderValleyScene(
   timeSec: number,
   flyoverStarted: boolean,
   flyoverTime: number,
-  env: Pick<CabinState, 'timeOfDay' | 'weather'> = { timeOfDay: 'morning', weather: 'sunny' }
+  env: ValleyEnvState = { timeOfDay: 'morning', weather: 'sunny' }
 ) {
+  const season = resolveWindowSeason(env.dayCount ?? 1, new Date(), env.season);
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, VALLEY_WIDTH, VALLEY_HEIGHT);
 
@@ -2037,6 +2313,6 @@ export function renderValleyScene(
 
   ctx.restore();
 
-  drawParticlesAndBirds(ctx, pan, timeSec);
-  drawValleyUnifiedWeatherAndTime(ctx, env, timeSec);
+  drawParticlesAndBirds(ctx, pan, timeSec, season);
+  drawValleyUnifiedWeatherAndTime(ctx, env, timeSec, season);
 }

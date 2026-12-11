@@ -830,7 +830,7 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
     'deep_forest_terrain',
     HI_W,
     HI_H,
-    'v1',
+    'v2',
     (offCtx) => {
       // 1. Deep alpine forest floor with moss clearings & sunlit fern glades
       hpx(offCtx, 0, 0, HI_W, HI_H, '#38622C');
@@ -873,7 +873,10 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
         }
       }
 
-      // 3. Winding logging dirt trail from east_valley
+      // 3. Winding logging dirt trail connecting east_valley <-> clearing <-> west_tea_ruins
+      hpx(offCtx, 0, 174, 210, 84, '#503D2D');
+      hpx(offCtx, 0, 182, 210, 68, '#7D5F43');
+      hpx(offCtx, 0, 192, 210, 48, '#927254');
       hpx(offCtx, 250, 166, 262, 98, '#503D2D');
       hpx(offCtx, 250, 174, 262, 82, '#7D5F43');
       hpx(offCtx, 250, 184, 262, 62, '#927254');
@@ -883,9 +886,15 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
       hBlob(offCtx, 160, 186, 46, 28, '#7D5F43');
       hBlob(offCtx, 262, 172, 36, 24, '#7D5F43');
 
+      hpx(offCtx, 4, 200, 186, 6, '#846548');
+      hpx(offCtx, 4, 230, 186, 6, '#846548');
       hpx(offCtx, 262, 194, 246, 7, '#846548');
       hpx(offCtx, 262, 232, 246, 7, '#846548');
       for (const [fx, fy, w, h] of [
+        [24, 208, 22, 12],
+        [74, 202, 20, 12],
+        [124, 212, 22, 12],
+        [174, 206, 20, 11],
         [226, 204, 20, 12],
         [276, 212, 22, 12],
         [332, 198, 18, 11],
@@ -898,6 +907,9 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
         hpx(offCtx, fx + 2, fy + h - 4, 6, 2, '#538342');
       }
       for (const [pxX, pxY, pal] of [
+        [54, 228, 1],
+        [106, 196, 3],
+        [152, 226, 2],
         [252, 234, 0],
         [314, 226, 2],
         [376, 194, 1],
@@ -919,7 +931,7 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
           const seed = row * 17 + col * 29;
           const gx = (col * TILE_SIZE + (seed % 11) + 2) * 2;
           const gy = (row * TILE_SIZE + ((seed * 3) % 11) + 2) * 2;
-          if (gy > 162 && gy < 270 && gx > 220) continue;
+          if (gy > 162 && gy < 270) continue;
           if (seed % 5 !== 0 && seed % 7 !== 1 && seed % 3 !== 0 && seed % 4 === 2) {
             drawHiResCloverCluster(offCtx, gx, gy);
           }
@@ -936,7 +948,7 @@ function drawDeepForestTerrain(ctx: CanvasRenderingContext2D, timeSec: number) {
       const seed = row * 17 + col * 29;
       const gx = (col * TILE_SIZE + (seed % 11) + 2) * 2;
       const gy = (row * TILE_SIZE + ((seed * 3) % 11) + 2) * 2;
-      if (gy > 162 && gy < 270 && gx > 220) continue;
+      if (gy > 162 && gy < 270) continue;
       const sway = Math.sin(timeSec * 2.0 + col * 0.8 + row * 0.4) > 0.5 ? 1 : 0;
       if (seed % 5 === 0) {
         drawHiResFernCluster(ctx, gx, gy, sway);
@@ -999,6 +1011,7 @@ export function renderDeepForestScene(
   withLogicalScale(ctx, () => {
     drawOutdoorRainPuddles(ctx, 'mountain_valley', player, env, timeSec);
     drawOutdoorSkyBirdShadows(ctx, 'mountain_valley', env, timeSec);
+    drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_tea_ruins');
     drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_valley');
   });
 
@@ -1010,7 +1023,7 @@ export function renderDeepForestScene(
     { y: 46, draw: () => drawHiResRedMapleTree(ctx, 216, 46, timeSec) },
     { y: 50, draw: () => drawHiResMountainBoulder(ctx, 86, 52, 7, 4, true) },
     { y: 50, draw: () => drawHiResMountainBoulder(ctx, 188, 52, 6, 4, true) },
-    { y: 112, draw: () => drawHiResPineTree(ctx, 20, 112, timeSec) },
+    { y: 62, draw: () => drawHiResPineTree(ctx, 22, 62, timeSec) },
     {
       y: 5.2 * TILE_SIZE,
       draw: () =>

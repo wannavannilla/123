@@ -1886,6 +1886,7 @@ function drawMountainValleyBackgroundAndMeadow(
   env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>>,
   timeSec: number,
   southHighlighted: boolean,
+  hotspringHighlighted: boolean,
   questActive: boolean
 ) {
   const light = resolveEnvWithProgress(env, timeSec);
@@ -1982,7 +1983,7 @@ function drawMountainValleyBackgroundAndMeadow(
     'mountain_valley_meadow_base',
     HI_W,
     HI_H,
-    'v1',
+    'v2',
     (offCtx) => {
       hpx(offCtx, 0, 76, HI_W, HI_H - 76, '#53853B');
       for (let ty = 80; ty < HI_H; ty += 10) {
@@ -2067,6 +2068,22 @@ function drawMountainValleyBackgroundAndMeadow(
       }
       hpx(offCtx, 212, 188, 6, 4, '#538440');
       hpx(offCtx, 290, 184, 6, 4, '#538440');
+
+      // Stone stepping-stone path branching north-east (x: 410..462) toward Mountain Hot Spring
+      for (const [hx, hy, hw, hh] of [
+        [306, 178, 22, 11],
+        [334, 174, 22, 11],
+        [364, 170, 24, 12],
+        [394, 166, 24, 12],
+        [418, 154, 26, 12],
+        [422, 138, 26, 12],
+        [424, 122, 24, 12],
+      ] as const) {
+        hpx(offCtx, hx, hy, hw, hh, '#43413C');
+        hpx(offCtx, hx + 1, hy, hw - 2, hh - 2, '#8D8880');
+        hpx(offCtx, hx + 3, hy + 1, hw - 6, 2, '#BDB7AD');
+        hpx(offCtx, hx + 2, hy + hh - 4, 6, 2, '#4F8245');
+      }
 
       for (let row = 4; row < MAP_ROWS - 1; row++) {
         for (let col = 1; col < MAP_COLS - 1; col++) {
@@ -2186,6 +2203,20 @@ function drawMountainValleyBackgroundAndMeadow(
   hpx(ctx, 250, ay - 2, 12, 4, arrowBg);
   hpx(ctx, 252, ay + 2, 8, 2, arrowBg);
   hpx(ctx, 254, ay + 4, 4, 2, arrowBg);
+
+  // Subtle warm mineral steam wisp & upward directional chevron at north-east hot spring path (cx512 = 436)
+  const hsSteamY = 114 - (Math.floor(timeSec * 8) % 8);
+  hpx(ctx, 430, hsSteamY, 10, 3, 'rgba(232, 250, 255, 0.45)');
+  const hay = 132 - pulse;
+  const hsBg = hotspringHighlighted ? '#FFE47D' : '#F4DFB6';
+  hpx(ctx, 434, hay - 8, 4, 4, outline);
+  hpx(ctx, 430, hay - 4, 12, 4, outline);
+  hpx(ctx, 428, hay, 16, 4, outline);
+  hpx(ctx, 426, hay + 4, 20, 4, outline);
+  hpx(ctx, 434, hay - 6, 4, 2, hsBg);
+  hpx(ctx, 432, hay - 4, 8, 2, hsBg);
+  hpx(ctx, 430, hay - 2, 12, 4, hsBg);
+  hpx(ctx, 428, hay + 2, 16, 2, hsBg);
 }
 
 function drawFirewoodAndChoppingStump(
@@ -2290,6 +2321,7 @@ export function renderMountainValleyScene(
     env,
     timeSec,
     nearTargetId === 'south_trail',
+    nearTargetId === 'north_hotspring',
     questActive
   );
   withLogicalScale(ctx, () => {
@@ -2317,10 +2349,10 @@ export function renderMountainValleyScene(
   const props: Array<{ y: number; draw: () => void }> = [
     { y: 54, draw: () => drawHiResPineTree(ctx, 22, 54, timeSec) },
     { y: 56, draw: () => drawHiResRedMapleTree(ctx, 54, 56, timeSec) },
-    { y: 56, draw: () => drawHiResPineTree(ctx, 202, 56, timeSec) },
+    { y: 56, draw: () => drawHiResPineTree(ctx, 198, 54, timeSec) },
     { y: 58, draw: () => drawHiResMountainBoulder(ctx, 38, 58, 6, 4, true) },
-    { y: 60, draw: () => drawHiResPineTree(ctx, 234, 60, timeSec) },
-    { y: 62, draw: () => drawHiResMountainBoulder(ctx, 218, 62, 7, 4, true) },
+    { y: 60, draw: () => drawHiResPineTree(ctx, 236, 58, timeSec) },
+    { y: 56, draw: () => drawHiResMountainBoulder(ctx, 206, 56, 5, 3, true) },
     {
       y: 84,
       draw: () =>

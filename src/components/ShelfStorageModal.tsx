@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, X } from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine';
 import { ShelfStorageItem } from '../game/types';
 
 interface ShelfStorageModalProps {
@@ -867,6 +868,7 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
   );
   const [previewItem, setPreviewItem] = useState<ShelfStorageItem | null>(null);
 
+  const selectedIdx = Math.max(0, items.findIndex((i) => i.id === selectedId));
   const selectedItem = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
   const activeSpriteSrc = useTransparentSpriteSrc(
     previewItem?.imageUrl ?? selectedItem?.imageUrl
@@ -883,12 +885,13 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
       if (e.key.toLowerCase() === 'escape' && previewItem) {
         e.preventDefault();
         e.stopPropagation();
+        soundEngine.playPorcelainClink('place', selectedIdx);
         setPreviewItem(null);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [previewItem]);
+  }, [previewItem, selectedIdx]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -945,10 +948,15 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
               type="button"
               title={item?.imageUrl ? `${item.name}（点击查看大图）` : item?.name}
               onClick={() => {
-                if (!item) return;
+                if (!item) {
+                  soundEngine.playShelfWoodTap();
+                  return;
+                }
                 if (isSelected && item.imageUrl) {
+                  soundEngine.playPorcelainClink('inspect', idx);
                   setPreviewItem(item);
                 } else {
+                  soundEngine.playPorcelainClink('select', idx);
                   setSelectedId(item.id);
                 }
               }}
@@ -1009,7 +1017,10 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
             {selectedItem.imageUrl && (
               <button
                 type="button"
-                onClick={() => setPreviewItem(selectedItem)}
+                onClick={() => {
+                  soundEngine.playPorcelainClink('inspect', selectedIdx);
+                  setPreviewItem(selectedItem);
+                }}
                 className="stardew-btn ml-1 px-2 py-0.5 rounded-sm text-[11px] font-bold text-[#4d260e] cursor-pointer whitespace-nowrap inline-flex items-center gap-1 shrink-0"
               >
                 <Maximize2 className="w-3 h-3" />
@@ -1028,6 +1039,7 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
           aria-label={`${previewItem.name} 纪念品大图`}
           onClick={(e) => {
             e.stopPropagation();
+            soundEngine.playPorcelainClink('place', selectedIdx);
             setPreviewItem(null);
           }}
           className="absolute inset-0 z-50 flex items-center justify-center bg-[#120703]/72 backdrop-blur-[3px] p-3 sm:p-5"
@@ -1047,7 +1059,10 @@ export const ShelfStorageModal: React.FC<ShelfStorageModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewItem(null)}
+                onClick={() => {
+                  soundEngine.playPorcelainClink('place', selectedIdx);
+                  setPreviewItem(null);
+                }}
                 aria-label="关闭大图"
                 className="w-7 h-7 rounded-sm bg-gradient-to-b from-[#b86f3a] to-[#6e3116] hover:from-[#d18348] hover:to-[#843c1b] border-2 border-[#260e07] flex items-center justify-center text-[#fff2d2] cursor-pointer shrink-0"
               >

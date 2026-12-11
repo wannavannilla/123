@@ -191,8 +191,9 @@ export const DRIFT_BOTTLE_MESSAGES: readonly DriftBottleLetter[] = [
 export const DEEP_FOREST_COLLIDERS: ColliderRect[] = [
   // North dense mountain cliff & pines
   { x: 0, y: 0, w: MAP_COLS, h: 3.35 },
-  // West impenetrable forest wall
-  { x: 0, y: 0, w: 1.35, h: MAP_ROWS },
+  // West forest wall leaving path opening (y: 4.15..9.45) toward ancient_tea_ruins
+  { x: 0, y: 0, w: 0.65, h: 4.15 },
+  { x: 0, y: 9.45, w: 0.65, h: 2.55 },
   // East forest wall leaving path opening (y: 4.15..9.45) back to mountain_valley
   { x: 15.35, y: 0, w: 0.65, h: 4.15 },
   { x: 15.35, y: 9.45, w: 0.65, h: 2.55 },
