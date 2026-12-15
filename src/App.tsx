@@ -133,6 +133,14 @@ import {
   prewarmTransparentSprite,
   upsertShelfItem,
 } from './components/ShelfStorageModal';
+import {
+  AchievementCounters,
+  AchievementDefinition,
+  evaluateAchievements,
+  formatAchievementDate,
+  loadAchievementCounters,
+  saveAchievementCounters,
+} from './game/achievementsData';
 import { runTieredAssetPreload } from './game/assetLoader';
 import { StardewTitleOverlay } from './components/StardewTitleOverlay';
 import { SuanniaoInteractModal } from './components/SuanniaoInteractModal';
@@ -803,6 +811,11 @@ export default function App() {
     loadFishingDexRecords()
   );
   const fishingDexRecordsRef = useRef<Record<string, CaughtFishRecord>>(fishingDexRecords);
+  const achievementCountersRef = useRef<AchievementCounters>(
+    loadAchievementCounters(initialScene, 'teal', Object.keys(fishingDexRecords))
+  );
+  const [achievementToastQueue, setAchievementToastQueue] = useState<AchievementDefinition[]>([]);
+  const achievementToastTimerRef = useRef<number | null>(null);
   const [shelfItems, setShelfItems] = useState<ShelfStorageItem[]>([]);
   const cheganCupClaimedRef = useRef(false);
   const pendingCheganTeaCeremonyRef = useRef(false);
@@ -882,6 +895,51 @@ export default function App() {
   useEffect(() => {
     suanniaoMenuOpenRef.current = suanniaoMenuOpen;
   }, [suanniaoMenuOpen]);
+
+  const recordAchievementProgress = useCallback(
+    (updater: (prev: AchievementCounters) => AchievementCounters) => {
+      const updated = updater(achievementCountersRef.current);
+      const { nextCounters, newlyUnlocked } = evaluateAchievements(
+        updated,
+        formatAchievementDate()
+      );
+      achievementCountersRef.current = nextCounters;
+      saveAchievementCounters(nextCounters);
+      if (newlyUnlocked.length > 0) {
+        soundEngine.playAchievementUnlock();
+        setAchievementToastQueue((prev) => [...prev, ...newlyUnlocked]);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const { nextCounters } = evaluateAchievements(
+      achievementCountersRef.current,
+      formatAchievementDate()
+    );
+    if (nextCounters !== achievementCountersRef.current) {
+      achievementCountersRef.current = nextCounters;
+      saveAchievementCounters(nextCounters);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (achievementToastQueue.length === 0) return;
+    if (achievementToastTimerRef.current !== null) {
+      clearTimeout(achievementToastTimerRef.current);
+    }
+    achievementToastTimerRef.current = window.setTimeout(() => {
+      achievementToastTimerRef.current = null;
+      setAchievementToastQueue((prev) => prev.slice(1));
+    }, 3800);
+    return () => {
+      if (achievementToastTimerRef.current !== null) {
+        clearTimeout(achievementToastTimerRef.current);
+        achievementToastTimerRef.current = null;
+      }
+    };
+  }, [achievementToastQueue]);
 
   const updateMilkBoxBottles = useCallback(
     (updater: (prev: MilkBoxBottle[]) => MilkBoxBottle[]) => {
@@ -1377,6 +1435,11 @@ export default function App() {
         }
         sceneRef.current = nextScene;
         setActiveSceneState(nextScene);
+        recordAchievementProgress((prev) =>
+          prev.visitedScenes.includes(nextScene)
+            ? prev
+            : { ...prev, visitedScenes: [...prev.visitedScenes, nextScene] }
+        );
         particlesRef.current = [];
         const player = playerRef.current;
 
@@ -2232,6 +2295,10 @@ export default function App() {
           const count = witheredTeaCountRef.current;
           witheredTeaCountRef.current = 0;
           finishedTeaCountRef.current += count;
+          recordAchievementProgress((prev) => ({
+            ...prev,
+            finishedTeaTotal: prev.finishedTeaTotal + count,
+          }));
           spawnParticle(8.0 * TILE_SIZE, 4.0 * TILE_SIZE, 'steam');
           setDialogue({
             speaker: '旁白',
@@ -2412,6 +2479,10 @@ export default function App() {
       if (earned > 0) {
         bakedPastryCountRef.current += earned;
       }
+      recordAchievementProgress((prev) => ({
+        ...prev,
+        bakesCompleted: prev.bakesCompleted + 1,
+      }));
       setBakeryGameOpen(false);
       spawnParticle(8.0 * TILE_SIZE, 4.2 * TILE_SIZE, 'sparkle');
       soundEngine.playClick();
@@ -2537,6 +2608,10 @@ export default function App() {
       } else if (st.harvestedDay !== day) {
         st.harvestedDay = day;
         soundEngine.playClick();
+        recordAchievementProgress((prev) => ({
+          ...prev,
+          greenhouseHarvests: prev.greenhouseHarvests + 1,
+        }));
         const spot = FLOWER_GREENHOUSE_INTERACTABLES.find((s) => s.id === spotId);
         if (spot) {
           for (let i = 0; i < 6; i++) {
@@ -2701,6 +2776,9 @@ export default function App() {
     sn.dir = 'right';
     sn.happyUntil = Date.now() + 2500;
     setJiaozhuTradeOpen(false);
+    recordAchievementProgress((prev) =>
+      prev.suanniaoAdopted ? prev : { ...prev, suanniaoAdopted: true }
+    );
     soundEngine.playNapChime();
     for (let i = 0; i < 5; i++) {
       spawnParticle(
@@ -2800,6 +2878,9 @@ export default function App() {
         dockBoatInspectedRef.current = true;
         if (woodCountRef.current >= 3) {
           dockBoatPhaseRef.current = 'repaired';
+          recordAchievementProgress((prev) =>
+            prev.boatRepaired ? prev : { ...prev, boatRepaired: true }
+          );
           soundEngine.playDoorAppear();
           setDialogue({
             speaker: '旁白',
@@ -2896,24 +2977,34 @@ export default function App() {
     [enterScene]
   );
 
-  const handleCatchFish = useCallback((fish: PastureFishEntry) => {
-    const today = formatCatchDate(new Date());
-    setFishingDexRecords((prev) => {
-      const existing = prev[fish.id];
-      return {
+  const handleCatchFish = useCallback(
+    (fish: PastureFishEntry) => {
+      const today = formatCatchDate(new Date());
+      setFishingDexRecords((prev) => {
+        const existing = prev[fish.id];
+        return {
+          ...prev,
+          [fish.id]: {
+            id: fish.id,
+            name: fish.name,
+            rarityLabel: fish.rarityLabel,
+            icon: fish.icon,
+            description: fish.description,
+            firstCaughtDate: existing ? existing.firstCaughtDate : today,
+            catchCount: existing ? existing.catchCount + 1 : 1,
+          },
+        };
+      });
+      recordAchievementProgress((prev) => ({
         ...prev,
-        [fish.id]: {
-          id: fish.id,
-          name: fish.name,
-          rarityLabel: fish.rarityLabel,
-          icon: fish.icon,
-          description: fish.description,
-          firstCaughtDate: existing ? existing.firstCaughtDate : today,
-          catchCount: existing ? existing.catchCount + 1 : 1,
-        },
-      };
-    });
-  }, []);
+        totalFishCaught: prev.totalFishCaught + 1,
+        uniqueFishIds: prev.uniqueFishIds.includes(fish.id)
+          ? prev.uniqueFishIds
+          : [...prev.uniqueFishIds, fish.id],
+      }));
+    },
+    [recordAchievementProgress]
+  );
 
   const startPastureArrivalDialogue = useCallback(() => {
     if (pasturePhaseRef.current === 'talking' || pastureIntroDoneRef.current) return;
@@ -2998,6 +3089,10 @@ export default function App() {
     if (lastMilkClaimDayRef.current !== currentDay) {
       lastMilkClaimDayRef.current = currentDay;
       totalMilkClaimedRef.current += 1;
+      recordAchievementProgress((prev) => ({
+        ...prev,
+        milkClaimed: prev.milkClaimed + 1,
+      }));
 
       updateMilkBoxBottles((prev) => [
         ...prev,
@@ -3080,6 +3175,9 @@ export default function App() {
 
     if (missingCowQuestPhaseRef.current === 'wang_agreed') {
       missingCowQuestPhaseRef.current = 'completed';
+      recordAchievementProgress((prev) =>
+        prev.missingCowCompleted ? prev : { ...prev, missingCowCompleted: true }
+      );
       soundEngine.playNapChime();
       for (let i = 0; i < 4; i++) {
         spawnParticle(
@@ -3155,6 +3253,10 @@ export default function App() {
         if (lastEggHarvestDayRef.current !== day) {
           lastEggHarvestDayRef.current = day;
           eggCountRef.current += 2;
+          recordAchievementProgress((prev) => ({
+            ...prev,
+            eggHarvests: prev.eggHarvests + 1,
+          }));
           spawnParticle(13.6 * TILE_SIZE, 5.2 * TILE_SIZE, 'sparkle');
           setDialogue({
             speaker: '旁白',
@@ -3175,6 +3277,10 @@ export default function App() {
         if (lastHoneyHarvestDayRef.current !== day) {
           lastHoneyHarvestDayRef.current = day;
           honeyCountRef.current += 1;
+          recordAchievementProgress((prev) => ({
+            ...prev,
+            honeyHarvests: prev.honeyHarvests + 1,
+          }));
           spawnParticle(13.6 * TILE_SIZE, 8.0 * TILE_SIZE, 'sparkle');
           setDialogue({
             speaker: '旁白',
@@ -3341,6 +3447,10 @@ export default function App() {
         const player = playerRef.current;
 
         cabin.dayCount += 1;
+        recordAchievementProgress((prev) => ({
+          ...prev,
+          nightsSlept: prev.nightsSlept + 1,
+        }));
         if (cabin.dayCount > 1 && (cabin.dayCount - 1) % 7 === 0) {
           cabin.season = resolveWindowSeason(cabin.dayCount);
           setSeasonState(cabin.season);
@@ -3662,6 +3772,9 @@ export default function App() {
   const startCheganTeaCeremony = useCallback(() => {
     pendingCheganTeaCeremonyRef.current = false;
     cheganCupClaimedRef.current = true;
+    recordAchievementProgress((prev) =>
+      prev.hasCheganCup ? prev : { ...prev, hasCheganCup: true }
+    );
     isTransitioningRef.current = true;
     keysRef.current.clear();
 
@@ -4343,6 +4456,10 @@ export default function App() {
       return;
     }
     teaInteractCountRef.current += 1;
+    recordAchievementProgress((prev) => ({
+      ...prev,
+      teaBrews: prev.teaBrews + 1,
+    }));
     soundEngine.playTeaTableBrew(teaInteractCountRef.current);
     for (let i = 0; i < 6; i++) {
       spawnParticle(
@@ -4458,6 +4575,11 @@ export default function App() {
     const nextOutfit = OUTFIT_LIST[(idx + 1) % OUTFIT_LIST.length];
     player.outfitId = nextOutfit;
     player.dir = 'up';
+    recordAchievementProgress((prev) =>
+      prev.outfitsWorn.includes(nextOutfit)
+        ? prev
+        : { ...prev, outfitsWorn: [...prev.outfitsWorn, nextOutfit] }
+    );
     soundEngine.playWardrobeChange();
 
     const originX = player.x * TILE_SIZE;
@@ -4684,13 +4806,17 @@ export default function App() {
         ];
     const line = lines[catPetCountRef.current % lines.length];
     catPetCountRef.current += 1;
+    recordAchievementProgress((prev) => ({
+      ...prev,
+      catPets: prev.catPets + 1,
+    }));
     setDialogue({
       speaker: '旁白',
       text: line,
       playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
       isNarration: true,
     });
-  }, [spawnParticle]);
+  }, [recordAchievementProgress, spawnParticle]);
 
   const triggerInteraction = useCallback(() => {
     if (
@@ -9276,6 +9402,37 @@ export default function App() {
               onToggleFollow={handleToggleSuanniaoFollow}
               onClose={() => setSuanniaoMenuOpen(false)}
             />
+          )}
+
+          {!showIntro && achievementToastQueue.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute top-3.5 left-1/2 -translate-x-1/2 z-40 stardew-panel px-4 py-2 rounded-sm flex items-center gap-3 shadow-xl max-w-[90%]"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                className="w-6 h-6 shrink-0"
+                shapeRendering="crispEdges"
+                aria-hidden="true"
+              >
+                <rect x="7" y="1" width="2" height="3" fill="#FFE873" />
+                <rect x="5" y="4" width="6" height="2" fill="#F5BF38" />
+                <rect x="2" y="6" width="12" height="3" fill="#F2B830" />
+                <rect x="4" y="9" width="8" height="2" fill="#DE9320" />
+                <rect x="3" y="11" width="4" height="3" fill="#DE9320" />
+                <rect x="9" y="11" width="4" height="3" fill="#DE9320" />
+                <rect x="7" y="5" width="2" height="3" fill="#FFF7C8" />
+              </svg>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#62260d] truncate">
+                  成就解锁 · {achievementToastQueue[0].title}
+                </div>
+                <div className="text-[11px] text-[#734222] truncate">
+                  {achievementToastQueue[0].description}
+                </div>
+              </div>
+            </div>
           )}
         </div>
 
