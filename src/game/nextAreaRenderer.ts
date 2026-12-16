@@ -3958,44 +3958,58 @@ function drawPastureTroughAndHay(
   px(ctx, hayCx - 2, hayY - 18, 1, 9, '#8F5B20');
 }
 
-function drawPixelDairyCow(
+export function drawPixelDairyCow(
   ctx: CanvasRenderingContext2D,
   cx: number,
   baseY: number,
   timeSec: number,
-  facing: 'left' | 'right'
+  facing: 'left' | 'right',
+  hasGoldenBell = false,
+  isWalking = false,
+  walkFrame = 0
 ) {
   const dir = facing === 'right' ? 1 : -1;
   const chewOffset = Math.sin(timeSec * 4.2 + cx) > 0.4 ? 1 : 0;
   const tailSwing = Math.round(Math.sin(timeSec * 5.0 + baseY) * 1.4);
+  const walkBob = isWalking ? (Math.sin(walkFrame * 0.55) > 0 ? -1 : 0) : 0;
+  const legSwing = isWalking ? Math.round(Math.sin(walkFrame * 0.55) * 1.2) : 0;
 
   // Soft ground shadow
   fillPixelBlob(ctx, cx, baseY - 1, 12, 4, 'rgba(20, 26, 16, 0.30)');
 
   // Hooves & sturdy white legs
-  for (const lx of [-7, -4, 3, 6]) {
-    px(ctx, cx + lx, baseY - 6, 2, 5, '#F5F1E6');
-    px(ctx, cx + lx, baseY - 2, 2, 2, '#2B282A');
+  for (const [idx, lx] of [-7, -4, 3, 6].entries()) {
+    const stepX = idx % 2 === 0 ? legSwing : -legSwing;
+    px(ctx, cx + lx + stepX, baseY - 6 + walkBob, 2, 5, '#F5F1E6');
+    px(ctx, cx + lx + stepX, baseY - 2 + walkBob, 2, 2, '#2B282A');
   }
 
   // Plump Holstein cow torso with dark-charcoal outline
-  drawOutlinedRect(ctx, cx - 9, baseY - 16, 18, 11, '#F8F4EA', '#2C2523');
-  px(ctx, cx - 8, baseY - 15, 16, 2, '#FFFFFF');
+  drawOutlinedRect(ctx, cx - 9, baseY - 16 + walkBob, 18, 11, '#F8F4EA', '#2C2523');
+  px(ctx, cx - 8, baseY - 15 + walkBob, 16, 2, '#FFFFFF');
   // Iconic black cow spots
-  px(ctx, cx - 6, baseY - 14, 5, 4, '#2A272B');
-  px(ctx, cx + 1, baseY - 12, 5, 4, '#2A272B');
-  px(ctx, cx - 2, baseY - 9, 3, 3, '#2A272B');
+  px(ctx, cx - 6, baseY - 14 + walkBob, 5, 4, '#2A272B');
+  px(ctx, cx + 1, baseY - 12 + walkBob, 5, 4, '#2A272B');
+  px(ctx, cx - 2, baseY - 9 + walkBob, 3, 3, '#2A272B');
   // Pink udder peek
-  px(ctx, cx - 1, baseY - 5, 4, 2, '#F2AEBC');
+  px(ctx, cx - 1, baseY - 5 + walkBob, 4, 2, '#F2AEBC');
 
   // Swishing tail on back end
   const tailX = cx - dir * 10;
-  px(ctx, tailX, baseY - 14, 2, 5, '#2C2523');
-  px(ctx, tailX + tailSwing, baseY - 9, 2, 2, '#2A272B');
+  px(ctx, tailX, baseY - 14 + walkBob, 2, 5, '#2C2523');
+  px(ctx, tailX + tailSwing, baseY - 9 + walkBob, 2, 2, '#2A272B');
+
+  // Red collar ribbon & gleaming golden brass bell when gifted/rescued
+  if (hasGoldenBell) {
+    const collarX = cx + dir * 5;
+    px(ctx, collarX - 1, baseY - 13 + walkBob, 3, 5, '#D93B32');
+    px(ctx, collarX, baseY - 8 + walkBob, 3, 3, '#D89626');
+    px(ctx, collarX + 1, baseY - 8 + walkBob, 1, 2, '#FFE885');
+  }
 
   // Head & floppy ears + rosy muzzle on front side
   const hx = cx + dir * 8;
-  const hy = baseY - 17 + chewOffset;
+  const hy = baseY - 17 + chewOffset + walkBob;
   drawOutlinedRect(ctx, hx - 4, hy, 9, 8, '#F8F4EA', '#2C2523');
   // Patch over one eye
   px(ctx, hx + (dir > 0 ? -2 : 1), hy + 1, 3, 3, '#2A272B');
@@ -4010,6 +4024,39 @@ function drawPixelDairyCow(
   px(ctx, hx - 2, hy + 5, 6, 3, '#F4A6B4');
   px(ctx, hx - 1, hy + 6, 1, 1, '#8C4454');
   px(ctx, hx + 2, hy + 6, 1, 1, '#8C4454');
+}
+
+function drawPastureGiftBasket(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  isHighlighted: boolean,
+  availableToday: boolean,
+  timeSec: number
+) {
+  fillPixelBlob(ctx, cx, baseY - 1, 8, 3, 'rgba(20, 18, 12, 0.30)');
+  // Woven willow hamper
+  drawOutlinedRect(ctx, cx - 7, baseY - 8, 14, 8, '#B87A3E', '#3B1E0D');
+  px(ctx, cx - 6, baseY - 7, 12, 2, isHighlighted ? '#F6CA86' : '#DDA05E');
+  // Basket weave ribs
+  for (let wx = -4; wx <= 4; wx += 4) {
+    px(ctx, cx + wx, baseY - 6, 1, 5, '#834E22');
+  }
+  // Crimson ribbon bow on front
+  px(ctx, cx - 3, baseY - 5, 6, 2, '#D93B32');
+  px(ctx, cx - 1, baseY - 6, 2, 4, '#F56258');
+  // Golden pasture cheese wheel & fresh milk bottle tucked inside
+  drawOutlinedRect(ctx, cx - 5, baseY - 12, 6, 5, '#F5C84B', '#5C3D12');
+  px(ctx, cx - 4, baseY - 11, 4, 2, '#FFE88A');
+  drawOutlinedRect(ctx, cx + 1, baseY - 13, 4, 6, '#FFFDF7', '#3B1E0D');
+  px(ctx, cx + 2, baseY - 14, 2, 1, '#D6453A');
+  px(ctx, cx + 2, baseY - 11, 2, 2, '#9AD4EB');
+
+  if (availableToday) {
+    const bob = Math.round(Math.sin(timeSec * 3.8) * 1.2);
+    px(ctx, cx - 1, baseY - 18 + bob, 2, 2, '#FFE885');
+    px(ctx, cx - 2, baseY - 17 + bob, 4, 1, '#FFF9D2');
+  }
 }
 
 function drawPastureFencesAndTrees(
@@ -4345,7 +4392,9 @@ export function renderPastureScene(
   isFishing = false,
   unlockedFishCount = 0,
   pastureNpcs?: PastureNpcRenderState,
-  cowMissing = false
+  cowMissing = false,
+  cowQuestCompleted = false,
+  giftBasketAvailable = false
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, HIRES_WIDTH, HIRES_HEIGHT);
@@ -4365,6 +4414,22 @@ export function renderPastureScene(
       y: 63,
       draw: () => drawPastureMilkCans(ctx, 99, 63),
     },
+    ...(cowQuestCompleted
+      ? [
+          {
+            y: 72,
+            draw: () =>
+              drawPastureGiftBasket(
+                ctx,
+                161,
+                72,
+                nearTargetId === 'gift_basket',
+                giftBasketAvailable,
+                timeSec
+              ),
+          },
+        ]
+      : []),
     {
       y: 70,
       draw: () => drawPastureTroughAndHay(ctx, 184, 70, 217, 68, timeSec),
@@ -4392,7 +4457,7 @@ export function renderPastureScene(
       : [
           {
             y: 118,
-            draw: () => drawPixelDairyCow(ctx, 83, 118, timeSec, 'right'),
+            draw: () => drawPixelDairyCow(ctx, 83, 118, timeSec, 'right', cowQuestCompleted),
           },
         ]),
     {

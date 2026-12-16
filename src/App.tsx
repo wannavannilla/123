@@ -23,9 +23,12 @@ import {
   MountainValleyInteractId,
   OUTFIT_LIST,
   OUTFIT_META,
+  JIAOZHU_PORTRAIT_PATH,
+  JIAOZHU_TEA_CANISTER_IMAGE_PATH,
   NAIBA_PORTRAIT_PATH,
   PASTURE_CHEGAN_SPAWN,
   PASTURE_COLLIDERS,
+  PASTURE_COWBELL_GIFT_IMAGE_PATH,
   PASTURE_INTERACTABLES,
   PASTURE_NAIBA_SPAWN,
   PastureFishEntry,
@@ -80,6 +83,7 @@ import {
   WANG_CABIN_INTERACTABLES,
   WANG_CABIN_NPC_SPAWN,
   WANG_PORTRAIT_PATH,
+  WANG_STEEL_AXE_EMBLEM_IMAGE_PATH,
   WangCabinInteractId,
   WEATHER_ORDER,
 } from './game/cabinData';
@@ -147,6 +151,7 @@ import { SuanniaoInteractModal } from './components/SuanniaoInteractModal';
 import {
   DEEP_FOREST_COLLIDERS,
   DEEP_FOREST_INTERACTABLES,
+  DEEP_FOREST_MISSING_COW_COLLIDER,
   DeepForestInteractId,
   DOCK_COLLIDERS,
   DOCK_FISH_POOL,
@@ -160,6 +165,7 @@ import {
   TEA_CABIN_2F_SUANNIAO_HOME,
 } from './game/dockData';
 import {
+  drawEscortCowInScene,
   drawSuanniaoInScene,
   renderDeepForestScene,
   renderDockScene,
@@ -167,6 +173,7 @@ import {
 } from './game/dockRenderer';
 import {
   getQuestHighlightState,
+  isCowMissingFromPasture,
   renderMountainTrailScene,
   renderMountainValleyScene,
   renderWangCabinScene,
@@ -185,6 +192,7 @@ import {
 } from './game/pixelRenderer';
 import { renderValleyScene } from './game/valleyRenderer';
 import {
+  AxeReforgePhase,
   CabinState,
   CatPose,
   CaughtFishRecord,
@@ -192,6 +200,7 @@ import {
   DialogueState,
   Direction,
   DockBoatRepairPhase,
+  EscortCowState,
   MissingCowQuestPhase,
   TeaCabinTrackId,
   MilkBoxBottle,
@@ -333,7 +342,8 @@ function collidesAt(
   scene: SceneId,
   dressingCurtainClosed = false,
   catOnFloor = true,
-  extraNpcs: NpcState[] = []
+  extraNpcs: NpcState[] = [],
+  deepForestCowPresent = false
 ): boolean {
   const pxLeft = x - HITBOX_HALF_W;
   const pxTop = y - HITBOX_TOP;
@@ -386,6 +396,12 @@ function collidesAt(
       : BLANK_MAP_COLLIDERS;
   for (const wall of colliders) {
     if (rectsOverlap(pxLeft, pxTop, pxW, pxH, wall)) return true;
+  }
+
+  if (scene === 'deep_forest' && deepForestCowPresent) {
+    if (rectsOverlap(pxLeft, pxTop, pxW, pxH, DEEP_FOREST_MISSING_COW_COLLIDER)) {
+      return true;
+    }
   }
 
   if (scene === 'tea_cabin_2f' && catOnFloor) {
@@ -653,6 +669,11 @@ export default function App() {
   const dockBoatInspectedRef = useRef(false);
   const dockBoatPhaseRef = useRef<DockBoatRepairPhase>('broken');
   const hasAxeRef = useRef(false);
+  const axeReforgePhaseRef = useRef<AxeReforgePhase>('not_started');
+  const hasDeepHardwoodRef = useRef(false);
+  const hasRiversideOreRef = useRef(false);
+  const hasSteelAxeRef = useRef(false);
+  const [hasSteelAxe, setHasSteelAxe] = useState(false);
   const woodCountRef = useRef(0);
   const choppedTreeIdsRef = useRef<string[]>([]);
   const dockLanternLitRef = useRef(true);
@@ -764,8 +785,16 @@ export default function App() {
   const pastureAutoStartTimerRef = useRef<number | null>(null);
   const pendingPastureNaibaTalkRef = useRef(false);
   const lastMilkClaimDayRef = useRef<number | null>(null);
+  const lastPastureGiftDayRef = useRef<number | null>(null);
   const totalMilkClaimedRef = useRef(0);
   const missingCowQuestPhaseRef = useRef<MissingCowQuestPhase>('locked');
+  const escortCowRef = useRef<EscortCowState>({
+    x: 6.4,
+    y: 7.9,
+    dir: 'right',
+    walkFrame: 0,
+    isMoving: false,
+  });
   const wangCabinNpcRef = useRef<NpcState>({
     id: 'wang_npc',
     name: '王教练',
@@ -798,6 +827,10 @@ export default function App() {
   const milkBoxBottlesRef = useRef<MilkBoxBottle[]>([]);
   const [teaBoxCount, setTeaBoxCount] = useState(0);
   const teaBoxCountRef = useRef(0);
+  const [jiaozhuTeaTradeCount, setJiaozhuTeaTradeCount] = useState(0);
+  const jiaozhuTeaTradeCountRef = useRef(0);
+  const [jiaozhuOldFriendDone, setJiaozhuOldFriendDone] = useState(false);
+  const jiaozhuOldFriendDoneRef = useRef(false);
   const [jiaozhuTradeOpen, setJiaozhuTradeOpen] = useState(false);
   const jiaozhuTradeOpenRef = useRef(false);
   const [choppingTreeId, setChoppingTreeId] = useState<string | null>(null);
@@ -879,6 +912,14 @@ export default function App() {
   useEffect(() => {
     teaBoxCountRef.current = teaBoxCount;
   }, [teaBoxCount]);
+
+  useEffect(() => {
+    jiaozhuTeaTradeCountRef.current = jiaozhuTeaTradeCount;
+  }, [jiaozhuTeaTradeCount]);
+
+  useEffect(() => {
+    jiaozhuOldFriendDoneRef.current = jiaozhuOldFriendDone;
+  }, [jiaozhuOldFriendDone]);
 
   useEffect(() => {
     jiaozhuTradeOpenRef.current = jiaozhuTradeOpen;
@@ -1851,6 +1892,25 @@ export default function App() {
           sn.walkFrame = 0;
         }
 
+        if (
+          missingCowQuestPhaseRef.current === 'cow_escorting' &&
+          (nextScene === 'deep_forest' ||
+            nextScene === 'mountain_valley' ||
+            nextScene === 'mountain_trail' ||
+            nextScene === 'street' ||
+            nextScene === 'street_east' ||
+            nextScene === 'pasture')
+        ) {
+          const cowOffsetX = player.dir === 'right' ? -1.05 : player.dir === 'left' ? 1.05 : -0.45;
+          const cowOffsetY = player.dir === 'down' ? -0.85 : player.dir === 'up' ? 0.85 : 0.18;
+          const ec = escortCowRef.current;
+          ec.x = Math.max(1.5, Math.min(14.5, player.x + cowOffsetX));
+          ec.y = Math.max(2.9, Math.min(10.3, player.y + cowOffsetY));
+          ec.dir = player.x >= ec.x ? 'right' : 'left';
+          ec.isMoving = false;
+          ec.walkFrame = 0;
+        }
+
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             setWakeFadeOpacity(0);
@@ -1999,15 +2059,40 @@ export default function App() {
           speaker: '旁白',
           text:
             missingCowQuestPhaseRef.current === 'given' ||
-            missingCowQuestPhaseRef.current === 'wang_agreed'
-              ? '溪西边松软的泥道上印着一串深浅不一的牛蹄印，一路往西北石阶上的山谷延伸而去……奶爸走失的奶牛一定就是往这边跑了。'
+            missingCowQuestPhaseRef.current === 'clue_found'
+              ? '溪西边松软的泥道上印着一串深浅不一的牛蹄印，一路往西北石阶上的「苍翠山谷」延伸而去……顺着山谷往西走多半就能找到线索。'
               : '山道旁的湿润泥土上偶尔能看见野生动物与牛羊经过时留下的浅浅蹄印。',
+          playerPortrait,
+          isNarration: true,
+        });
+      } else if (spotId === 'riverside_ore') {
+        if (axeReforgePhaseRef.current !== 'collecting' || hasRiversideOreRef.current) return;
+        hasRiversideOreRef.current = true;
+        playerRef.current.dir = 'down';
+        soundEngine.playOrePickUp();
+        for (let i = 0; i < 5; i++) {
+          spawnParticle(
+            9.75 * TILE_SIZE + (Math.random() - 0.5) * 12,
+            8.3 * TILE_SIZE - Math.random() * 8,
+            'sparkle',
+            (Math.random() - 0.5) * 14,
+            -16 - Math.random() * 8,
+            0.95,
+            i % 2 === 0 ? '#8CE0FF' : '#FFF1A6'
+          );
+        }
+        const bothCollected = hasDeepHardwoodRef.current;
+        setDialogue({
+          speaker: '旁白',
+          text: bothCollected
+            ? '从溪畔卵石滩捡起一块泛着冷冽蓝光的【河边矿石】！深山硬木与河边矿石都已集齐（2/2），快回山谷木屋找王教练重铸斧头吧！'
+            : '从溪畔卵石滩捡起一块泛着冷冽蓝光的【河边矿石】！（重铸材料 1/2，还需前往「深山林区」拾取深山硬木）',
           playerPortrait,
           isNarration: true,
         });
       }
     },
-    [enterScene]
+    [enterScene, spawnParticle]
   );
 
   const interactMountainValley = useCallback(
@@ -2028,9 +2113,9 @@ export default function App() {
         enterScene('wang_cabin');
         return;
       }
-      soundEngine.playClick();
       const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
       if (spotId === 'firewood_pile') {
+        soundEngine.playClick();
         playerRef.current.dir = 'up';
         setDialogue({
           speaker: '旁白',
@@ -2039,6 +2124,7 @@ export default function App() {
           isNarration: true,
         });
       } else if (spotId === 'mail_lantern_post') {
+        soundEngine.playClick();
         playerRef.current.dir = 'up';
         setDialogue({
           speaker: '旁白',
@@ -2046,21 +2132,51 @@ export default function App() {
           playerPortrait,
           isNarration: true,
         });
+      } else if (spotId === 'valley_tracks') {
+        playerRef.current.dir = 'left';
+        const phase = missingCowQuestPhaseRef.current;
+        if (phase === 'given' || phase === 'clue_found') {
+          if (phase === 'given') {
+            missingCowQuestPhaseRef.current = 'clue_found';
+          }
+          soundEngine.playCowbellClink();
+          spawnParticle(4.5 * TILE_SIZE, 7.2 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: '山谷西侧的泥路上印着一串新鲜的偶蹄印，草丛里还勾着一小截牧场红绳与嚼碎的三叶草！蹄印笔直往西通进了「深山林区」，风里似乎还飘来一声轻轻的“哞——”。',
+            playerPortrait,
+            isNarration: true,
+          });
+        } else {
+          soundEngine.playClick();
+        }
       } else if (spotId === 'valley_overlook') {
         playerRef.current.dir = 'right';
-        setDialogue({
-          speaker: '旁白',
-          text:
-            missingCowQuestPhaseRef.current === 'given' ||
-            missingCowQuestPhaseRef.current === 'wang_agreed'
-              ? '山谷崖畔的木栅栏边散落着一撮被嚼过的鲜嫩高山草叶与牛蹄印，看来刚才那头贪玩的奶牛还曾在这儿驻足吃草。'
-              : '站在木栅栏旁向下俯瞰，层叠的苍翠松林与青石山道尽收眼底，阵阵山风带着松脂清香拂面而来。',
-          playerPortrait,
-          isNarration: true,
-        });
+        const phase = missingCowQuestPhaseRef.current;
+        if (phase === 'given' || phase === 'clue_found') {
+          if (phase === 'given') {
+            missingCowQuestPhaseRef.current = 'clue_found';
+          }
+          soundEngine.playCowbellClink();
+          spawnParticle(13.1 * TILE_SIZE, 8.2 * TILE_SIZE, 'sparkle');
+          setDialogue({
+            speaker: '旁白',
+            text: '木栅栏边留着一撮被嚼过的鲜嫩高山草叶与清晰的牛蹄印，顺着泥路折向西边——看来那头贪玩的奶牛正是从这里跑进「深山林区」去了！',
+            playerPortrait,
+            isNarration: true,
+          });
+        } else {
+          soundEngine.playClick();
+          setDialogue({
+            speaker: '旁白',
+            text: '站在木栅栏旁向下俯瞰，层叠的苍翠松林与青石山道尽收眼底，阵阵山风带着松脂清香拂面而来。',
+            playerPortrait,
+            isNarration: true,
+          });
+        }
       }
     },
-    [enterScene]
+    [enterScene, spawnParticle]
   );
 
   const interactWangCoach = useCallback(() => {
@@ -2077,40 +2193,35 @@ export default function App() {
     const phase = missingCowQuestPhaseRef.current;
     soundEngine.playClick();
 
-    if (phase === 'given') {
-      missingCowQuestPhaseRef.current = 'wang_agreed';
+    if (phase === 'given' || phase === 'clue_found') {
+      if (phase === 'given') {
+        missingCowQuestPhaseRef.current = 'clue_found';
+      }
       const entries: DialogueState[] = [
         {
           speaker: '蒜泥',
-          text: '“请问是王教练吗？镇上牧场的奶爸有一头黑白花奶牛走丢了，一路进山跑来山谷这边，他拜托我来请您帮帮忙！”',
+          text: '“王教练！镇上牧场的奶爸有一头黑白花奶牛走丢了，脚印一路进山到了山谷这边，您最近有看见过它吗？”',
           npcId: wang.id,
           npcPortrait: WANG_PORTRAIT_PATH,
           playerPortrait,
         },
         {
           speaker: '王教练',
-          text: '“哦？你是青石茶巷茶屋的蒜泥吧。别着急，方才我在溪谷木桥附近转了一圈，正好看见一串新鲜牛蹄印绕着木屋外面过去了。”',
-          npcId: wang.id,
-          npcPortrait: WANG_PORTRAIT_PATH,
-          playerPortrait,
-        },
-        {
-          speaker: '蒜泥',
-          text: '“真的吗？那头奶牛没撞到哪里吧？”',
+          text: '“哦，是青石茶巷的蒜泥呀！我早上出去巡山时，正好在木屋前的山谷崖边看见一串新鲜牛蹄印，一路往西边林间小路过去了。”',
           npcId: wang.id,
           npcPortrait: WANG_PORTRAIT_PATH,
           playerPortrait,
         },
         {
           speaker: '王教练',
-          text: '“放心，山谷草肥水甜，它大概只是贪嘴跑上来啃几口鲜草。我这就拿着绳套出门顺着蹄印把它牵住，下午顺道护送回奶爸的牧场。”',
+          text: '“那头奶牛十有八九钻进山谷西边的「深山林区」啃嫩蕨草去了！我这根结实的草编牵牛绳先借给你，顺着山谷西口的脚印去找找看吧。”',
           npcId: wang.id,
           npcPortrait: WANG_PORTRAIT_PATH,
           playerPortrait,
         },
         {
           speaker: '王教练',
-          text: '“你待会儿下山也先回牧场替我跟奶爸报个平安吧，别让他干着急。”',
+          text: '“找到小家伙后顺手帮它套上绳子，一路慢慢牵回牧场交给奶爸就行，别急着赶它！”',
           npcId: wang.id,
           npcPortrait: WANG_PORTRAIT_PATH,
           playerPortrait,
@@ -2121,10 +2232,158 @@ export default function App() {
       return;
     }
 
-    if (phase === 'wang_agreed') {
+    if (phase === 'cow_escorting') {
+      soundEngine.playCowbellClink();
       setDialogue({
         speaker: '王教练',
-        text: '“山谷小道上的牛蹄印我都摸清方向了，等会儿我就顺道把那头贪玩的奶牛安稳送回牧场。你先回奶爸那儿报个平安吧！”',
+        text: '“哈哈，果然是在「深山林区」找到它了！瞧这小家伙多黏你，快带着它沿着山道下山回牧场向奶爸复命吧，奶爸可等着送你谢礼呢！”',
+        npcId: wang.id,
+        npcPortrait: WANG_PORTRAIT_PATH,
+        playerPortrait,
+      });
+      return;
+    }
+
+    if (phase === 'completed' && dockBoatInspectedRef.current && !hasAxeRef.current) {
+      hasAxeRef.current = true;
+      dockBoatPhaseRef.current = 'axe_received';
+      soundEngine.playNapChime();
+      const entries: DialogueState[] = [
+        {
+          speaker: '蒜泥',
+          text: '“王教练！船坞那边有艘木壳旧船破了个大洞，我想借把结实的伐木斧进山砍几根松木修船！”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '王教练',
+          text: '“修船可是件大好事！这把锋利的伐木斧你拿去用吧，往山谷西边的林间小路走就是深山林区，那里有不少上好的老松树，砍够三根木头就够修补船身了。”',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '旁白',
+          text: '获得了【王教练的伐木斧】！现在可以从山谷木屋前向西前往「深山林区」砍伐松木了。',
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+          isNarration: true,
+        },
+      ];
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+      return;
+    }
+
+    if (hasAxeRef.current) {
+      const reforgePhase = axeReforgePhaseRef.current;
+      if (reforgePhase === 'not_started') {
+        axeReforgePhaseRef.current = 'collecting';
+        const entries: DialogueState[] = [
+          {
+            speaker: '王教练',
+            text: '“对了，刚才借给你的那把老伐木斧跟我进山好些年，斧刃早就崩了个小口子。山林里的老松木硬得很，用旧斧头劈起来费手腕。”',
+            npcId: wang.id,
+            npcPortrait: WANG_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '王教练',
+            text: '“如果你顺路能帮我找来两样料子——「深山林区」西侧林地里的【深山硬木】做新斧柄，还有「山间小路」溪边滩上的【河边矿石】熔钢开刃……”',
+            npcId: wang.id,
+            npcPortrait: WANG_PORTRAIT_PATH,
+            playerPortrait,
+          },
+          {
+            speaker: '王教练',
+            text: '“我就在这铸铁火炉旁把这柄老斧重铸成「精钢伐木斧」！以后砍树落斧又宽又稳，省力得多！”',
+            npcId: wang.id,
+            npcPortrait: WANG_PORTRAIT_PATH,
+            playerPortrait,
+          },
+        ];
+        dialogueQueueRef.current = entries.slice(1);
+        setDialogue(entries[0]);
+        return;
+      }
+
+      if (reforgePhase === 'collecting') {
+        if (hasDeepHardwoodRef.current && hasRiversideOreRef.current) {
+          axeReforgePhaseRef.current = 'completed';
+          hasSteelAxeRef.current = true;
+          setHasSteelAxe(true);
+          soundEngine.playAnvilForgeChime();
+          for (let i = 0; i < 8; i++) {
+            spawnParticle(
+              (i % 2 === 0 ? wang.x : 3.05) * TILE_SIZE + (Math.random() - 0.5) * 14,
+              (i % 2 === 0 ? wang.y - 0.5 : 2.9) * TILE_SIZE - Math.random() * 8,
+              'sparkle',
+              (Math.random() - 0.5) * 18,
+              -18 - Math.random() * 10,
+              1.05,
+              i % 2 === 0 ? '#FFE87D' : '#8CE0FF'
+            );
+          }
+          setShelfItems((prev) =>
+            upsertShelfItem(prev, {
+              id: 'wang_steel_axe_emblem',
+              name: '精钢试锋斧徽礼盒',
+              category: '赠礼 · 纪念',
+              description:
+                '王教练用深山硬木与河边矿石将旧斧重铸为精钢伐木斧后，顺手雕琢的胡桃木试锋斧徽。',
+              icon: '🪓',
+              imageUrl: WANG_STEEL_AXE_EMBLEM_IMAGE_PATH,
+            })
+          );
+          recordAchievementProgress((prev) =>
+            prev.steelAxeForged ? prev : { ...prev, steelAxeForged: true }
+          );
+
+          const entries: DialogueState[] = [
+            {
+              speaker: '王教练',
+              text: '“好料！深山硬木纹路紧实，河边矿石含铁又纯！站稳了，看我开炉锻打——叮、叮、叮！”',
+              npcId: wang.id,
+              npcPortrait: WANG_PORTRAIT_PATH,
+              playerPortrait,
+            },
+            {
+              speaker: '王教练',
+              text: '“淬火收锋！你瞧这新打出来的【精钢伐木斧】，青钢开刃、木柄趁手，再去深山砍松树时判定区间可比老斧宽出一大截！”',
+              npcId: wang.id,
+              npcPortrait: WANG_PORTRAIT_PATH,
+              playerPortrait,
+            },
+            {
+              speaker: '王教练',
+              text: '“这块顺手锻出来的【精钢试锋斧徽礼盒】也送给你，摆在茶屋博古架上留个纪念！”',
+              npcId: wang.id,
+              npcPortrait: WANG_PORTRAIT_PATH,
+              playerPortrait,
+            },
+          ];
+          dialogueQueueRef.current = entries.slice(1);
+          setDialogue(entries[0]);
+          return;
+        }
+
+        const hardwoodText = hasDeepHardwoodRef.current ? '已拾取 ✓' : '待收集（深山林区西侧空地）';
+        const oreText = hasRiversideOreRef.current ? '已拾取 ✓' : '待收集（山间小路溪畔东南岸）';
+        setDialogue({
+          speaker: '王教练',
+          text: `“火炉炭火已经旺着啦！重铸材料进度：深山硬木（${hardwoodText}）、河边矿石（${oreText}）。集齐后拿来木屋找我重铸吧！”`,
+          npcId: wang.id,
+          npcPortrait: WANG_PORTRAIT_PATH,
+          playerPortrait,
+        });
+        return;
+      }
+
+      setDialogue({
+        speaker: '王教练',
+        text: '“那柄【精钢伐木斧】使着还趁手吧？林子里的老松树再粗，在精钢利刃下也不过几斧子的事！”',
         npcId: wang.id,
         npcPortrait: WANG_PORTRAIT_PATH,
         playerPortrait,
@@ -2133,38 +2392,6 @@ export default function App() {
     }
 
     if (phase === 'completed') {
-      if (dockBoatInspectedRef.current && !hasAxeRef.current) {
-        hasAxeRef.current = true;
-        dockBoatPhaseRef.current = 'axe_received';
-        soundEngine.playNapChime();
-        const entries: DialogueState[] = [
-          {
-            speaker: '蒜泥',
-            text: '“王教练！船坞那边有艘木壳旧船破了个大洞，我想借把结实的伐木斧进山砍几根松木修船！”',
-            npcId: wang.id,
-            npcPortrait: WANG_PORTRAIT_PATH,
-            playerPortrait,
-          },
-          {
-            speaker: '王教练',
-            text: '“修船可是件大好事！这把锋利的伐木斧你拿去用吧，往山谷西边的林间小路走就是深山林区，那里有不少上好的老松树，砍够三根木头就够修补船身了。”',
-            npcId: wang.id,
-            npcPortrait: WANG_PORTRAIT_PATH,
-            playerPortrait,
-          },
-          {
-            speaker: '旁白',
-            text: '获得了【王教练的伐木斧】！现在可以从山谷木屋前向西前往「深山林区」砍伐松木了。',
-            npcId: wang.id,
-            npcPortrait: WANG_PORTRAIT_PATH,
-            playerPortrait,
-            isNarration: true,
-          },
-        ];
-        dialogueQueueRef.current = entries.slice(1);
-        setDialogue(entries[0]);
-        return;
-      }
       setDialogue({
         speaker: '王教练',
         text: '“那头黑白花奶牛已经乖乖待回牧场了吧？山里风大露重，平时进山走动记得多添件衣裳，可别感冒了。”',
@@ -2182,7 +2409,7 @@ export default function App() {
       npcPortrait: WANG_PORTRAIT_PATH,
       playerPortrait,
     });
-  }, []);
+  }, [recordAchievementProgress, spawnParticle]);
 
   const interactWangCabin = useCallback(
     (spotId: WangCabinInteractId) => {
@@ -2250,14 +2477,18 @@ export default function App() {
         soundEngine.playClick();
         setDialogue({
           speaker: '远洋香料商',
-          text: '“远道而来的客人！这船上有肉桂、豆蔻与海盐焦糖花茶，都是顺着季风从南洋带来的稀罕货！”',
+          text: jiaozhuOldFriendDoneRef.current
+            ? '“呀，原来您就是教主念叨了好些年的茶屋故交！听说主舱暗格里那只青瓷纪念茶罐终于物归原主了——下回带些茶谷蜂蜜来，我一定把压箱底的肉桂花茶留给您！”'
+            : '“远道而来的客人！这船上有肉桂、豆蔻与海盐焦糖花茶，都是顺着季风从南洋带来的稀罕货！”',
           isNarration: true,
         });
       } else if (spotId === 'teaware_stall') {
         soundEngine.playTeawareStallChime();
         setDialogue({
           speaker: '琉璃茶器商',
-          text: '“瞧瞧这只海蓝琉璃公道杯，在阳光下会折射出浪花般的光影，配你们茶谷的古树茶最合适不过！”',
+          text: jiaozhuOldFriendDoneRef.current
+            ? '“原来茶之屋就是教主当年避雨品茗的地方呀！教主送您的那只海雾青瓷茶罐，釉色和这只海蓝琉璃公道杯出自同一窑口呢，摆在博古架上一定相得益彰。”'
+            : '“瞧瞧这只海蓝琉璃公道杯，在阳光下会折射出浪花般的光影，配你们茶谷的古树茶最合适不过！”',
           isNarration: true,
         });
       }
@@ -2751,6 +2982,139 @@ export default function App() {
     }
   }, []);
 
+  const triggerJiaozhuOldFriendStory = useCallback(
+    (isReplay = false) => {
+      const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+      setJiaozhuTradeOpen(false);
+      playerRef.current.dir = 'up';
+
+      if (!isReplay) {
+        jiaozhuOldFriendDoneRef.current = true;
+        setJiaozhuOldFriendDone(true);
+
+        const bonusTeaTotal = teaBoxCountRef.current + 1;
+        teaBoxCountRef.current = bonusTeaTotal;
+        setTeaBoxCount(bonusTeaTotal);
+
+        setShelfItems((prev) =>
+          upsertShelfItem(prev, {
+            id: 'jiaozhu_sea_tea_canister',
+            name: '海雾青瓷纪念茶罐',
+            category: '海上之市故交礼',
+            description:
+              '海上之市教主珍藏多年的封蜡青瓷茶罐，罐身绘有海浪与山茶枝纹样，纪念着昔日秋雨夜里茶屋与商船结缘的旧事。陈列在博古架上可点击查看大图。',
+            icon: '🏺',
+            imageUrl: JIAOZHU_TEA_CANISTER_IMAGE_PATH,
+          })
+        );
+
+        recordAchievementProgress((prev) => ({
+          ...prev,
+          jiaozhuTeaTrades: Math.max(prev.jiaozhuTeaTrades, jiaozhuTeaTradeCountRef.current, 5),
+          jiaozhuOldFriendDone: true,
+        }));
+
+        soundEngine.playCanisterGiftChime();
+        for (let i = 0; i < 8; i++) {
+          spawnParticle(
+            8.15 * TILE_SIZE + (Math.random() - 0.5) * 20,
+            5.35 * TILE_SIZE - Math.random() * 12,
+            i % 2 === 0 ? 'sparkle' : 'heart',
+            (Math.random() - 0.5) * 14,
+            -14 - Math.random() * 8,
+            1.15,
+            i % 2 === 0 ? '#9BE8D8' : '#FFE484'
+          );
+        }
+      } else {
+        soundEngine.playPorcelainClink('inspect');
+      }
+
+      const entries: DialogueState[] = [
+        {
+          speaker: '教主',
+          text: '“五盒春茶——数得整整齐齐。蒜泥，算起来这鲜奶换好茶的买卖，我们已经在栈桥做了足足五回了。”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '教主',
+          text: '“其实从你头一回带着茶谷清气走上木栈桥时，我就在想……这股温和沉静的泡茶心性，莫非你便是迷雾红枫林畔那座『茶之屋』如今的守屋人？”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '蒜泥',
+          text: '“诶？教主先生以前也来过我们那座茶之屋吗？”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '教主',
+          text: '“哈哈，何止来过。很多年前茶屋刚搭好木梁那会儿，碰上一场连绵十来日的秋雨冲断了山道，新采的春茶全积在谷里运不出去，茶屋差点周转不过来。”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '教主',
+          text: '“那夜我顺着石灯笼的微光进谷避雨，喝了茶屋主人亲手煮的一盏热茶，当即拍板包下整批茶叶，沿着『海上之市』的航线替茶屋打开了远海销路——我连湖心岛那盏指路石灯，也是那年顺道立下的。”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '旁白',
+          text: '教主笑着拍了拍船舷，从随身锦囊中捧出一只封着朱红火漆的青釉瓷茶罐，罐肩刻着细腻的浪云与山茶枝桠。',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+          isNarration: true,
+        },
+        {
+          speaker: '教主',
+          text: '“当年茶屋主人赠我一撮头采春茶作信物，我便请海上之市的窑工烧了这只【海雾青瓷纪念茶罐】，一直锁在主船暗格里。今日见你把茶屋打理得炉暖猫懒、宾客满堂，这件旧物也该物归原主啦！”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '蒜泥',
+          text: '“原来茶屋还有过这样一段被海上之市托举的往事……谢谢教主先生！我一定会把茶罐珍藏在博古架上！”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '教主',
+          text: isReplay
+            ? '“往后只要船坞渔灯还亮着，海上之市的商船就永远为茶屋留着舱位。想再去海上之市逛逛，随时来货摊找我上船便是！”'
+            : '“哈哈，收下吧！以后只要栈桥渔灯还亮着，海上之市就永远是茶屋的故交。我再多送你一盒上船珍藏的春茶，有空也常乘我的船去『海上之市』和老伙计们叙叙旧！”',
+          npcId: 'jiaozhu_npc',
+          npcPortrait: JIAOZHU_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        ...(isReplay
+          ? []
+          : [
+              {
+                speaker: '旁白',
+                text: '解锁长线剧情奖励【海上之市故交】！获得了专属纪念珍品【海雾青瓷纪念茶罐】（已收入茶屋一楼博古架，点击可查看大图），并额外获赠【海上春茶礼盒 ×1】！日后在教主货摊随时可乘船前往「海上之市」。',
+                playerPortrait,
+                isNarration: true,
+              },
+            ]),
+      ];
+
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+    },
+    [recordAchievementProgress, spawnParticle]
+  );
+
   const handleTradeTea = useCallback(() => {
     const freshBottles = milkBoxBottlesRef.current.filter((b) => !b.spoiled);
     if (freshBottles.length < 2) return;
@@ -2759,8 +3123,32 @@ export default function App() {
     const nextCount = teaBoxCountRef.current + 1;
     teaBoxCountRef.current = nextCount;
     setTeaBoxCount(nextCount);
+
+    const nextTradeCount = jiaozhuTeaTradeCountRef.current + 1;
+    jiaozhuTeaTradeCountRef.current = nextTradeCount;
+    setJiaozhuTeaTradeCount(nextTradeCount);
+
+    recordAchievementProgress((prev) => ({
+      ...prev,
+      jiaozhuTeaTrades: Math.max(prev.jiaozhuTeaTrades + 1, nextTradeCount),
+    }));
+
+    if (nextTradeCount >= 5 && !jiaozhuOldFriendDoneRef.current) {
+      triggerJiaozhuOldFriendStory(false);
+      return;
+    }
+
     soundEngine.playSipOrEat();
-  }, [updateMilkBoxBottles]);
+    spawnParticle(
+      8.15 * TILE_SIZE + (Math.random() - 0.5) * 10,
+      5.2 * TILE_SIZE,
+      'sparkle',
+      0,
+      -10,
+      0.85,
+      '#A8E6CE'
+    );
+  }, [recordAchievementProgress, spawnParticle, triggerJiaozhuOldFriendStory, updateMilkBoxBottles]);
 
   const handleTradeSuanniao = useCallback(() => {
     if (suanniaoRef.current.adopted) return;
@@ -2794,9 +3182,11 @@ export default function App() {
     setDialogue({
       speaker: '教主',
       text: '“哈哈，这只叫‘蒜鸟’的小家伙可喜欢新鲜牛奶了！从今往后就由它陪着你游历茶屋与山水吧——按 E 键或点击它就能随时抚摸或让它回二楼休息。”',
+      npcId: 'jiaozhu_npc',
+      npcPortrait: JIAOZHU_PORTRAIT_PATH,
       playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
     });
-  }, [spawnParticle, updateMilkBoxBottles]);
+  }, [recordAchievementProgress, spawnParticle, updateMilkBoxBottles]);
 
   const handleChopSuccess = useCallback(() => {
     const treeId = choppingTreeIdRef.current;
@@ -2924,6 +3314,102 @@ export default function App() {
         enterScene('ancient_tea_ruins');
         return;
       }
+      const playerPortrait = resolvePlayerPortrait(playerRef.current.outfitId);
+      if (spotId === 'forest_tracks') {
+        if (!getQuestHighlightState(missingCowQuestPhaseRef.current)) return;
+        if (missingCowQuestPhaseRef.current === 'given') {
+          missingCowQuestPhaseRef.current = 'clue_found';
+        }
+        playerRef.current.dir = 'left';
+        soundEngine.playCowbellClink();
+        spawnParticle(12.6 * TILE_SIZE, 6.9 * TILE_SIZE, 'sparkle');
+        setDialogue({
+          speaker: '旁白',
+          text: '林间湿润的苔藓泥土上留下了清晰的牛蹄印与被啃出缺口的嫩蕨叶！顺着脚印往前那片林间空地走过去，就能看见那头贪吃的小奶牛了。',
+          playerPortrait,
+          isNarration: true,
+        });
+        return;
+      }
+      if (spotId === 'missing_cow') {
+        if (!getQuestHighlightState(missingCowQuestPhaseRef.current)) return;
+        playerRef.current.dir = directionToward(
+          playerRef.current.x,
+          playerRef.current.y,
+          6.4,
+          7.9
+        );
+        missingCowQuestPhaseRef.current = 'cow_escorting';
+        escortCowRef.current = {
+          x: 6.4,
+          y: 7.9,
+          dir: playerRef.current.x >= 6.4 ? 'right' : 'left',
+          walkFrame: 0,
+          isMoving: false,
+        };
+        soundEngine.playGentleMoo();
+        window.setTimeout(() => soundEngine.playCowbellClink(), 240);
+        for (let i = 0; i < 4; i++) {
+          spawnParticle(
+            6.4 * TILE_SIZE + (Math.random() - 0.5) * 14,
+            7.4 * TILE_SIZE - Math.random() * 8,
+            i % 2 === 0 ? 'heart' : 'sparkle',
+            (Math.random() - 0.5) * 10,
+            -14 - Math.random() * 6,
+            0.95 + Math.random() * 0.2,
+            i % 2 === 0 ? '#F46A84' : '#FFE885'
+          );
+        }
+        const entries: DialogueState[] = [
+          {
+            speaker: '旁白',
+            text: '拨开松林蕨丛，终于在林间阳光空地找到了奶爸走失的黑白花奶牛！它正惬意地嚼着野三叶草，脖子上木牌写着“奶爸牧场 · 小花”。',
+            playerPortrait,
+            isNarration: true,
+          },
+          {
+            speaker: '蒜泥',
+            text: '“好哇小花，原来你跑到这么深的松林里乘凉吃草啦，可把奶爸急坏了！乖，跟我一起回牧场吧！”',
+            playerPortrait,
+          },
+          {
+            speaker: '旁白',
+            text: '【小花】温顺地蹭了蹭你的掌心，“哞”了一声乖乖跟在你身后！现在带着它一路返回「奶爸的牧场」向奶爸复命吧。',
+            playerPortrait,
+            isNarration: true,
+          },
+        ];
+        dialogueQueueRef.current = entries.slice(1);
+        setDialogue(entries[0]);
+        return;
+      }
+      if (spotId === 'deep_hardwood') {
+        if (axeReforgePhaseRef.current !== 'collecting' || hasDeepHardwoodRef.current) return;
+        hasDeepHardwoodRef.current = true;
+        playerRef.current.dir = 'down';
+        soundEngine.playChestToggle(true);
+        for (let i = 0; i < 5; i++) {
+          spawnParticle(
+            2.8 * TILE_SIZE + (Math.random() - 0.5) * 14,
+            8.0 * TILE_SIZE - Math.random() * 8,
+            'sparkle',
+            (Math.random() - 0.5) * 14,
+            -16 - Math.random() * 8,
+            0.95,
+            i % 2 === 0 ? '#FFE87D' : '#F4B85C'
+          );
+        }
+        const bothCollected = hasRiversideOreRef.current;
+        setDialogue({
+          speaker: '旁白',
+          text: bothCollected
+            ? '在西侧林间空地拾取了一段质地紧实的【深山硬木】！深山硬木与河边矿石都已集齐（2/2），快回山谷木屋找王教练重铸斧头吧！'
+            : '在西侧林间空地拾取了一段质地紧实的【深山硬木】！（重铸材料 1/2，还需前往「山间小路」溪畔拾取河边矿石）',
+          playerPortrait,
+          isNarration: true,
+        });
+        return;
+      }
       if (choppedTreeIdsRef.current.includes(spotId)) return;
       playerRef.current.dir = 'up';
       if (!hasAxeRef.current) {
@@ -2931,7 +3417,7 @@ export default function App() {
         setDialogue({
           speaker: '旁白',
           text: '这棵老松树十分粗壮，徒手可砍不动。需要先把船坞破船调查过、并完成奶爸的奶牛委托后，去找王教练借来伐木斧才行。',
-          playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+          playerPortrait,
           isNarration: true,
         });
         return;
@@ -2942,7 +3428,7 @@ export default function App() {
       soundEngine.playClick();
       setChoppingTreeId(spotId);
     },
-    [enterScene]
+    [enterScene, spawnParticle]
   );
 
   const interactLakeIsland = useCallback(
@@ -3086,6 +3572,88 @@ export default function App() {
     const playerPortrait = resolvePlayerPortrait(player.outfitId);
     const currentDay = cabinRef.current.dayCount;
 
+    if (missingCowQuestPhaseRef.current === 'cow_escorting') {
+      missingCowQuestPhaseRef.current = 'completed';
+      lastPastureGiftDayRef.current = currentDay;
+      eggCountRef.current += 2;
+      honeyCountRef.current += 1;
+      totalMilkClaimedRef.current += 2;
+      updateMilkBoxBottles((prev) => [
+        ...prev,
+        {
+          id: `milk-reward-1-${currentDay}-${Date.now()}`,
+          obtainedDay: currentDay,
+          spoiled: false,
+        },
+        {
+          id: `milk-reward-2-${currentDay}-${Date.now()}`,
+          obtainedDay: currentDay,
+          spoiled: false,
+        },
+      ]);
+      setShelfItems((prev) =>
+        upsertShelfItem(prev, {
+          id: 'pasture_golden_cowbell',
+          name: '小花的金漆铜铃礼盒',
+          category: '牧场特别谢礼',
+          description:
+            '奶爸为答谢你从深山林区平安带回小奶牛“小花”而精心准备的谢礼——系着红绸的金漆黄铜牛铃、醇香牧场黄金奶酪与特浓鲜奶，陈列在博古架上可点击查看大图。',
+          icon: '🔔',
+          imageUrl: PASTURE_COWBELL_GIFT_IMAGE_PATH,
+        })
+      );
+      recordAchievementProgress((prev) =>
+        prev.missingCowCompleted ? prev : { ...prev, missingCowCompleted: true }
+      );
+      soundEngine.playCowbellClink();
+      window.setTimeout(() => soundEngine.playNapChime(), 220);
+      for (let i = 0; i < 6; i++) {
+        spawnParticle(
+          naiba.x * TILE_SIZE + (Math.random() - 0.5) * 18,
+          naiba.y * TILE_SIZE - 16 - Math.random() * 8,
+          i % 2 === 0 ? 'heart' : 'sparkle',
+          (Math.random() - 0.5) * 12,
+          -14 - Math.random() * 6,
+          1.05 + Math.random() * 0.2,
+          i % 2 === 0 ? '#F46A84' : '#FFE885'
+        );
+      }
+      const entries: DialogueState[] = [
+        {
+          speaker: '蒜泥',
+          text: '“奶爸，我顺着山谷和深山林区的脚印，把贪玩的小花平安带回来啦！”',
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '奶爸',
+          text: '“哎呀真是太好啦！！小花一点也没瘦，还在林子里吃饱了野草呢！真是多亏了蒜泥翻山越岭跑这一趟。”',
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '奶爸',
+          text: '“我特意给小花戴上了新打的金漆黄铜牛铃，以后走到哪儿都能听见响声。这份【牧场特别谢礼】你一定得收下！”',
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+        },
+        {
+          speaker: '旁白',
+          text: '解锁【牧场特别谢礼】！获得了陈列纪念礼【小花的金漆铜铃礼盒】（已收进茶屋博古架）、【牧场鲜奶 ×2】（已送入奶箱）、【牧场鸡蛋 ×2】与【野花蜜 ×1】！此外，牧场北侧饮水槽旁常驻了【牧场特别谢礼篮】，明日起每天都可额外领取一份牧场补给。',
+          npcId: 'naiba_npc',
+          npcPortrait: NAIBA_PORTRAIT_PATH,
+          playerPortrait,
+          isNarration: true,
+        },
+      ];
+      dialogueQueueRef.current = entries.slice(1);
+      setDialogue(entries[0]);
+      return;
+    }
+
     if (lastMilkClaimDayRef.current !== currentDay) {
       lastMilkClaimDayRef.current = currentDay;
       totalMilkClaimedRef.current += 1;
@@ -3153,14 +3721,14 @@ export default function App() {
           },
           {
             speaker: '奶爸',
-            text: '“我也瞧见泥地上有一串往镇子西边去的蹄印！可牧场这边实在抽不开身——能拜托你从茶屋那条街道往西进山，去苍翠山谷的小木屋找一位‘王教练’向他寻求帮助吗？”',
+            text: '“我也瞧见泥地上有一串往镇子西边去的蹄印！可牧场这边实在抽不开身——能拜托你从茶屋那条街道往西进山，沿途顺着「苍翠山谷」与「深山林区」的脚印线索去找找它吗？也可以去山谷木屋向王教练打听消息！”',
             npcId: 'naiba_npc',
             npcPortrait: NAIBA_PORTRAIT_PATH,
             playerPortrait,
           },
           {
             speaker: '蒜泥',
-            text: '“交给我吧！我现在就回青石茶巷街道往西走，穿过山道去山谷木屋找王教练帮忙！”',
+            text: '“交给我吧！我现在就回青石茶巷街道往西进山，顺着脚印线索把小花安全带回来！”',
             npcId: 'naiba_npc',
             npcPortrait: NAIBA_PORTRAIT_PATH,
             playerPortrait,
@@ -3173,49 +3741,23 @@ export default function App() {
       return;
     }
 
-    if (missingCowQuestPhaseRef.current === 'wang_agreed') {
-      missingCowQuestPhaseRef.current = 'completed';
-      recordAchievementProgress((prev) =>
-        prev.missingCowCompleted ? prev : { ...prev, missingCowCompleted: true }
-      );
-      soundEngine.playNapChime();
-      for (let i = 0; i < 4; i++) {
-        spawnParticle(
-          naiba.x * TILE_SIZE + (Math.random() - 0.5) * 14,
-          naiba.y * TILE_SIZE - 18 - Math.random() * 6,
-          'heart',
-          (Math.random() - 0.5) * 10,
-          -14 - Math.random() * 6,
-          0.95 + Math.random() * 0.2,
-          '#F46A84'
-        );
-      }
-      const entries: DialogueState[] = [
-        {
-          speaker: '蒜泥',
-          text: '“奶爸，我刚从山谷木屋回来！王教练已经在溪谷附近找到那头小奶牛的踪迹了，说下午就会帮忙把她平安牵回牧场。”',
-          npcId: 'naiba_npc',
-          npcPortrait: NAIBA_PORTRAIT_PATH,
-          playerPortrait,
-        },
-        {
-          speaker: '奶爸',
-          text: '“哎呀真是太好啦！幸亏有你专程进山跑这一趟，还多亏王教练一直照看着这片山谷……快看，那家伙已经被稳稳送回来吃草喽！”',
-          npcId: 'naiba_npc',
-          npcPortrait: NAIBA_PORTRAIT_PATH,
-          playerPortrait,
-        },
-      ];
-      dialogueQueueRef.current = entries.slice(1);
-      setDialogue(entries[0]);
-      return;
-    }
-
     if (missingCowQuestPhaseRef.current === 'given') {
       soundEngine.playClick();
       setDialogue({
         speaker: '奶爸',
-        text: '“失踪的那头奶牛还不知道跑到山谷哪儿去了……从茶屋门口的青石街道一直往西进山，穿过青石山道就能在苍翠山谷找到王教练的小木屋，拜托你啦！”',
+        text: '“失踪的那头黑白花奶牛还没找到……从茶屋门口的青石街道一直往西进山，留意山道、山谷和深山林区里的牛蹄印线索，或者去找王教练问问看，拜托你啦！”',
+        npcId: 'naiba_npc',
+        npcPortrait: NAIBA_PORTRAIT_PATH,
+        playerPortrait,
+      });
+      return;
+    }
+
+    if (missingCowQuestPhaseRef.current === 'clue_found') {
+      soundEngine.playClick();
+      setDialogue({
+        speaker: '奶爸',
+        text: '“听说脚印一路往「深山林区」里头去了？那里林子深草也茂盛，小花说不定就在林间空地歇脚呢，找到它一定要慢慢带回来呀！”',
         npcId: 'naiba_npc',
         npcPortrait: NAIBA_PORTRAIT_PATH,
         playerPortrait,
@@ -3231,7 +3773,7 @@ export default function App() {
       npcPortrait: NAIBA_PORTRAIT_PATH,
       playerPortrait,
     });
-  }, [spawnParticle, updateMilkBoxBottles]);
+  }, [recordAchievementProgress, spawnParticle, updateMilkBoxBottles]);
 
   const interactPasture = useCallback(
     (spotId: PastureInteractId) => {
@@ -3296,6 +3838,51 @@ export default function App() {
         }
         return;
       }
+      if (spotId === 'gift_basket') {
+        if (missingCowQuestPhaseRef.current !== 'completed') return;
+        const day = cabinRef.current.dayCount;
+        playerRef.current.dir = 'up';
+        if (lastPastureGiftDayRef.current !== day) {
+          lastPastureGiftDayRef.current = day;
+          eggCountRef.current += 1;
+          honeyCountRef.current += 1;
+          updateMilkBoxBottles((prev) => [
+            ...prev,
+            {
+              id: `milk-gift-${day}-${Date.now()}`,
+              obtainedDay: day,
+              spoiled: false,
+            },
+          ]);
+          soundEngine.playCowbellClink();
+          for (let i = 0; i < 4; i++) {
+            spawnParticle(
+              10.05 * TILE_SIZE + (Math.random() - 0.5) * 10,
+              4.3 * TILE_SIZE - Math.random() * 6,
+              'sparkle',
+              (Math.random() - 0.5) * 8,
+              -12 - Math.random() * 6,
+              0.95 + Math.random() * 0.2,
+              '#FFE885'
+            );
+          }
+          setDialogue({
+            speaker: '旁白',
+            text: `打开系着红绸的【牧场特别谢礼篮】，收获了今日专属牧场补给：【牧场鲜奶 ×1】（已送入奶箱）、【牧场鸡蛋 ×1】与【野花蜜 ×1】！`,
+            playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+            isNarration: true,
+          });
+        } else {
+          soundEngine.playClick();
+          setDialogue({
+            speaker: '旁白',
+            text: '今天的【牧场特别谢礼篮】已经领过啦！小花正摇着金漆黄铜牛铃在草地上打盹，明天再来看看新送来的谢礼吧。',
+            playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
+            isNarration: true,
+          });
+        }
+        return;
+      }
       if (spotId === 'fishing_board') {
         playerRef.current.dir = 'up';
         playerRef.current.targetX = null;
@@ -3306,7 +3893,7 @@ export default function App() {
         return;
       }
       if (spotId === 'dairy_cow') {
-        const cowMissing = getQuestHighlightState(missingCowQuestPhaseRef.current);
+        const cowMissing = isCowMissingFromPasture(missingCowQuestPhaseRef.current);
         if (cowMissing && playerRef.current.x < 8.5) {
           playerRef.current.dir = 'up';
           soundEngine.playClick();
@@ -3319,7 +3906,12 @@ export default function App() {
           return;
         }
         playerRef.current.dir = 'up';
-        soundEngine.playNapChime();
+        if (missingCowQuestPhaseRef.current === 'completed' && playerRef.current.x < 8.5) {
+          soundEngine.playGentleMoo();
+          window.setTimeout(() => soundEngine.playCowbellClink(), 200);
+        } else {
+          soundEngine.playNapChime();
+        }
         for (let i = 0; i < 3; i++) {
           spawnParticle(
             84 + (Math.random() - 0.5) * 14,
@@ -3333,7 +3925,10 @@ export default function App() {
         }
         setDialogue({
           speaker: '旁白',
-          text: '黑白花纹的奶牛温顺地甩了甩尾巴，嘴里慢悠悠嚼着鲜嫩青草。茶屋每天清晨喝到的浓醇鲜奶，多半就来自这群小家伙。',
+          text:
+            missingCowQuestPhaseRef.current === 'completed' && playerRef.current.x < 8.5
+              ? '平安回到牧场的“小花”脖子上的金漆黄铜牛铃发出叮铃清响，它亲昵地甩了甩尾巴，开心地啃着嫩草。'
+              : '黑白花纹的奶牛温顺地甩了甩尾巴，嘴里慢悠悠嚼着鲜嫩青草。茶屋每天清晨喝到的浓醇鲜奶，多半就来自这群小家伙。',
           playerPortrait: resolvePlayerPortrait(playerRef.current.outfitId),
           isNarration: true,
         });
@@ -3366,7 +3961,7 @@ export default function App() {
         });
       }
     },
-    [enterScene, spawnParticle]
+    [enterScene, recordAchievementProgress, spawnParticle, updateMilkBoxBottles]
   );
 
   const talkToNpc = useCallback(
@@ -4242,8 +4837,12 @@ export default function App() {
   const findNearestDeepForestSpot = (pxX: number, pxY: number): DeepForestInteractId | null => {
     let best: DeepForestInteractId | null = null;
     let bestDist = Infinity;
+    const cowQuestClueActive = getQuestHighlightState(missingCowQuestPhaseRef.current);
+    const hardwoodAvailable = axeReforgePhaseRef.current === 'collecting' && !hasDeepHardwoodRef.current;
     for (const spot of DEEP_FOREST_INTERACTABLES) {
       if (spot.id !== 'east_valley' && choppedTreeIdsRef.current.includes(spot.id)) continue;
+      if ((spot.id === 'forest_tracks' || spot.id === 'missing_cow') && !cowQuestClueActive) continue;
+      if (spot.id === 'deep_hardwood' && !hardwoodAvailable) continue;
       const d = Math.hypot(pxX - spot.x, pxY - spot.y);
       if (d <= spot.radius && d < bestDist) {
         best = spot.id;
@@ -4270,6 +4869,7 @@ export default function App() {
     let best: PastureInteractId | null = null;
     let bestDist = Infinity;
     for (const spot of PASTURE_INTERACTABLES) {
+      if (spot.id === 'gift_basket' && missingCowQuestPhaseRef.current !== 'completed') continue;
       const d = Math.hypot(pxX - spot.x, pxY - spot.y);
       if (d <= spot.radius && d < bestDist) {
         best = spot.id;
@@ -4285,7 +4885,9 @@ export default function App() {
   ): MountainTrailInteractId | null => {
     let best: MountainTrailInteractId | null = null;
     let bestDist = Infinity;
+    const oreAvailable = axeReforgePhaseRef.current === 'collecting' && !hasRiversideOreRef.current;
     for (const spot of MOUNTAIN_TRAIL_INTERACTABLES) {
+      if (spot.id === 'riverside_ore' && !oreAvailable) continue;
       const d = Math.hypot(pxX - spot.x, pxY - spot.y);
       if (d <= spot.radius && d < bestDist) {
         best = spot.id;
@@ -4301,7 +4903,9 @@ export default function App() {
   ): MountainValleyInteractId | null => {
     let best: MountainValleyInteractId | null = null;
     let bestDist = Infinity;
+    const cowQuestClueActive = getQuestHighlightState(missingCowQuestPhaseRef.current);
     for (const spot of MOUNTAIN_VALLEY_INTERACTABLES) {
+      if (spot.id === 'valley_tracks' && !cowQuestClueActive) continue;
       const d = Math.hypot(pxX - spot.x, pxY - spot.y);
       if (d <= spot.radius && d < bestDist) {
         best = spot.id;
@@ -5661,6 +6265,7 @@ export default function App() {
             ? [wangCabinNpcRef.current]
             : [];
 
+        const deepForestCowPresent = getQuestHighlightState(missingCowQuestPhaseRef.current);
         let moved = false;
         if (
           !collidesAt(
@@ -5670,7 +6275,8 @@ export default function App() {
             activeScene,
             cabin.dressingCurtainClosed,
             catOnFloor,
-            blockingExtraNpcs
+            blockingExtraNpcs,
+            deepForestCowPresent
           )
         ) {
           player.x += stepX;
@@ -5684,7 +6290,8 @@ export default function App() {
             activeScene,
             cabin.dressingCurtainClosed,
             catOnFloor,
-            blockingExtraNpcs
+            blockingExtraNpcs,
+            deepForestCowPresent
           )
         ) {
           player.y += stepY;
@@ -6533,6 +7140,40 @@ export default function App() {
         snState.walkFrame = 0;
       }
 
+      const escortCow = escortCowRef.current;
+      const onEscortRoute =
+        sceneRef.current === 'deep_forest' ||
+        sceneRef.current === 'mountain_valley' ||
+        sceneRef.current === 'mountain_trail' ||
+        sceneRef.current === 'street' ||
+        sceneRef.current === 'street_east' ||
+        sceneRef.current === 'pasture';
+      if (missingCowQuestPhaseRef.current === 'cow_escorting' && onEscortRoute) {
+        const followOffsetX = player.dir === 'right' ? -1.15 : player.dir === 'left' ? 1.15 : 0.35;
+        const followOffsetY = player.dir === 'down' ? -0.95 : player.dir === 'up' ? 0.95 : 0.25;
+        const targetCowX = Math.max(1.0, Math.min(15.0, player.x + followOffsetX));
+        const targetCowY = Math.max(2.4, Math.min(10.8, player.y + followOffsetY));
+        const cdx = targetCowX - escortCow.x;
+        const cdy = targetCowY - escortCow.y;
+        const cdist = Math.hypot(cdx, cdy);
+        if (cdist > 0.28) {
+          const step = Math.min(cdist, 3.35 * dt);
+          escortCow.x += (cdx / cdist) * step;
+          escortCow.y += (cdy / cdist) * step;
+          if (Math.abs(cdx) > 0.04) {
+            escortCow.dir = cdx >= 0 ? 'right' : 'left';
+          }
+          escortCow.isMoving = true;
+          escortCow.walkFrame += dt * 15;
+        } else {
+          escortCow.isMoving = false;
+          escortCow.walkFrame = 0;
+        }
+      } else {
+        escortCow.isMoving = false;
+        escortCow.walkFrame = 0;
+      }
+
       const shouldPlayRain =
         !showIntroRef.current &&
         (sceneRef.current === 'tea_cabin' ||
@@ -7221,7 +7862,10 @@ export default function App() {
               timeSec,
               cabin,
               choppedTreeIdsRef.current,
-              suanniaoRef.current
+              suanniaoRef.current,
+              getQuestHighlightState(missingCowQuestPhaseRef.current),
+              missingCowQuestPhaseRef.current === 'cow_escorting' ? escortCowRef.current : undefined,
+              axeReforgePhaseRef.current === 'collecting' && !hasDeepHardwoodRef.current
             );
           } else if (sceneRef.current === 'lake_island') {
             renderLakeIslandScene(
@@ -7377,7 +8021,10 @@ export default function App() {
                   pastureIntroDoneRef.current &&
                   lastMilkClaimDayRef.current !== cabin.dayCount,
               },
-              getQuestHighlightState(missingCowQuestPhaseRef.current)
+              isCowMissingFromPasture(missingCowQuestPhaseRef.current),
+              missingCowQuestPhaseRef.current === 'completed',
+              missingCowQuestPhaseRef.current === 'completed' &&
+                lastPastureGiftDayRef.current !== cabin.dayCount
             );
           } else if (sceneRef.current === 'mountain_trail') {
             renderMountainTrailScene(
@@ -7387,7 +8034,8 @@ export default function App() {
               nearMountainTrailSpot,
               timeSec,
               cabin,
-              getQuestHighlightState(missingCowQuestPhaseRef.current)
+              getQuestHighlightState(missingCowQuestPhaseRef.current),
+              axeReforgePhaseRef.current === 'collecting' && !hasRiversideOreRef.current
             );
           } else if (sceneRef.current === 'mountain_valley') {
             renderMountainValleyScene(
@@ -7504,6 +8152,17 @@ export default function App() {
           ) {
             const isHiresScene = getSceneCanvasDimensions(sceneRef.current).width === HIRES_WIDTH;
             drawSuanniaoInScene(ctx, suanniaoRef.current, sceneRef.current, timeSec, isHiresScene);
+          }
+          if (
+            missingCowQuestPhaseRef.current === 'cow_escorting' &&
+            (sceneRef.current === 'mountain_valley' ||
+              sceneRef.current === 'mountain_trail' ||
+              sceneRef.current === 'street' ||
+              sceneRef.current === 'street_east' ||
+              sceneRef.current === 'pasture')
+          ) {
+            const isHiresScene = getSceneCanvasDimensions(sceneRef.current).width === HIRES_WIDTH;
+            drawEscortCowInScene(ctx, escortCowRef.current, timeSec, isHiresScene);
           }
         }
       }
@@ -7862,6 +8521,15 @@ export default function App() {
     if (tx >= 6.8 && tx <= 9.2 && ty >= 0.0 && ty <= 3.1) return 'north_street';
     if (tx >= 1.1 && tx <= 5.5 && ty >= 0.8 && ty <= 4.15) return 'barn_door';
     if (tx >= 5.6 && tx <= 6.85 && ty >= 2.8 && ty <= 4.1) return 'milk_cans';
+    if (
+      missingCowQuestPhaseRef.current === 'completed' &&
+      tx >= 9.4 &&
+      tx <= 10.7 &&
+      ty >= 3.7 &&
+      ty <= 4.9
+    ) {
+      return 'gift_basket';
+    }
     if (tx >= 10.6 && tx <= 14.5 && ty >= 2.9 && ty <= 4.5) return 'hay_bales';
     if (tx >= 1.4 && tx <= 4.8 && ty >= 8.2 && ty <= 10.3) return 'fishing_pond';
     if (tx >= 6.0 && tx <= 7.65 && ty >= 8.35 && ty <= 10.05) return 'fishing_board';
@@ -7882,6 +8550,16 @@ export default function App() {
     if (tx >= 7.3 && tx <= 9.5 && ty >= 5.6 && ty <= 7.8) return 'stream_bridge';
     if (tx >= 10.7 && tx <= 12.6 && ty >= 2.3 && ty <= 4.4) return 'mountain_shrine';
     if (tx >= 3.7 && tx <= 6.3 && ty >= 5.2 && ty <= 7.6) return 'trail_tracks';
+    if (
+      axeReforgePhaseRef.current === 'collecting' &&
+      !hasRiversideOreRef.current &&
+      tx >= 8.9 &&
+      tx <= 10.6 &&
+      ty >= 7.6 &&
+      ty <= 9.3
+    ) {
+      return 'riverside_ore';
+    }
     return null;
   };
 
@@ -7893,6 +8571,15 @@ export default function App() {
     if (tx >= 3.0 && tx <= 4.8 && ty >= 4.2 && ty <= 5.6) return 'firewood_pile';
     if (tx >= 11.0 && tx <= 12.5 && ty >= 3.9 && ty <= 5.75) return 'mail_lantern_post';
     if (tx >= 12.1 && tx <= 15.1 && ty >= 7.0 && ty <= 8.7) return 'valley_overlook';
+    if (
+      getQuestHighlightState(missingCowQuestPhaseRef.current) &&
+      tx >= 3.4 &&
+      tx <= 5.6 &&
+      ty >= 6.4 &&
+      ty <= 8.4
+    ) {
+      return 'valley_tracks';
+    }
     return null;
   };
 
@@ -7940,6 +8627,10 @@ export default function App() {
   const getDeepForestClickedSpot = (tx: number, ty: number): DeepForestInteractId | null => {
     if (tx >= 14.2 && tx <= 16.0 && ty >= 4.8 && ty <= 8.8) return 'east_valley';
     if (tx >= 0.0 && tx <= 1.8 && ty >= 4.8 && ty <= 8.8) return 'west_tea_ruins';
+    if (getQuestHighlightState(missingCowQuestPhaseRef.current)) {
+      if (tx >= 11.6 && tx <= 13.6 && ty >= 6.2 && ty <= 8.0) return 'forest_tracks';
+      if (tx >= 5.4 && tx <= 7.4 && ty >= 6.8 && ty <= 8.6) return 'missing_cow';
+    }
     if (!choppedTreeIdsRef.current.includes('pine_tree_1') && tx >= 3.0 && tx <= 5.2 && ty >= 2.2 && ty <= 5.8) {
       return 'pine_tree_1';
     }
@@ -7948,6 +8639,16 @@ export default function App() {
     }
     if (!choppedTreeIdsRef.current.includes('pine_tree_3') && tx >= 10.2 && tx <= 12.4 && ty >= 4.4 && ty <= 8.0) {
       return 'pine_tree_3';
+    }
+    if (
+      axeReforgePhaseRef.current === 'collecting' &&
+      !hasDeepHardwoodRef.current &&
+      tx >= 1.9 &&
+      tx <= 3.7 &&
+      ty >= 7.3 &&
+      ty <= 9.0
+    ) {
+      return 'deep_hardwood';
     }
     return null;
   };
@@ -9368,9 +10069,16 @@ export default function App() {
             <JiaozhuTradeModal
               freshMilkCount={milkBoxBottles.filter((b) => !b.spoiled).length}
               teaBoxCount={teaBoxCount}
+              jiaozhuTeaTradeCount={jiaozhuTeaTradeCount}
+              oldFriendStoryDone={jiaozhuOldFriendDone}
               hasSuanniaoPet={suanniaoRef.current.adopted}
               onTradeTea={handleTradeTea}
               onTradeSuanniao={handleTradeSuanniao}
+              onReplayOldFriendStory={() => triggerJiaozhuOldFriendStory(true)}
+              onBoardSeaMarket={() => {
+                setJiaozhuTradeOpen(false);
+                enterScene('sea_market');
+              }}
               onClose={() => setJiaozhuTradeOpen(false)}
             />
           )}
@@ -9378,6 +10086,7 @@ export default function App() {
           {!showIntro && activeSceneState === 'deep_forest' && choppingTreeId !== null && (
             <ChoppingMinigameModal
               treeLabel="山林老松树"
+              isSteelAxe={hasSteelAxe}
               onSuccess={handleChopSuccess}
               onClose={() => setChoppingTreeId(null)}
             />

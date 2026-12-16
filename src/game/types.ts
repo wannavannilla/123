@@ -146,9 +146,24 @@ export type SceneId =
   | 'tea_yard'
   | 'sea_market';
 
-export type MissingCowQuestPhase = 'locked' | 'given' | 'wang_agreed' | 'completed';
+export type MissingCowQuestPhase =
+  | 'locked'
+  | 'given'
+  | 'clue_found'
+  | 'cow_escorting'
+  | 'completed';
+
+export interface EscortCowState {
+  x: number;
+  y: number;
+  dir: 'left' | 'right';
+  walkFrame: number;
+  isMoving: boolean;
+}
 
 export type DockBoatRepairPhase = 'broken' | 'axe_received' | 'repaired';
+
+export type AxeReforgePhase = 'not_started' | 'collecting' | 'completed';
 
 export interface SuanniaoPetState {
   adopted: boolean;

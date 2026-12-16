@@ -40,6 +40,7 @@ import {
   drawOutdoorRainPuddles,
   drawOutdoorSkyBirds,
   drawOutdoorSkyBirdShadows,
+  drawPixelDairyCow,
   drawStreetLaneExitMarker,
   fillPixelBlob,
 } from './nextAreaRenderer';
@@ -53,7 +54,14 @@ import {
   rgbStr,
 } from './pixelRenderer';
 import { drawCachedLayer, drawRadialGlowSprite } from './renderCache';
-import { CabinState, DockBoatRepairPhase, Particle, PlayerState, SuanniaoPetState } from './types';
+import {
+  CabinState,
+  DockBoatRepairPhase,
+  EscortCowState,
+  Particle,
+  PlayerState,
+  SuanniaoPetState,
+} from './types';
 
 // ---------------------------------------------------------------------------
 // 1. Pixel-Art Pet "蒜鸟" (Suanniao) — Grounded in 宠物蒜鸟.png
@@ -166,6 +174,35 @@ export function drawSuanniaoInScene(
     }
   };
 
+  if (isHires) {
+    ctx.save();
+    ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
+    drawCall();
+    ctx.restore();
+  } else {
+    drawCall();
+  }
+}
+
+export function drawEscortCowInScene(
+  ctx: CanvasRenderingContext2D,
+  escortCow: EscortCowState | undefined,
+  timeSec: number,
+  isHires = false
+) {
+  if (!escortCow) return;
+  const drawCall = () => {
+    drawPixelDairyCow(
+      ctx,
+      Math.round(escortCow.x * TILE_SIZE),
+      Math.round(escortCow.y * TILE_SIZE),
+      timeSec,
+      escortCow.dir,
+      true,
+      escortCow.isMoving,
+      escortCow.walkFrame
+    );
+  };
   if (isHires) {
     ctx.save();
     ctx.scale(HIRES_PIXEL_SCALE, HIRES_PIXEL_SCALE);
@@ -993,6 +1030,46 @@ function drawHarvestablePineOrStump(
   }
 }
 
+function drawDeepHardwoodLogNode(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  highlighted: boolean
+) {
+  // Position: (2.8, 8.2) -> x512: 90, y512: 262
+  const cx = 90;
+  const cy = 262;
+  const pulse = Math.sin(timeSec * 3.6) * 0.5 + 0.5;
+  const glintY = Math.round(Math.sin(timeSec * 4.2) * 2);
+
+  ctx.save();
+  ctx.fillStyle = highlighted
+    ? `rgba(255, 218, 118, ${(0.28 + pulse * 0.14).toFixed(3)})`
+    : `rgba(244, 190, 92, ${(0.15 + pulse * 0.1).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 3, 20, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  hBlob(ctx, cx, cy + 2, 16, 5, 'rgba(20, 18, 10, 0.36)');
+  // Dense dark ironwood bark log
+  hRect(ctx, cx - 14, cy - 9, 26, 10, '#6B381B', '#2A1208');
+  hpx(ctx, cx - 12, cy - 8, 22, 3, '#9C562C');
+  hpx(ctx, cx - 10, cy - 3, 18, 2, '#4A2410');
+  // Exposed concentric amber heartwood end-grain
+  hRect(ctx, cx + 6, cy - 9, 8, 10, '#DFB47A', '#2A1208');
+  hpx(ctx, cx + 8, cy - 7, 4, 6, '#B87A40');
+  hpx(ctx, cx + 9, cy - 5, 2, 2, '#78441D');
+  // Moss tuft & golden amber shimmer
+  hpx(ctx, cx - 10, cy - 10, 8, 3, '#528A3F');
+  hpx(ctx, cx - 8, cy - 11, 4, 2, '#79B85B');
+  const spark = Math.floor(timeSec * 3.0) % 2;
+  hpx(ctx, cx - 12 + spark * 2, cy - 15 + glintY, 2, 2, '#FFF2A8');
+  hpx(ctx, cx + 10 - spark, cy - 13 - glintY, 2, 2, '#FFE07D');
+  if (highlighted) {
+    hpx(ctx, cx - 14, cy + 4, 28, 2, '#FFE47D');
+  }
+}
+
 export function renderDeepForestScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -1001,7 +1078,10 @@ export function renderDeepForestScene(
   timeSec: number,
   env: Pick<CabinState, 'timeOfDay' | 'weather'> & Partial<Pick<CabinState, 'dayProgress'>>,
   choppedTreeIds: readonly string[],
-  suanniao?: SuanniaoPetState
+  suanniao?: SuanniaoPetState,
+  questClueActive = false,
+  escortCow?: EscortCowState,
+  deepHardwoodAvailable = false
 ) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -1014,6 +1094,28 @@ export function renderDeepForestScene(
     drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_tea_ruins');
     drawStreetLaneExitMarker(ctx, 'right', timeSec, nearTargetId === 'east_valley');
   });
+
+  // Muddy cow hoofprints & chewed fern stems leading from east valley path to the mossy clearing
+  if (questClueActive) {
+    for (const [hx, hy] of [
+      [472, 224],
+      [436, 228],
+      [404, 228],
+      [364, 238],
+      [322, 248],
+      [278, 252],
+      [238, 250],
+    ]) {
+      hpx(ctx, hx, hy, 4, 2, '#4A311B');
+      hpx(ctx, hx + 4, hy + 2, 4, 2, '#4A311B');
+    }
+    if (nearTargetId === 'forest_tracks') {
+      hBlob(ctx, 404, 228, 12, 5, 'rgba(255, 228, 125, 0.36)');
+    }
+    // Nibbled wild clover & chewed fern stems near forest_tracks
+    hpx(ctx, 396, 222, 6, 3, '#6F9942');
+    hpx(ctx, 406, 224, 5, 2, '#8FBF56');
+  }
 
   const props: Array<{ y: number; draw: () => void }> = [
     { y: 46, draw: () => drawHiResPineTree(ctx, 22, 46, timeSec) },
@@ -1060,6 +1162,40 @@ export function renderDeepForestScene(
           timeSec
         ),
     },
+    ...(deepHardwoodAvailable
+      ? [
+          {
+            y: 8.2 * TILE_SIZE,
+            draw: () => drawDeepHardwoodLogNode(ctx, timeSec, nearTargetId === 'deep_hardwood'),
+          },
+        ]
+      : []),
+    ...(questClueActive
+      ? [
+          {
+            y: 7.9 * TILE_SIZE,
+            draw: () =>
+              withLogicalScale(ctx, () => {
+                const cowCx = Math.round(6.4 * TILE_SIZE);
+                const cowBy = Math.round(7.9 * TILE_SIZE);
+                fillPixelBlob(ctx, cowCx + 8, cowBy - 1, 7, 2, '#5F9342');
+                drawPixelDairyCow(ctx, cowCx, cowBy, timeSec, 'right', false);
+                if (nearTargetId === 'missing_cow') {
+                  const bob = Math.round(Math.sin(timeSec * 4.5));
+                  hpx(ctx, cowCx + 6, cowBy - 25 + bob, 3, 2, '#FFE885');
+                }
+              }),
+          },
+        ]
+      : []),
+    ...(escortCow
+      ? [
+          {
+            y: escortCow.y * TILE_SIZE,
+            draw: () => drawEscortCowInScene(ctx, escortCow, timeSec, true),
+          },
+        ]
+      : []),
     { y: 168, draw: () => drawHiResPineTree(ctx, 24, 168, timeSec) },
     { y: 174, draw: () => drawHiResRedMapleTree(ctx, 94, 174, timeSec) },
     { y: 174, draw: () => drawHiResPineTree(ctx, 168, 174, timeSec) },

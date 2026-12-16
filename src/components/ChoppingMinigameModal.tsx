@@ -4,26 +4,33 @@ import { soundEngine } from '../audio/soundEngine';
 
 interface ChoppingMinigameModalProps {
   treeLabel: string;
+  isSteelAxe?: boolean;
   onSuccess: () => void;
   onClose: () => void;
 }
 
 const TARGET_HITS = 3;
-const ZONE_WIDTH_PCT = 24;
 
-function randomZoneStart(): number {
-  return 16 + Math.random() * (84 - ZONE_WIDTH_PCT - 16);
+function randomZoneStart(zoneWidthPct: number): number {
+  return 16 + Math.random() * (84 - zoneWidthPct - 16);
 }
 
 export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
   treeLabel,
+  isSteelAxe = false,
   onSuccess,
   onClose,
 }) => {
+  const zoneWidthPct = isSteelAxe ? 38 : 24;
+  const edgeTolerance = isSteelAxe ? 3 : 2;
   const [hits, setHits] = useState<number>(0);
-  const [zoneStartPct, setZoneStartPct] = useState<number>(() => randomZoneStart());
+  const [zoneStartPct, setZoneStartPct] = useState<number>(() => randomZoneStart(zoneWidthPct));
   const [cursorPct, setCursorPct] = useState<number>(10);
-  const [feedback, setFeedback] = useState<string>('看准木纹发光区，按【空格 / E】或点击挥斧！');
+  const [feedback, setFeedback] = useState<string>(
+    isSteelAxe
+      ? '精钢伐木斧寒光凛冽，判定区更宽稳！按【空格 / E】或点击挥斧！'
+      : '看准木纹发光区，按【空格 / E】或点击挥斧！'
+  );
   const [done, setDone] = useState<boolean>(false);
 
   const hitsRef = useRef(0);
@@ -67,9 +74,9 @@ export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
     if (doneRef.current) return;
     const pos = cursorRef.current;
     const start = zoneStartRef.current;
-    const end = start + ZONE_WIDTH_PCT;
+    const end = start + zoneWidthPct;
 
-    if (pos >= start - 2 && pos <= end + 2) {
+    if (pos >= start - edgeTolerance && pos <= end + edgeTolerance) {
       const nextHits = hitsRef.current + 1;
       hitsRef.current = nextHits;
       setHits(nextHits);
@@ -77,9 +84,13 @@ export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
       if (nextHits >= TARGET_HITS) {
         doneRef.current = true;
         setDone(true);
-        setFeedback('咔嚓一声，老松木应声倒下！获得 1 根修船木头！');
+        setFeedback(
+          isSteelAxe
+            ? '精钢利刃一气呵成，老松木应声倒下！获得 1 根修船木头！'
+            : '咔嚓一声，老松木应声倒下！获得 1 根修船木头！'
+        );
       } else {
-        const nextZone = randomZoneStart();
+        const nextZone = randomZoneStart(zoneWidthPct);
         zoneStartRef.current = nextZone;
         setZoneStartPct(nextZone);
         setFeedback(`漂亮的一斧！（${nextHits} / ${TARGET_HITS}）继续看准发光区挥斧！`);
@@ -87,7 +98,7 @@ export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
     } else {
       setFeedback('斧刃劈歪了，震得虎口发麻……再找准节奏挥一次！');
     }
-  }, []);
+  }, [edgeTolerance, isSteelAxe, zoneWidthPct]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -139,6 +150,7 @@ export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
           <div>
             <h3 className="text-sm sm:text-base font-bold text-[#6e2e11]">
               砍伐{treeLabel}（{hits} / {TARGET_HITS} 斧）
+              {isSteelAxe ? ' · 精钢伐木斧' : ''}
             </h3>
             <p className="text-[11px] text-[#7a4b2b]">{feedback}</p>
           </div>
@@ -168,8 +180,12 @@ export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
 
               {/* Sweet spot */}
               <div
-                style={{ left: `${zoneStartPct}%`, width: `${ZONE_WIDTH_PCT}%` }}
-                className="absolute inset-y-1 rounded-xs bg-gradient-to-b from-[#ffe27a] via-[#d99530] to-[#a86214] border-2 border-[#fff4c2] shadow-[0_0_10px_rgba(255,220,110,0.75)]"
+                style={{ left: `${zoneStartPct}%`, width: `${zoneWidthPct}%` }}
+                className={
+                  isSteelAxe
+                    ? 'absolute inset-y-1 rounded-xs bg-gradient-to-b from-[#e0f6ff] via-[#8fd3f4] to-[#4c8ab8] border-2 border-[#fff8d2] shadow-[0_0_12px_rgba(143,211,244,0.85)]'
+                    : 'absolute inset-y-1 rounded-xs bg-gradient-to-b from-[#ffe27a] via-[#d99530] to-[#a86214] border-2 border-[#fff4c2] shadow-[0_0_10px_rgba(255,220,110,0.75)]'
+                }
               />
 
               {/* Moving axe marker */}
@@ -192,7 +208,11 @@ export const ChoppingMinigameModal: React.FC<ChoppingMinigameModalProps> = ({
               <button
                 type="button"
                 onClick={handleStrike}
-                className="px-4 py-1.5 rounded-sm text-xs sm:text-sm font-bold text-[#fff8e4] bg-gradient-to-b from-[#d97b2c] to-[#9b4814] hover:from-[#ea8b38] hover:to-[#b0541a] border-2 border-[#4d2209] shadow-[0_2px_0_#381706] cursor-pointer active:translate-y-[1px]"
+                className={
+                  isSteelAxe
+                    ? 'px-4 py-1.5 rounded-sm text-xs sm:text-sm font-bold text-[#fffdf5] bg-gradient-to-b from-[#4d89b3] to-[#2e5a7c] hover:from-[#5d9bc7] hover:to-[#386b92] border-2 border-[#1b364d] shadow-[0_2px_0_#132638] cursor-pointer active:translate-y-[1px]'
+                    : 'px-4 py-1.5 rounded-sm text-xs sm:text-sm font-bold text-[#fff8e4] bg-gradient-to-b from-[#d97b2c] to-[#9b4814] hover:from-[#ea8b38] hover:to-[#b0541a] border-2 border-[#4d2209] shadow-[0_2px_0_#381706] cursor-pointer active:translate-y-[1px]'
+                }
               >
                 挥斧砍下！(Space)
               </button>

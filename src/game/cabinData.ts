@@ -66,13 +66,148 @@ export function resolvePlayerPortrait(outfitId: OutfitId = 'teal'): string {
 export const CHEGAN_PORTRAIT_PATH = '/assets/chegan_portrait.png';
 export const NAIBA_PORTRAIT_PATH = '/assets/naiba_portrait.png';
 export const WANG_PORTRAIT_PATH = '/assets/aistudio/_______34e1a6d0.png';
+export const JIAOZHU_PORTRAIT_PATH = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" shape-rendering="crispEdges">
+    <rect x="16" y="6" width="16" height="4" fill="#112933"/>
+    <rect x="17" y="7" width="14" height="3" fill="#235169"/>
+    <rect x="19" y="7" width="10" height="1" fill="#377796"/>
+    <rect x="13" y="10" width="22" height="4" fill="#112933"/>
+    <rect x="14" y="11" width="20" height="2" fill="#173647"/>
+    <rect x="22" y="10" width="4" height="2" fill="#F2C94C"/>
+    <rect x="23" y="10" width="2" height="1" fill="#FFF0A8"/>
+    <rect x="14" y="14" width="20" height="14" fill="#2E1A12"/>
+    <rect x="15" y="14" width="18" height="13" fill="#F6CEAE"/>
+    <rect x="15" y="14" width="18" height="2" fill="#DFAD88"/>
+    <rect x="14" y="16" width="2" height="6" fill="#3B2922"/>
+    <rect x="32" y="16" width="2" height="6" fill="#3B2922"/>
+    <rect x="18" y="18" width="3" height="1" fill="#2E1A12"/>
+    <rect x="27" y="18" width="3" height="1" fill="#2E1A12"/>
+    <rect x="19" y="20" width="2" height="3" fill="#241610"/>
+    <rect x="27" y="20" width="2" height="3" fill="#241610"/>
+    <rect x="19" y="20" width="1" height="1" fill="#FFFFFF"/>
+    <rect x="27" y="20" width="1" height="1" fill="#FFFFFF"/>
+    <rect x="21" y="24" width="6" height="1" fill="#C97B63"/>
+    <rect x="22" y="25" width="4" height="1" fill="#F2A38F"/>
+    <rect x="21" y="27" width="6" height="3" fill="#DFAD88"/>
+    <rect x="10" y="30" width="28" height="18" fill="#112933"/>
+    <rect x="11" y="31" width="26" height="17" fill="#1E5B6B"/>
+    <rect x="13" y="31" width="22" height="3" fill="#2B7D91"/>
+    <rect x="19" y="30" width="2" height="8" fill="#D9A74A"/>
+    <rect x="27" y="30" width="2" height="8" fill="#D9A74A"/>
+    <rect x="20" y="31" width="8" height="5" fill="#F5E6C8"/>
+    <rect x="12" y="39" width="24" height="3" fill="#D9A74A"/>
+    <rect x="21" y="39" width="6" height="9" fill="#F5CE6B"/>
+    <rect x="22" y="40" width="4" height="2" fill="#FFF0A8"/>
+    <rect x="12" y="42" width="6" height="6" fill="#184A57"/>
+    <rect x="30" y="42" width="6" height="6" fill="#184A57"/>
+  </svg>`
+)}`;
 export const CHEGAN_MASTER_CUP_IMAGE_PATH = '/assets/aistudio/image_27499e32.png';
+export const PASTURE_COWBELL_GIFT_IMAGE_PATH = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <rect x="4" y="23" width="24" height="5" fill="#3B1E0D"/>
+    <rect x="5" y="24" width="22" height="3" fill="#9E6235"/>
+    <rect x="6" y="24" width="20" height="1" fill="#CFA068"/>
+    <rect x="8" y="8" width="8" height="2" fill="#3B1E0D"/>
+    <rect x="9" y="9" width="6" height="1" fill="#F2C85B"/>
+    <rect x="7" y="10" width="10" height="10" fill="#3B1E0D"/>
+    <rect x="8" y="11" width="8" height="8" fill="#E3AE3D"/>
+    <rect x="9" y="11" width="3" height="7" fill="#FFE68C"/>
+    <rect x="6" y="19" width="12" height="3" fill="#3B1E0D"/>
+    <rect x="7" y="20" width="10" height="1" fill="#F2C85B"/>
+    <rect x="11" y="22" width="2" height="2" fill="#7A4C18"/>
+    <rect x="8" y="8" width="8" height="3" fill="#D93B32"/>
+    <rect x="7" y="7" width="3" height="2" fill="#F25C54"/>
+    <rect x="14" y="7" width="3" height="2" fill="#F25C54"/>
+    <rect x="11" y="8" width="2" height="2" fill="#FFE084"/>
+    <rect x="18" y="15" width="9" height="8" fill="#3B1E0D"/>
+    <rect x="19" y="16" width="7" height="6" fill="#F5C84B"/>
+    <rect x="20" y="16" width="5" height="2" fill="#FFE88A"/>
+    <rect x="22" y="19" width="2" height="2" fill="#D99826"/>
+    <rect x="20" y="8" width="5" height="7" fill="#3B1E0D"/>
+    <rect x="21" y="9" width="3" height="1" fill="#D93B32"/>
+    <rect x="21" y="10" width="3" height="4" fill="#FFFDF7"/>
+    <rect x="22" y="11" width="1" height="2" fill="#9FD6EE"/>
+  </svg>`
+)}`;
+
+export const JIAOZHU_TEA_CANISTER_IMAGE_PATH = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <!-- Carved rosewood display stand -->
+    <rect x="5" y="25" width="22" height="4" fill="#2A1208"/>
+    <rect x="6" y="26" width="20" height="2" fill="#7B321D"/>
+    <rect x="7" y="26" width="18" height="1" fill="#CA7346"/>
+    <rect x="7" y="29" width="3" height="1" fill="#2A1208"/>
+    <rect x="22" y="29" width="3" height="1" fill="#2A1208"/>
+    <!-- Jade finial knob & gilded brass lid -->
+    <rect x="14" y="4" width="4" height="3" fill="#173836"/>
+    <rect x="15" y="5" width="2" height="1" fill="#8CD1C5"/>
+    <rect x="10" y="7" width="12" height="3" fill="#3B1E0D"/>
+    <rect x="11" y="8" width="10" height="1" fill="#FFE48F"/>
+    <rect x="9" y="9" width="14" height="3" fill="#173836"/>
+    <rect x="10" y="10" width="12" height="1" fill="#D9A74A"/>
+    <!-- Celadon porcelain canister body -->
+    <rect x="8" y="12" width="16" height="13" fill="#173836"/>
+    <rect x="9" y="12" width="14" height="12" fill="#468A84"/>
+    <rect x="10" y="13" width="12" height="10" fill="#5CA39C"/>
+    <!-- Left luminous celadon glaze highlight -->
+    <rect x="10" y="13" width="3" height="9" fill="#8CD1C5"/>
+    <rect x="11" y="14" width="1" height="6" fill="#CBEFE6"/>
+    <!-- Incised golden wave & sea-cloud rim -->
+    <rect x="9" y="13" width="14" height="1" fill="#E8C266"/>
+    <rect x="9" y="22" width="14" height="1" fill="#2A5455"/>
+    <rect x="11" y="20" width="3" height="1" fill="#8CD1C5"/>
+    <rect x="15" y="21" width="3" height="1" fill="#8CD1C5"/>
+    <rect x="19" y="20" width="3" height="1" fill="#8CD1C5"/>
+    <!-- Red wax seal & crimson silk cord -->
+    <rect x="13" y="10" width="6" height="2" fill="#A82626"/>
+    <rect x="14" y="12" width="4" height="5" fill="#7A1818"/>
+    <rect x="14" y="13" width="4" height="4" fill="#D93B32"/>
+    <rect x="15" y="14" width="2" height="2" fill="#FFE084"/>
+    <rect x="15" y="17" width="1" height="3" fill="#D93B32"/>
+    <rect x="16" y="17" width="1" height="2" fill="#F25C54"/>
+    <!-- Camellia leaf emblem -->
+    <rect x="19" y="15" width="3" height="2" fill="#2A5455"/>
+    <rect x="20" y="16" width="2" height="2" fill="#FFE084"/>
+  </svg>`
+)}`;
+
+export const WANG_STEEL_AXE_EMBLEM_IMAGE_PATH = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" shape-rendering="crispEdges">
+    <!-- Dark walnut carved keepsake plaque -->
+    <rect x="4" y="24" width="24" height="5" fill="#2A1208"/>
+    <rect x="5" y="25" width="22" height="3" fill="#6E391E"/>
+    <rect x="6" y="25" width="20" height="1" fill="#B67648"/>
+    <rect x="8" y="26" width="16" height="1" fill="#D9A74A"/>
+    <!-- Hickory wood axe handle -->
+    <rect x="13" y="6" width="4" height="19" fill="#2B1409"/>
+    <rect x="14" y="7" width="2" height="17" fill="#9E5A31"/>
+    <rect x="14" y="8" width="1" height="14" fill="#CE8753"/>
+    <!-- Brass pommel cap & collar wrap -->
+    <rect x="13" y="22" width="4" height="2" fill="#D9A74A"/>
+    <rect x="13" y="13" width="4" height="2" fill="#A82626"/>
+    <!-- Forged blue-steel double-bevel axe head -->
+    <rect x="8" y="7" width="16" height="7" fill="#182734"/>
+    <rect x="9" y="8" width="14" height="5" fill="#3B627D"/>
+    <rect x="11" y="9" width="10" height="3" fill="#5D92B5"/>
+    <!-- Gleaming honed steel cutting edge & sparks -->
+    <rect x="8" y="8" width="2" height="5" fill="#BEE8FF"/>
+    <rect x="22" y="8" width="2" height="5" fill="#BEE8FF"/>
+    <rect x="8" y="9" width="1" height="3" fill="#FFFFFF"/>
+    <rect x="23" y="9" width="1" height="3" fill="#FFFFFF"/>
+    <!-- Brass rivet & top crest -->
+    <rect x="14" y="9" width="2" height="2" fill="#FFE084"/>
+    <rect x="6" y="5" width="2" height="2" fill="#FFE68C"/>
+    <rect x="25" y="6" width="1" height="1" fill="#FFF8D2"/>
+  </svg>`
+)}`;
 
 export const NPC_PORTRAIT_MAP: Record<string, string> = {
   cabin_npc: '/assets/huacheng_portrait.png',
   chegan_npc: CHEGAN_PORTRAIT_PATH,
   naiba_npc: NAIBA_PORTRAIT_PATH,
   wang_npc: WANG_PORTRAIT_PATH,
+  jiaozhu_npc: JIAOZHU_PORTRAIT_PATH,
 };
 
 export const TEA_CABIN_CHEGAN_SPAWN = {
@@ -839,7 +974,8 @@ export type PastureInteractId =
   | 'fishing_pond'
   | 'fishing_board'
   | 'chicken_coop'
-  | 'beehive_box';
+  | 'beehive_box'
+  | 'gift_basket';
 
 export interface PastureInteractSpot {
   id: PastureInteractId;
@@ -912,6 +1048,13 @@ export const PASTURE_INTERACTABLES: readonly PastureInteractSpot[] = [
     y: 10.05,
     radius: 1.35,
     promptYOffset: -28,
+  },
+  {
+    id: 'gift_basket',
+    x: 10.05,
+    y: 5.0,
+    radius: 1.35,
+    promptYOffset: -24,
   },
 ] as const;
 
@@ -1001,7 +1144,8 @@ export type MountainTrailInteractId =
   | 'north_valley'
   | 'stream_bridge'
   | 'mountain_shrine'
-  | 'trail_tracks';
+  | 'trail_tracks'
+  | 'riverside_ore';
 
 export interface MountainTrailInteractSpot {
   id: MountainTrailInteractId;
@@ -1047,6 +1191,13 @@ export const MOUNTAIN_TRAIL_INTERACTABLES: readonly MountainTrailInteractSpot[] 
     radius: 1.35,
     promptYOffset: -22,
   },
+  {
+    id: 'riverside_ore',
+    x: 9.75,
+    y: 8.45,
+    radius: 1.4,
+    promptYOffset: -22,
+  },
 ] as const;
 
 export const MOUNTAIN_VALLEY_COLLIDERS: ColliderRect[] = [
@@ -1078,6 +1229,7 @@ export type MountainValleyInteractId =
   | 'firewood_pile'
   | 'mail_lantern_post'
   | 'valley_overlook'
+  | 'valley_tracks'
   | 'west_deep_forest'
   | 'north_hotspring';
 
@@ -1131,6 +1283,13 @@ export const MOUNTAIN_VALLEY_INTERACTABLES: readonly MountainValleyInteractSpot[
     y: 8.55,
     radius: 1.45,
     promptYOffset: -24,
+  },
+  {
+    id: 'valley_tracks',
+    x: 4.5,
+    y: 7.4,
+    radius: 1.45,
+    promptYOffset: -20,
   },
   {
     id: 'west_deep_forest',

@@ -1257,6 +1257,47 @@ function drawMountainShrinePost(
   hpx(ctx, cx + 20, baseY - 24, 20, 2, '#4A240E');
 }
 
+function drawRiversideOreNode(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  highlighted: boolean
+) {
+  // Position: (9.75, 8.45) -> x512: 312, y512: 270
+  const cx = 312;
+  const cy = 270;
+  const pulse = Math.sin(timeSec * 3.8) * 0.5 + 0.5;
+  const glintY = Math.round(Math.sin(timeSec * 4.4) * 2);
+
+  // Soft pulsing mineral aura on the damp pebbles
+  ctx.save();
+  ctx.fillStyle = highlighted
+    ? `rgba(140, 224, 255, ${(0.28 + pulse * 0.14).toFixed(3)})`
+    : `rgba(110, 198, 245, ${(0.14 + pulse * 0.1).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 3, 18, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  hBlob(ctx, cx, cy + 2, 13, 5, 'rgba(18, 26, 36, 0.36)');
+  // Raw dark ironstone base + faceted slate highlights
+  hBlob(ctx, cx, cy - 5, 11, 8, '#1E2A38');
+  hBlob(ctx, cx, cy - 6, 9, 6, '#485A70');
+  hBlob(ctx, cx - 2, cy - 8, 6, 4, '#6E85A0');
+  // Metallic river-iron crystal veins glinting inside the ore
+  hpx(ctx, cx - 5, cy - 9, 4, 3, '#88D4FF');
+  hpx(ctx, cx - 4, cy - 9, 2, 2, '#E8FAFF');
+  hpx(ctx, cx + 2, cy - 7, 4, 4, '#5CBCEB');
+  hpx(ctx, cx + 3, cy - 7, 2, 2, '#FFFFFF');
+  hpx(ctx, cx - 1, cy - 4, 3, 2, '#F2C96B'); // subtle copper/pyrite fleck
+  // Orbiting pixel sparkles
+  const spark = Math.floor(timeSec * 3.2) % 2;
+  hpx(ctx, cx - 9 + spark * 2, cy - 14 + glintY, 2, 2, '#FFF3B0');
+  hpx(ctx, cx + 8 - spark, cy - 12 - glintY, 2, 2, '#BEEBFF');
+  if (highlighted) {
+    hpx(ctx, cx - 11, cy + 4, 22, 2, '#FFE47D');
+  }
+}
+
 export function renderMountainTrailScene(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
@@ -1268,7 +1309,8 @@ export function renderMountainTrailScene(
     weather: 'sunny',
     dayProgress: 0.35,
   },
-  questActive = false
+  questActive = false,
+  riversideOreAvailable = false
 ) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -1309,6 +1351,14 @@ export function renderMountainTrailScene(
       draw: () =>
         drawMountainShrinePost(ctx, 182, 66, timeSec, nearTargetId === 'mountain_shrine'),
     },
+    ...(riversideOreAvailable
+      ? [
+          {
+            y: 8.45 * TILE_SIZE,
+            draw: () => drawRiversideOreNode(ctx, timeSec, nearTargetId === 'riverside_ore'),
+          },
+        ]
+      : []),
     { y: 150, draw: () => drawHiResMountainBoulder(ctx, 48, 152, 7, 4, true) },
     { y: 158, draw: () => drawHiResPineTree(ctx, 22, 158, timeSec) },
     { y: 162, draw: () => drawHiResRedMapleTree(ctx, 174, 162, timeSec) },
@@ -2330,16 +2380,34 @@ export function renderMountainValleyScene(
     drawStreetLaneExitMarker(ctx, 'left', timeSec, nearTargetId === 'west_deep_forest');
   });
 
-  // Subtle stray cow hoofprints leading toward overlook when quest is active
+  // Stray cow hoofprints & glinting cowbell ribbon leading west toward Deep Forest when quest is active
   if (questActive) {
     for (const [hx, hy] of [
       [304, 256],
       [328, 248],
       [356, 244],
       [380, 250],
+      [238, 246],
+      [196, 242],
+      [152, 238],
+      [110, 230],
+      [72, 224],
+      [34, 220],
     ]) {
       hpx(ctx, hx, hy, 4, 2, '#4A311B');
       hpx(ctx, hx + 4, hy + 2, 4, 2, '#4A311B');
+    }
+    // Dropped red ribbon tassel & nibbled clover tuft at valley_tracks (cx512 = 144, cy512 = 236)
+    const tx = 144;
+    const ty = 236;
+    if (nearTargetId === 'valley_tracks') {
+      hBlob(ctx, tx, ty, 12, 5, 'rgba(255, 228, 125, 0.36)');
+    }
+    hpx(ctx, tx - 6, ty - 2, 6, 3, '#6F9942');
+    hpx(ctx, tx + 2, ty - 3, 6, 3, '#D93B32');
+    hpx(ctx, tx + 6, ty - 2, 3, 3, '#F2C85B');
+    if (Math.sin(timeSec * 4.5) > 0.15) {
+      hpx(ctx, tx + 7, ty - 4, 2, 2, '#FFF9D2');
     }
   }
 
@@ -3407,5 +3475,9 @@ export function renderWangCabinScene(
 }
 
 export function getQuestHighlightState(phase: MissingCowQuestPhase): boolean {
-  return phase === 'given' || phase === 'wang_agreed';
+  return phase === 'given' || phase === 'clue_found';
+}
+
+export function isCowMissingFromPasture(phase: MissingCowQuestPhase): boolean {
+  return phase === 'given' || phase === 'clue_found' || phase === 'cow_escorting';
 }

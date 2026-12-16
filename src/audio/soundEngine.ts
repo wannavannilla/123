@@ -313,6 +313,16 @@ class SoundEngine {
     this.triggerPorcelainStrike(2460, 0.16, 0.024, 0.2);
   }
 
+  public playCanisterGiftChime() {
+    // Warm celadon tea canister lid chime followed by gentle maritime bell arpeggio
+    this.triggerPorcelainStrike(2340, 0.16, 0.028, 0);
+    this.triggerPorcelainStrike(2860, 0.14, 0.024, 0.11);
+    const notes = [440, 554.37, 659.25, 880];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.26, 'sine', 0.048, 0.22 + idx * 0.1);
+    });
+  }
+
   public playSipOrEat() {
     this.playTone(440, 0.09, 'sine', 0.05, 0, 587);
     this.playTone(587, 0.14, 'sine', 0.05, 0.08, 784);
@@ -1738,6 +1748,64 @@ class SoundEngine {
       const isFinal = idx === notes.length - 1;
       this.playTone(freq, isFinal ? 0.34 : 0.13, 'triangle', isFinal ? 0.065 : 0.052, idx * 0.075);
       this.playTone(freq * 2, isFinal ? 0.28 : 0.1, 'sine', 0.024, idx * 0.075 + 0.01);
+    });
+  }
+
+  public playCowbellClink() {
+    // Crisp bronze cowbell chime with warm overtones
+    this.playTone(622.25, 0.18, 'triangle', 0.062, 0);
+    this.playTone(932.33, 0.22, 'sine', 0.036, 0.01);
+    this.playTone(783.99, 0.24, 'triangle', 0.052, 0.11);
+    this.playTone(1174.66, 0.24, 'sine', 0.028, 0.12);
+  }
+
+  public playGentleMoo() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(142, now);
+    osc.frequency.linearRampToValueAtTime(164, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(126, now + 0.56);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(380, now);
+    filter.Q.setValueAtTime(2.0, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.045, now + 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + 0.62);
+  }
+
+  public playOrePickUp() {
+    this.triggerPorcelainStrike(2420, 0.12, 0.028, 0);
+    this.playTone(659.25, 0.14, 'triangle', 0.045, 0.03, 783.99);
+    this.playTone(987.77, 0.2, 'sine', 0.04, 0.1);
+  }
+
+  public playAnvilForgeChime() {
+    // Three resonant blacksmith anvil strikes followed by warm quenched steel chord
+    const strikeOffsets = [0, 0.2, 0.4];
+    strikeOffsets.forEach((delay, idx) => {
+      const pitchShift = 1 + idx * 0.07;
+      this.playTone(980 * pitchShift, 0.22, 'triangle', 0.058, delay, 940 * pitchShift);
+      this.playTone(1980 * pitchShift, 0.28, 'sine', 0.042, delay + 0.005, 1940 * pitchShift);
+      this.playTone(2960 * pitchShift, 0.16, 'sine', 0.02, delay + 0.008);
+    });
+    const chord = [440, 554.37, 659.25, 880];
+    chord.forEach((n, idx) => {
+      this.playTone(n, 0.34, 'sine', 0.045, 0.64 + idx * 0.085);
     });
   }
 }

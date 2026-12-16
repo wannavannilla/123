@@ -20,6 +20,8 @@ export type AchievementIconKind =
   | 'pastry'
   | 'sailboat'
   | 'suanniao'
+  | 'teacanister'
+  | 'steelaxe'
   | 'compass';
 
 export interface AchievementCounters {
@@ -41,6 +43,9 @@ export interface AchievementCounters {
   bakesCompleted: number;
   boatRepaired: boolean;
   suanniaoAdopted: boolean;
+  jiaozhuTeaTrades: number;
+  jiaozhuOldFriendDone: boolean;
+  steelAxeForged: boolean;
 }
 
 export interface AchievementProgressInfo {
@@ -109,6 +114,9 @@ export function createDefaultAchievementCounters(
     bakesCompleted: 0,
     boatRepaired: false,
     suanniaoAdopted: false,
+    jiaozhuTeaTrades: 0,
+    jiaozhuOldFriendDone: false,
+    steelAxeForged: false,
   };
 }
 
@@ -168,6 +176,9 @@ export function loadAchievementCounters(
       bakesCompleted: typeof parsed.bakesCompleted === 'number' ? parsed.bakesCompleted : 0,
       boatRepaired: Boolean(parsed.boatRepaired),
       suanniaoAdopted: Boolean(parsed.suanniaoAdopted),
+      jiaozhuTeaTrades: typeof parsed.jiaozhuTeaTrades === 'number' ? parsed.jiaozhuTeaTrades : 0,
+      jiaozhuOldFriendDone: Boolean(parsed.jiaozhuOldFriendDone),
+      steelAxeForged: Boolean(parsed.steelAxeForged),
     };
   } catch {
     return fallback;
@@ -317,8 +328,8 @@ export const ACHIEVEMENT_LIST: ReadonlyArray<AchievementDefinition> = [
     category: 'pasture',
     categoryLabel: '牧场',
     title: '寻牛归栏',
-    description: '翻山越岭求助山谷木屋的王教练，把贪玩走失的黑白花奶牛平安带回牧场。',
-    hint: '领取 3 瓶鲜奶触发委托后，寻访王教练并向奶爸复命',
+    description: '顺着山谷与深山林区的牛蹄印线索找回贪玩的黑白花奶牛，平安带回牧场交给奶爸。',
+    hint: '领取 3 瓶鲜奶触发委托后，追踪山谷或深山林区的脚印找回奶牛并向奶爸复命',
     starTier: 3,
     icon: 'cow',
     getProgress: (c) => ({ current: c.missingCowCompleted ? 1 : 0, target: 1, unit: '次' }),
@@ -382,6 +393,36 @@ export const ACHIEVEMENT_LIST: ReadonlyArray<AchievementDefinition> = [
     starTier: 3,
     icon: 'suanniao',
     getProgress: (c) => ({ current: c.suanniaoAdopted ? 1 : 0, target: 1, unit: '只' }),
+  },
+  {
+    id: 'town_sea_market_old_friend',
+    category: 'town',
+    categoryLabel: '小镇',
+    title: '海上之市故交',
+    description: '在教主处累计兑换 5 次海上春茶，揭开茶屋昔日受助往事并获赠海雾青瓷纪念茶罐。',
+    hint: '在船坞教主货摊累计以鲜奶兑换 5 次茶叶',
+    starTier: 3,
+    icon: 'teacanister',
+    getProgress: (c) => ({
+      current: c.jiaozhuOldFriendDone ? 5 : Math.min(5, c.jiaozhuTeaTrades),
+      target: 5,
+      unit: '次',
+    }),
+  },
+  {
+    id: 'forge_steel_axe',
+    category: 'town',
+    categoryLabel: '山谷',
+    title: '炉火重铸',
+    description: '集齐深山硬木与河边矿石交给王教练，将磨损老斧重铸为锋利稳健的精钢伐木斧。',
+    hint: '向王教练接取旧斧重铸任务，收集深山硬木与河边矿石后返回山谷木屋重铸',
+    starTier: 3,
+    icon: 'steelaxe',
+    getProgress: (c) => ({
+      current: c.steelAxeForged ? 1 : 0,
+      target: 1,
+      unit: '柄',
+    }),
   },
   {
     id: 'town_horizon_explorer',

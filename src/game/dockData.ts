@@ -205,11 +205,21 @@ export const DEEP_FOREST_COLLIDERS: ColliderRect[] = [
   { x: 10.6, y: 6.4, w: 1.4, h: 1.2 },
 ];
 
+export const DEEP_FOREST_MISSING_COW_COLLIDER: ColliderRect = {
+  x: 5.65,
+  y: 7.15,
+  w: 1.5,
+  h: 0.95,
+};
+
 export type DeepForestInteractId =
   | 'east_valley'
   | 'pine_tree_1'
   | 'pine_tree_2'
   | 'pine_tree_3'
+  | 'forest_tracks'
+  | 'missing_cow'
+  | 'deep_hardwood'
   | 'west_tea_ruins';
 
 export interface DeepForestInteractSpot {
@@ -255,6 +265,27 @@ export const DEEP_FOREST_INTERACTABLES: readonly DeepForestInteractSpot[] = [
     y: 7.95,
     radius: 1.45,
     promptYOffset: -34,
+  },
+  {
+    id: 'forest_tracks',
+    x: 12.6,
+    y: 7.1,
+    radius: 1.45,
+    promptYOffset: -20,
+  },
+  {
+    id: 'missing_cow',
+    x: 6.4,
+    y: 8.1,
+    radius: 1.6,
+    promptYOffset: -30,
+  },
+  {
+    id: 'deep_hardwood',
+    x: 2.8,
+    y: 8.2,
+    radius: 1.45,
+    promptYOffset: -20,
   },
 ] as const;
 
